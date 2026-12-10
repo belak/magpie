@@ -1,0 +1,97 @@
+package web
+
+import (
+	"github.com/belak/magpie/internal/catalog"
+	"github.com/belak/magpie/internal/ui"
+)
+
+templ addItemForm(d itemFormData) {
+	<h1>{ addHeading(d.To) }</h1>
+	<p class="meta">
+		if d.To == "wishlist" {
+			Already have it? <a href={ addURL("collection", d.Kind.Name(), d.Title, 0, 0) }>Add to the collection instead</a>
+		} else {
+			Don't have it? <a href={ addURL("wishlist", d.Kind.Name(), d.Title, 0, 0) }>Add to the wishlist instead</a>
+		}
+	</p>
+	<nav class="segmented" aria-label="Kind">
+		for _, k := range d.Kinds {
+			if k.Name() == d.Kind.Name() {
+				<a href={ addURL(d.To, k.Name(), d.Title, 0, 0) } aria-current="page">{ k.Label() }</a>
+			} else {
+				<a href={ addURL(d.To, k.Name(), d.Title, 0, 0) }>{ k.Label() }</a>
+			}
+		}
+	</nav>
+	<form method="post" action="/items">
+		<input type="hidden" name="to" value={ d.To }/>
+		<input type="hidden" name="kind" value={ d.Kind.Name() }/>
+		@formError(d.Errors.otherThan("title", "sort_title", "year", "details",
+			"format", "copy_details", "want_details"))
+		<section class="panel">
+			<header><span>{ d.Kind.Label() }</span></header>
+			<div class="body">
+				@itemFields(d)
+			</div>
+		</section>
+		if d.To == "wishlist" {
+			<section class="panel dashed">
+				<header><span>Looking for</span></header>
+				<div class="body">
+					<div class="field">
+						<label>Note <input type="text" name="want_note" value={ d.WantNote } placeholder="Blu-ray, for Dan"/></label>
+					</div>
+					@d.Form.WantFields(catalog.Item{}, d.WantDetails, d.Errors["want_details"])
+				</div>
+			</section>
+		} else {
+			<section class="panel">
+				<header><span>Your copy</span></header>
+				<div class="body">
+					@formatSelect(d.Kind, d.Format, d.Errors["format"])
+					<div class="field">
+						<label>Copy notes <input type="text" name="copy_notes" value={ d.CopyNotes }/></label>
+					</div>
+					@d.Form.CopyFields(catalog.Item{}, d.CopyDetails, d.Errors["copy_details"])
+				</div>
+			</section>
+		}
+		@buttonStack(addHeading(d.To), "primary", "/")
+	</form>
+}
+
+// itemFields are the fields every item has, plus the kind's own.
+templ itemFields(d itemFormData) {
+	<div class="field">
+		<label>Title <input type="text" name="title" value={ d.Title } required/></label>
+		@ui.FieldError(d.Errors["title"])
+	</div>
+	<div class="field-row">
+		<div class="field">
+			<label>Year <input type="text" name="year" value={ d.Year } inputmode="numeric"/></label>
+			@ui.FieldError(d.Errors["year"])
+		</div>
+		<div class="field">
+			<label>Sort title <input type="text" name="sort_title" value={ d.SortTitle } placeholder="From the title"/></label>
+			@ui.FieldError(d.Errors["sort_title"])
+		</div>
+	</div>
+	<div class="field">
+		<label>Notes <textarea name="notes">{ d.Notes }</textarea></label>
+	</div>
+	@d.Form.DetailsFields(d.Details, d.Errors["details"])
+}
+
+templ editItemForm(d itemFormData) {
+	<h1>Edit { d.Title }</h1>
+	<form method="post" action={ templ.SafeURL(d.Action) }>
+		@formError(d.Errors.otherThan("title", "sort_title", "year", "details"))
+		<section class="panel">
+			<header><span>{ d.Kind.Label() }</span></header>
+			<div class="body">
+				@itemFields(d)
+			</div>
+		</section>
+		@buttonStack("Save changes", "primary", templ.SafeURL(d.Action))
+	</form>
+}

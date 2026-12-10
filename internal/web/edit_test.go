@@ -14,34 +14,16 @@ import (
 	"github.com/belak/magpie/internal/catalog"
 )
 
-func TestNewItemKindPicker(t *testing.T) {
-	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	body := get(srv, "/items/new", "sub-kaleb").Body.String()
-	assert.Contains(t, body, `href="/items/new?kind=tv"`)
-	body = get(srv, "/items/new?kind=music", "sub-kaleb").Body.String()
-	assert.Contains(t, body, `name="artist"`)
-	assert.Equal(t, http.StatusNotFound, get(srv, "/items/new?kind=book", "sub-kaleb").Code)
-}
-
 func TestAddItemThenSearch(t *testing.T) {
 	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	rec := postForm(srv, "/items", "sub-kaleb", url.Values{
 		"kind": {"movie"}, "title": {"007: Skyfall"}, "year": {"2012"},
-		"own": {"on"}, "format": {"Blu-ray"}, "ripped": {"on"},
+		"format": {"Blu-ray"}, "ripped": {"on"},
 	})
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
 	assert.Equal(t, "/items/1", rec.Header().Get("Location"))
 	body := get(srv, "/?q=skyfall", "sub-kaleb").Body.String()
 	assert.Contains(t, body, "Yours: Blu-ray · ripped")
-}
-
-func TestAddWantedItem(t *testing.T) {
-	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	rec := postForm(srv, "/items", "sub-kaleb", url.Values{
-		"kind": {"movie"}, "title": {"Beverly Hills Cop"}, "want": {"on"}, "want_note": {"for Dan"},
-	})
-	assert.Equal(t, http.StatusSeeOther, rec.Code)
-	assert.Contains(t, get(srv, "/?q=beverly", "sub-kaleb").Body.String(), "Yours: wishlist: for Dan")
 }
 
 func TestAddItemValidationKeepsInput(t *testing.T) {
@@ -141,26 +123,11 @@ func TestAddAndDeleteCopy(t *testing.T) {
 	assert.Equal(t, 0, len(view.Copies))
 }
 
-func TestAddWantsPerSeason(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
-		Kind: "tv", Title: "Downton Abbey", Details: json.RawMessage(`{"seasons":[1,2,3,4,5,6]}`),
-	}, nil, nil)
-	assert.NoError(t, err)
-
-	rec := postForm(srv, fmt.Sprintf("/items/%d/want", item.ID), "sub-kaleb", url.Values{"want_note": {"Blu-ray"}, "want_seasons": {"4-5"}})
-	assert.Equal(t, http.StatusSeeOther, rec.Code)
-	view, err := svc.GetItem(t.Context(), item.ID)
-	assert.NoError(t, err)
-	assert.Equal(t, 2, len(view.Wants))
-	assert.Equal(t, `{"season":4}`, string(view.Wants[0].Details))
-}
-
 func TestTVItemSeasonTable(t *testing.T) {
 	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	rec := postForm(srv, "/items", "sub-kaleb", url.Values{
 		"kind": {"tv"}, "title": {"Downton Abbey"}, "season_count": {"6"},
-		"own": {"on"}, "format": {"Blu-ray"}, "season": {"1"}, "ripped": {"on"},
+		"format": {"Blu-ray"}, "season": {"1"}, "ripped": {"on"},
 	})
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
 	for _, c := range []url.Values{
@@ -179,21 +146,26 @@ func TestTVItemSeasonTable(t *testing.T) {
 func TestTVCopyNeedsSeason(t *testing.T) {
 	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	rec := postForm(srv, "/items", "sub-kaleb", url.Values{
-		"kind": {"tv"}, "title": {"House, M.D."}, "own": {"on"}, "season": {"x"},
+		"kind": {"tv"}, "title": {"House, M.D."}, "season": {"x"},
 	})
 	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	assert.Contains(t, rec.Body.String(), `value="House, M.D."`)
 }
 
 // fieldBlock returns the markup from a field's input to the end of its
-// paragraph, where its error should be.
+// block, where its error should be.
 func fieldBlock(t *testing.T, body, name string) string {
 	t.Helper()
 	i := strings.Index(body, `name="`+name+`"`)
 	assert.True(t, i >= 0, "no field %q", name)
-	j := strings.Index(body[i:], "</p>")
-	assert.True(t, j >= 0)
-	return body[i : i+j]
+	rest := body[i:]
+	j := len(rest)
+	for _, end := range []string{"</p>", "</div>"} {
+		if k := strings.Index(rest, end); k >= 0 && k < j {
+			j = k
+		}
+	}
+	return rest[:j]
 }
 
 func TestFieldErrorsShowNextToField(t *testing.T) {
@@ -206,12 +178,12 @@ func TestFieldErrorsShowNextToField(t *testing.T) {
 	assert.NotContains(t, fieldBlock(t, body, "title"), "role=\"alert\"")
 
 	body = postForm(srv, "/items", "sub-kaleb", url.Values{
-		"kind": {"tv"}, "title": {"House, M.D."}, "own": {"on"}, "season": {""},
+		"kind": {"tv"}, "title": {"House, M.D."}, "season": {""},
 	}).Body.String()
 	assert.Contains(t, fieldBlock(t, body, "season"), "pick a season")
 
 	body = postForm(srv, "/items", "sub-kaleb", url.Values{
-		"kind": {"movie"}, "title": {"Rocky IV"}, "own": {"on"}, "format": {"Laserdisc"},
+		"kind": {"movie"}, "title": {"Rocky IV"}, "format": {"Laserdisc"},
 	}).Body.String()
 	assert.Contains(t, fieldBlock(t, body, "format"), "isn&#39;t a Movie format")
 }
@@ -220,11 +192,17 @@ func TestBadFieldKeepsOtherKindFields(t *testing.T) {
 	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	body := postForm(srv, "/items", "sub-kaleb", url.Values{
 		"kind": {"tv"}, "title": {"House, M.D."}, "year": {"x"}, "season_count": {"8"},
-		"own": {"on"}, "season": {"6"}, "want": {"on"}, "want_seasons": {"bad"},
+		"season": {"6"},
 	}).Body.String()
 	assert.Contains(t, fieldBlock(t, body, "year"), "four-digit year")
 	assert.Contains(t, fieldBlock(t, body, "season_count"), `value="8"`)
 	assert.Contains(t, fieldBlock(t, body, "season"), `value="6"`)
+
+	body = postForm(srv, "/items", "sub-kaleb", url.Values{
+		"to": {"wishlist"}, "kind": {"tv"}, "title": {"House, M.D."}, "year": {"x"},
+		"season_count": {"8"}, "want_seasons": {"bad"},
+	}).Body.String()
+	assert.Contains(t, fieldBlock(t, body, "season_count"), `value="8"`)
 	assert.Contains(t, fieldBlock(t, body, "want_seasons"), "isn&#39;t a season number")
 }
 

@@ -10,7 +10,7 @@ import (
 // formatSelect picks one of a kind's formats, or none.
 templ formatSelect(kind catalog.Kind, selected, errMsg string) {
 	if len(kind.Formats()) > 0 {
-		<p>
+		<div class="field">
 			<label>
 				Format
 				<select name="format">
@@ -21,7 +21,7 @@ templ formatSelect(kind catalog.Kind, selected, errMsg string) {
 				</select>
 			</label>
 			@ui.FieldError(errMsg)
-		</p>
+		</div>
 	}
 }
 
@@ -32,39 +32,47 @@ templ formError(msg string) {
 	}
 }
 
-// copyFields uses labels that wrap their inputs, so the add form and an
-// inline edit row can share a page without clashing element IDs.
+// copyFields uses labels that wrap their inputs, so an inline edit row
+// and the rest of the item page never clash on element IDs.
 templ copyFields(d copyFormData) {
 	@formError(d.Errors.otherThan("household", "format", "copy_notes", "copy_details"))
-	<p>
-		<label>
-			Owner
-			<select name="household_id">
-				for _, h := range d.Households {
-					<option value={ strconv.FormatInt(h.ID, 10) } selected?={ h.ID == d.HouseholdID }>{ h.Name }</option>
-				}
-			</select>
-		</label>
-		@ui.FieldError(d.Errors["household"])
-	</p>
-	@formatSelect(d.Kind, d.Format, d.Errors["format"])
-	<p>
+	<div class="field-row">
+		<div class="field">
+			<label>
+				Owner
+				<select name="household_id">
+					for _, h := range d.Households {
+						<option value={ strconv.FormatInt(h.ID, 10) } selected?={ h.ID == d.HouseholdID }>{ h.Name }</option>
+					}
+				</select>
+			</label>
+			@ui.FieldError(d.Errors["household"])
+		</div>
+		@formatSelect(d.Kind, d.Format, d.Errors["format"])
+	</div>
+	<div class="field">
 		<label>Copy notes <input type="text" name="copy_notes" value={ d.Notes }/></label>
-	</p>
+	</div>
 	@d.Form.CopyFields(d.Item, d.Details, d.Errors["copy_details"])
 }
 
-templ copyEditPage(d copyFormData) {
-	<h1>Copy of { d.Item.Title }</h1>
+templ copyPage(d copyFormData) {
+	<h1>{ d.heading() }</h1>
 	<form method="post" action={ templ.SafeURL(d.Action) }>
-		@copyFields(d)
-		<button type="submit">Save</button>
-		<a href={ templ.SafeURL(itemPath(d.Item.ID, "")) }>Cancel</a>
+		<section class="panel">
+			<header><span>Copy</span></header>
+			<div class="body">
+				@copyFields(d)
+			</div>
+		</section>
+		if d.adding() {
+			@buttonStack("Add copy", "primary", itemURL(d.Item.ID, ""))
+		} else {
+			@buttonStack("Save copy", "primary", itemURL(d.Item.ID, ""))
+		}
 	</form>
-	if d.Action != itemPath(d.Item.ID, "/copies") {
-		<form method="post" action={ templ.SafeURL(d.Action + "/delete") }>
-			<button type="submit">Delete copy</button>
-		</form>
+	if !d.adding() {
+		<p><a class="danger-link" href={ templ.SafeURL(d.Action + "/delete") }>Delete this copy</a></p>
 	}
 }
 
@@ -74,11 +82,11 @@ templ copyEditRow(d copyFormData) {
 		<td colspan={ strconv.Itoa(d.Columns) }>
 			<form method="post" action={ templ.SafeURL(d.Action) } hx-post={ d.Action } hx-target="closest tr" hx-swap="outerHTML">
 				@copyFields(d)
-				<button type="submit">Save</button>
-				<a href={ templ.SafeURL(itemPath(d.Item.ID, "")) }>Cancel</a>
-			</form>
-			<form method="post" action={ templ.SafeURL(d.Action + "/delete") }>
-				<button type="submit">Delete copy</button>
+				<div class="inline-actions">
+					<button type="submit" class="primary">Save</button>
+					<a href={ itemURL(d.Item.ID, "") }>Cancel</a>
+					<a class="danger-link" href={ templ.SafeURL(d.Action + "/delete") }>Delete copy</a>
+				</div>
 			</form>
 		</td>
 	</tr>

@@ -3,8 +3,8 @@ package music
 import "github.com/belak/magpie/internal/ui"
 
 templ detailsFields(artist, errMsg string) {
-	<p>
+	<div class="field">
 		<label>Artist <input type="text" name="artist" value={ artist }/></label>
 		@ui.FieldError(errMsg)
-	</p>
+	</div>
 }

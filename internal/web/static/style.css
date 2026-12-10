@@ -319,13 +319,22 @@ ul {
   min-width: 0;
 }
 
-.check {
+label.check {
   display: flex;
   gap: 0.5rem;
   align-items: center;
-  margin-bottom: var(--space);
   color: var(--color-text);
   font-size: 1rem;
+}
+
+.inline-actions {
+  display: flex;
+  gap: var(--space);
+  align-items: center;
+}
+
+.inline-actions .danger-link {
+  margin-left: auto;
 }
 
 .button-stack {

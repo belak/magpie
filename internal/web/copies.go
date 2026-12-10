@@ -23,6 +23,18 @@ type copyFormData struct {
 	Columns     int // copies table columns, for the inline editor's colspan
 }
 
+// adding reports whether the form adds a copy rather than editing one.
+func (d copyFormData) adding() bool {
+	return d.Action == itemPath(d.Item.ID, "/copies")
+}
+
+func (d copyFormData) heading() string {
+	if d.adding() {
+		return "Add a copy of " + d.Item.Title
+	}
+	return "Edit a copy of " + d.Item.Title
+}
+
 func newCopyForm(d itemPageData, action string) copyFormData {
 	return copyFormData{
 		Action:      action,
@@ -46,6 +58,18 @@ func readCopyForm(r *http.Request, data *copyFormData) (catalog.CopyInput, error
 	return catalog.CopyInput{
 		HouseholdID: data.HouseholdID, Format: data.Format, Notes: data.Notes, Details: data.Details,
 	}, err
+}
+
+// addCopyPage shows the add-copy form, pre-filling the kind's fields from
+// the query (the season, for TV).
+func (s *server) addCopyPage(w http.ResponseWriter, r *http.Request) {
+	d, ok := s.loadItem(w, r)
+	if !ok {
+		return
+	}
+	data := newCopyForm(d, itemPath(d.View.Item.ID, "/copies"))
+	data.Details, _ = d.Form.ParseCopy(d.View.Item, r.URL.Query())
+	s.render(w, r, http.StatusOK, s.page(r, data.heading(), copyPage(data)))
 }
 
 func (s *server) addCopy(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +116,7 @@ func (s *server) editCopyPage(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusOK, copyEditRow(data))
 		return
 	}
-	s.render(w, r, http.StatusOK, s.page(r, "Edit copy", copyEditPage(data)))
+	s.render(w, r, http.StatusOK, s.page(r, data.heading(), copyPage(data)))
 }
 
 func (s *server) updateCopy(w http.ResponseWriter, r *http.Request) {
@@ -155,37 +179,7 @@ func (s *server) copyFormError(w http.ResponseWriter, r *http.Request, data copy
 		s.render(w, r, http.StatusOK, copyEditRow(data))
 		return
 	}
-	s.render(w, r, http.StatusUnprocessableEntity, s.page(r, "Copy", copyEditPage(data)))
-}
-
-// addWants puts the item on the viewer's wishlist, one entry per parsed
-// season.
-func (s *server) addWants(w http.ResponseWriter, r *http.Request) {
-	d, ok := s.loadItem(w, r)
-	if !ok {
-		return
-	}
-	parsed, err := d.Form.ParseWants(d.View.Item, r.PostForm)
-	err = catalog.Retag(err, "want_details")
-	for _, details := range parsed {
-		if err != nil {
-			break
-		}
-		_, err = s.cfg.Catalog.AddWant(r.Context(), d.View.Item.ID, catalog.WantInput{
-			HouseholdID: d.ViewerID, Note: r.PostFormValue("want_note"), Details: details,
-		})
-	}
-	if err != nil {
-		errs, ok := formErrorsFor(err)
-		if !ok {
-			s.fail(w, r, err)
-			return
-		}
-		d.WantErrors = errs
-		s.render(w, r, http.StatusUnprocessableEntity, s.page(r, d.View.Item.Title, itemPage(d)))
-		return
-	}
-	http.Redirect(w, r, itemPath(d.View.Item.ID, ""), http.StatusSeeOther)
+	s.render(w, r, http.StatusUnprocessableEntity, s.page(r, data.heading(), copyPage(data)))
 }
 
 func itemPath(id int64, suffix string) string {

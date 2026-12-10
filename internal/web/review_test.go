@@ -20,7 +20,7 @@ func TestInlineCopyEditCanDelete(t *testing.T) {
 	assert.NoError(t, err)
 
 	body := getHTMX(srv, fmt.Sprintf("/copies/%d/edit", view.Copies[0].ID), "sub-kaleb").Body.String()
-	assert.Contains(t, body, fmt.Sprintf(`action="/copies/%d/delete"`, view.Copies[0].ID))
+	assert.Contains(t, body, fmt.Sprintf(`href="/copies/%d/delete"`, view.Copies[0].ID))
 }
 
 func TestFilteredListIsNotCappedAt50(t *testing.T) {
