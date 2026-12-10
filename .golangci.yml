@@ -8,4 +8,5 @@ linters:
         - (*os.File).Close
         - (*database/sql.DB).Close
         - (*database/sql.Rows).Close
+        - (io.ReadCloser).Close
         - fmt.Fprintf
