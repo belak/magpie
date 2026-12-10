@@ -74,6 +74,7 @@ type Lookup interface {
 	Search(ctx context.Context, query string) ([]Match, error)
 	// Fetch takes an ID or a pasted provider URL.
 	Fetch(ctx context.Context, ref string) (Match, error)
+	IsRef(s string) bool // a link or ID to Fetch rather than words to Search
 }
 
 type Match struct {
@@ -155,6 +156,8 @@ No test calls the real TMDB or MusicBrainz APIs.
 
 - Music searches release groups; pasted release links resolve to their
   group.
+- Bare numbers are searched as titles ("1984", "2012"), so a TMDB ID needs
+  its link or a `tmdb:` prefix. MusicBrainz IDs (UUIDs) work bare.
 - A duplicate warns but doesn't block a second item.
 - The wishlist form gets the same lookup.
 - No lookup on the edit form yet.
