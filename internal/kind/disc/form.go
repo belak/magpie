@@ -1,0 +1,57 @@
+package disc
+
+import (
+	"encoding/json"
+	"net/url"
+
+	"github.com/a-h/templ"
+
+	"github.com/belak/magpie/internal/catalog"
+)
+
+//go:generate templ generate
+
+// ParseCopy reads the ripped checkbox.
+func ParseCopy(form url.Values) (json.RawMessage, error) {
+	return json.Marshal(CopyDetails{Ripped: form.Get("ripped") != ""})
+}
+
+func (Copies) CopyFields(_ catalog.Item, raw json.RawMessage) templ.Component {
+	var d CopyDetails
+	_ = json.Unmarshal(raw, &d)
+	return copyFields(d.Ripped)
+}
+
+func (Copies) ParseCopy(_ catalog.Item, form url.Values) (json.RawMessage, error) {
+	return ParseCopy(form)
+}
+
+func (Copies) WantFields(catalog.Item, json.RawMessage) templ.Component {
+	return templ.NopComponent
+}
+
+func (Copies) ParseWant(catalog.Item, url.Values) (json.RawMessage, error) {
+	return json.RawMessage(`{}`), nil
+}
+
+func (Copies) ItemExtra(catalog.ItemView, int64) templ.Component {
+	return templ.NopComponent
+}
+
+// NoDetails implements the details parts of catalog.Kind and the web
+// KindForm for kinds whose items carry no extra fields. Embed it in a kind.
+type NoDetails struct{}
+
+func (NoDetails) ValidateDetails(raw json.RawMessage) (json.RawMessage, error) {
+	return ValidateEmpty(raw)
+}
+
+func (NoDetails) SearchText(json.RawMessage) []string { return nil }
+
+func (NoDetails) DetailsFields(json.RawMessage) templ.Component {
+	return templ.NopComponent
+}
+
+func (NoDetails) ParseDetails(url.Values) (json.RawMessage, error) {
+	return json.RawMessage(`{}`), nil
+}

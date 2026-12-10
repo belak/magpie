@@ -30,6 +30,9 @@ func newTestServer(t *testing.T) (http.Handler, *catalog.Service) {
 	srv := web.New(web.Config{
 		Catalog: svc,
 		Kinds:   kinds,
+		Forms: map[string]web.KindForm{
+			"movie": m, "tv": tvKind, "music": mu, "other": o,
+		},
 		Identity: web.IdentityConfig{UserHeader: userHeader},
 		Version:  "test",
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),

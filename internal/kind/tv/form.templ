@@ -1,0 +1,60 @@
+package tv
+
+import "strings"
+
+templ detailsFields(count string) {
+	<p>
+		<label for="season_count">Number of seasons</label>
+		<input id="season_count" type="number" name="season_count" min="0" max="500" inputmode="numeric" value={ count }/>
+	</p>
+}
+
+templ copyFields(owned, ripped string) {
+	<p>
+		<label for="seasons">Seasons in this copy</label>
+		<input id="seasons" type="text" name="seasons" placeholder="1-3, 5" value={ owned }/>
+	</p>
+	<p>
+		<label for="ripped_seasons">Seasons ripped</label>
+		<input id="ripped_seasons" type="text" name="ripped_seasons" placeholder="1-3" value={ ripped }/>
+	</p>
+}
+
+templ wantFields(seasons string) {
+	<p>
+		<label for="want_seasons">Seasons wanted</label>
+		<input id="want_seasons" type="text" name="want_seasons" placeholder="4" value={ seasons }/>
+	</p>
+}
+
+templ seasonTable(rows []SeasonRow) {
+	<div class="table-scroll">
+		<table>
+			<thead>
+				<tr><th>Season</th><th>Owned</th><th>Format</th><th>Ripped</th><th>Wanted</th></tr>
+			</thead>
+			<tbody>
+				for _, r := range rows {
+					<tr>
+						<td>{ r.Number }</td>
+						if !r.Owned && !r.Wanted {
+							<td>–</td><td></td><td></td><td></td>
+						} else {
+							<td>{ check(r.Owned) }</td>
+							<td>{ strings.Join(r.Formats, ", ") }</td>
+							<td>{ check(r.Ripped) }</td>
+							<td>{ check(r.Wanted) }</td>
+						}
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+}
+
+func check(b bool) string {
+	if b {
+		return "✓"
+	}
+	return ""
+}
