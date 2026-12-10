@@ -1,0 +1,77 @@
+package catalog
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+)
+
+// Kind validates and describes the kind-specific JSON of items, copies,
+// and wants. Validate methods return normalized JSON or a
+// *ValidationError.
+type Kind interface {
+	Name() string  // stored in items.kind
+	Label() string // shown to people
+	Formats() []string
+	ValidateDetails(raw json.RawMessage) (json.RawMessage, error)
+	ValidateCopy(raw json.RawMessage) (json.RawMessage, error)
+	ValidateWant(raw json.RawMessage) (json.RawMessage, error)
+	SearchText(details json.RawMessage) []string
+	// Summary describes one household's copies and wants in one line.
+	Summary(item Item, copies []Copy, wants []Want) string
+}
+
+// Registry holds the known kinds in registration order.
+type Registry struct {
+	kinds  []Kind
+	byName map[string]Kind
+}
+
+// NewRegistry builds a registry from kinds.
+func NewRegistry(kinds ...Kind) *Registry {
+	r := &Registry{kinds: kinds, byName: make(map[string]Kind, len(kinds))}
+	for _, k := range kinds {
+		r.byName[k.Name()] = k
+	}
+	return r
+}
+
+// Get looks up a kind by name.
+func (r *Registry) Get(name string) (Kind, bool) {
+	k, ok := r.byName[name]
+	return k, ok
+}
+
+// All returns every kind in registration order.
+func (r *Registry) All() []Kind {
+	return r.kinds
+}
+
+// SortTitle drops a leading article so "The Firm" sorts under F.
+func SortTitle(title string) string {
+	title = strings.TrimSpace(title)
+	for _, article := range []string{"the ", "a ", "an "} {
+		if len(title) <= len(article) || !strings.EqualFold(title[:len(article)], article) {
+			continue
+		}
+		if rest := strings.TrimSpace(title[len(article):]); rest != "" {
+			return rest
+		}
+	}
+	return title
+}
+
+// DecodeStrict decodes kind JSON into v, rejecting unknown fields. Empty
+// input and null decode as {}.
+func DecodeStrict(raw json.RawMessage, v any) error {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+		raw = []byte("{}")
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return &ValidationError{Field: "details", Message: err.Error()}
+	}
+	return nil
+}

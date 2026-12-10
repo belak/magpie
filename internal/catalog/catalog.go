@@ -1,0 +1,75 @@
+// Package catalog is the domain core: items, the copies households own,
+// and what households want. Kind-specific data is validated by Kind
+// implementations in internal/kind.
+package catalog
+
+import (
+	"encoding/json"
+	"errors"
+)
+
+// Item is a thing in the world: a movie, a show, an album, a gadget.
+type Item struct {
+	ID        int64
+	Kind      string
+	Title     string
+	SortTitle string
+	Year      *int64
+	Notes     string
+	Details   json.RawMessage
+}
+
+// Copy is a specific physical thing a household owns.
+type Copy struct {
+	ID          int64
+	ItemID      int64
+	HouseholdID int64
+	Format      string // "" when unset
+	Notes       string
+	Details     json.RawMessage
+}
+
+// Want records that a household is looking for an item, or a better copy
+// of one.
+type Want struct {
+	ID          int64
+	ItemID      int64
+	HouseholdID int64
+	Note        string
+	Details     json.RawMessage
+}
+
+// Household owns copies and wants. Several users can share one.
+type Household struct {
+	ID   int64
+	Name string
+}
+
+// User is a login, keyed by its OIDC subject.
+type User struct {
+	ID          int64
+	Subject     string
+	Email       string
+	Name        string
+	HouseholdID *int64
+}
+
+// ItemView is an item with its copies and wants.
+type ItemView struct {
+	Item   Item
+	Copies []Copy
+	Wants  []Want
+}
+
+// ErrNotFound is returned when a requested row doesn't exist.
+var ErrNotFound = errors.New("not found")
+
+// ValidationError reports a problem with one input field.
+type ValidationError struct {
+	Field   string
+	Message string
+}
+
+func (e *ValidationError) Error() string {
+	return e.Field + ": " + e.Message
+}

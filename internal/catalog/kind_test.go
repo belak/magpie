@@ -1,0 +1,61 @@
+package catalog_test
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/alecthomas/assert/v2"
+
+	"github.com/belak/magpie/internal/catalog"
+)
+
+func TestSortTitle(t *testing.T) {
+	cases := map[string]string{
+		"The Firm":         "Firm",
+		"A Bug's Life":     "Bug's Life",
+		"An American Tail": "American Tail",
+		"Theodore Rex":     "Theodore Rex",
+		"  The  ":          "The",
+		"007: Skyfall":     "007: Skyfall",
+		"the matrix":       "matrix",
+	}
+	for in, want := range cases {
+		assert.Equal(t, want, catalog.SortTitle(in), in)
+	}
+}
+
+func TestDecodeStrictRejectsUnknownFields(t *testing.T) {
+	var v struct {
+		Artist string `json:"artist"`
+	}
+	assert.NoError(t, catalog.DecodeStrict(json.RawMessage(`{"artist":"x"}`), &v))
+	assert.Error(t, catalog.DecodeStrict(json.RawMessage(`{"nope":1}`), &v))
+	assert.NoError(t, catalog.DecodeStrict(nil, &v))
+	assert.NoError(t, catalog.DecodeStrict(json.RawMessage(`null`), &v))
+}
+
+type fakeKind struct{ name string }
+
+func (k fakeKind) Name() string      { return k.name }
+func (k fakeKind) Label() string     { return k.name }
+func (k fakeKind) Formats() []string { return nil }
+func (k fakeKind) ValidateDetails(raw json.RawMessage) (json.RawMessage, error) {
+	return raw, nil
+}
+func (k fakeKind) ValidateCopy(raw json.RawMessage) (json.RawMessage, error) { return raw, nil }
+func (k fakeKind) ValidateWant(raw json.RawMessage) (json.RawMessage, error) { return raw, nil }
+func (k fakeKind) SearchText(json.RawMessage) []string                       { return nil }
+func (k fakeKind) Summary(catalog.Item, []catalog.Copy, []catalog.Want) string {
+	return ""
+}
+
+func TestRegistry(t *testing.T) {
+	r := catalog.NewRegistry(fakeKind{"movie"}, fakeKind{"tv"})
+	k, ok := r.Get("tv")
+	assert.True(t, ok)
+	assert.Equal(t, "tv", k.Name())
+	_, ok = r.Get("book")
+	assert.False(t, ok)
+	assert.Equal(t, 2, len(r.All()))
+	assert.Equal(t, "movie", r.All()[0].Name())
+}
