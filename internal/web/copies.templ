@@ -1,0 +1,83 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/belak/magpie/internal/catalog"
+)
+
+// formatSelect picks one of a kind's formats, or none.
+templ formatSelect(kind catalog.Kind, selected string) {
+	if len(kind.Formats()) > 0 {
+		<p>
+			<label for="format">Format</label>
+			<select id="format" name="format">
+				<option value="">—</option>
+				for _, f := range kind.Formats() {
+					<option value={ f } selected?={ f == selected }>{ f }</option>
+				}
+			</select>
+		</p>
+	}
+}
+
+templ formError(msg string) {
+	if msg != "" {
+		<p role="alert">{ msg }</p>
+	}
+}
+
+templ copyFields(d copyFormData) {
+	<p>
+		<label for="household_id">Owner</label>
+		<select id="household_id" name="household_id">
+			for _, h := range d.Households {
+				<option value={ strconv.FormatInt(h.ID, 10) } selected?={ h.ID == d.HouseholdID }>{ h.Name }</option>
+			}
+		</select>
+	</p>
+	@formatSelect(d.Kind, d.Format)
+	<p>
+		<label for="copy_notes">Copy notes</label>
+		<input id="copy_notes" type="text" name="copy_notes" value={ d.Notes }/>
+	</p>
+	@d.Form.CopyFields(d.Item, d.Details)
+}
+
+templ copyEditPage(d copyFormData) {
+	<h1>Copy of { d.Item.Title }</h1>
+	<form method="post" action={ templ.SafeURL(d.Action) }>
+		@formError(d.Error)
+		@copyFields(d)
+		<button type="submit">Save</button>
+		<a href={ templ.SafeURL(itemPath(d.Item.ID, "")) }>Cancel</a>
+	</form>
+	if d.Action != itemPath(d.Item.ID, "/copies") {
+		<form method="post" action={ templ.SafeURL(d.Action + "/delete") }>
+			<button type="submit">Delete copy</button>
+		</form>
+	}
+}
+
+// copyEditRow is the inline editor that replaces a CopyRow.
+templ copyEditRow(d copyFormData) {
+	<tr>
+		<td colspan="4">
+			<form method="post" action={ templ.SafeURL(d.Action) } hx-post={ d.Action } hx-target="closest tr" hx-swap="outerHTML">
+				@formError(d.Error)
+				@copyFields(d)
+				<button type="submit">Save</button>
+				<a href={ templ.SafeURL(itemPath(d.Item.ID, "")) }>Cancel</a>
+			</form>
+		</td>
+	</tr>
+}
+
+templ confirmPage(question, action, cancel string) {
+	<h1>{ question }</h1>
+	<form method="post" action={ templ.SafeURL(action) }>
+		<input type="hidden" name="confirm" value="yes"/>
+		<button type="submit">Delete</button>
+		<a href={ templ.SafeURL(cancel) }>Cancel</a>
+	</form>
+}

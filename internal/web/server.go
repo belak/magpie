@@ -52,9 +52,20 @@ func New(cfg Config) http.Handler {
 		http.FileServer(http.FS(fsx.NoListFS{FS: static}))).ServeHTTP)
 
 	r.Group(func(r *httpx.Router) {
-		r.Use(s.identity, s.requireHousehold)
+		r.Use(parseForm, s.identity, s.requireHousehold)
 		r.Handle("GET /{$}", s.home)
+		r.Handle("GET /items/new", s.newItemPage)
+		r.Handle("POST /items", s.createItem)
 		r.Handle("GET /items/{id}", s.itemPage)
+		r.Handle("GET /items/{id}/edit", s.editItemPage)
+		r.Handle("POST /items/{id}", s.updateItem)
+		r.Handle("POST /items/{id}/delete", s.deleteItem)
+		r.Handle("POST /items/{id}/copies", s.addCopy)
+		r.Handle("POST /items/{id}/want", s.setWant)
+		r.Handle("POST /items/{id}/want/delete", s.deleteWant)
+		r.Handle("GET /copies/{id}/edit", s.editCopyPage)
+		r.Handle("POST /copies/{id}", s.updateCopy)
+		r.Handle("POST /copies/{id}/delete", s.deleteCopy)
 		r.Handle("GET /household", s.householdPage)
 		r.Handle("POST /household", s.householdSubmit)
 	})
@@ -86,6 +97,18 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	s.cfg.Logger.Error("request failed", slogx.Err(err), slogx.String("path", r.URL.Path))
 	http.Error(w, "Something went wrong.", http.StatusInternalServerError)
+}
+
+// parseForm parses request bodies up front so handlers and kinds can read
+// r.PostForm directly.
+func parseForm(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "Bad form.", http.StatusBadRequest)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func isHTMX(r *http.Request) bool {

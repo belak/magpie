@@ -7,7 +7,7 @@ import (
 )
 
 func itemURL(id int64, suffix string) templ.SafeURL {
-	return templ.SafeURL("/items/" + strconv.FormatInt(id, 10) + suffix)
+	return templ.SafeURL(itemPath(id, suffix))
 }
 
 func copyURL(id int64, suffix string) string {
@@ -49,6 +49,13 @@ templ itemPage(d itemPageData) {
 			</table>
 		</div>
 	}
+	<details>
+		<summary>Add a copy</summary>
+		<form method="post" action={ itemURL(d.View.Item.ID, "/copies") }>
+			@copyFields(newCopyForm(d, ""))
+			<button type="submit">Add copy</button>
+		</form>
+	</details>
 	<h2>Wanted</h2>
 	if len(d.View.Wants) == 0 {
 		<p>Nobody is looking for this.</p>
@@ -59,6 +66,91 @@ templ itemPage(d itemPageData) {
 			}
 		</ul>
 	}
+	@wantForm(d)
+	<h2>Delete</h2>
+	<form method="post" action={ itemURL(d.View.Item.ID, "/delete") }>
+		<button type="submit">Delete item</button>
+	</form>
+}
+
+templ wantForm(d itemPageData) {
+	{{ want, wanted := d.viewerWant() }}
+	<form method="post" action={ itemURL(d.View.Item.ID, "/want") }>
+		@formError(d.WantError)
+		<p>
+			<label for="want_note">What are you looking for?</label>
+			<input id="want_note" type="text" name="want_note" value={ want.Note } placeholder="Blu-ray"/>
+		</p>
+		@d.Form.WantFields(d.View.Item, want.Details)
+		if wanted {
+			<button type="submit">Update want</button>
+		} else {
+			<button type="submit">We want this</button>
+		}
+	</form>
+	if wanted {
+		<form method="post" action={ itemURL(d.View.Item.ID, "/want/delete") }>
+			<button type="submit">We don't want this anymore</button>
+		</form>
+	}
+}
+
+templ kindPicker(kinds []catalog.Kind) {
+	<h1>What are you adding?</h1>
+	<ul>
+		for _, k := range kinds {
+			<li><a href={ templ.SafeURL("/items/new?kind=" + k.Name()) }>{ k.Label() }</a></li>
+		}
+	</ul>
+}
+
+templ itemForm(d itemFormData) {
+	if d.New {
+		<h1>Add { d.Kind.Label() }</h1>
+	} else {
+		<h1>Edit { d.Title }</h1>
+	}
+	<form method="post" action={ templ.SafeURL(d.Action) }>
+		@formError(d.Error)
+		<input type="hidden" name="kind" value={ d.Kind.Name() }/>
+		<p>
+			<label for="title">Title</label>
+			<input id="title" type="text" name="title" value={ d.Title } required/>
+		</p>
+		<p>
+			<label for="sort_title">Sort title</label>
+			<input id="sort_title" type="text" name="sort_title" value={ d.SortTitle } placeholder="Defaults from the title"/>
+		</p>
+		<p>
+			<label for="year">Year</label>
+			<input id="year" type="text" name="year" value={ d.Year } inputmode="numeric"/>
+		</p>
+		<p>
+			<label for="notes">Notes</label>
+			<textarea id="notes" name="notes">{ d.Notes }</textarea>
+		</p>
+		@d.Form.DetailsFields(d.Details)
+		if d.New {
+			<fieldset>
+				<legend><label><input type="checkbox" name="own" checked?={ d.Own }/> We own this</label></legend>
+				@formatSelect(d.Kind, d.Format)
+				<p>
+					<label for="copy_notes">Copy notes</label>
+					<input id="copy_notes" type="text" name="copy_notes" value={ d.CopyNotes }/>
+				</p>
+				@d.Form.CopyFields(catalog.Item{}, d.CopyDetails)
+			</fieldset>
+			<fieldset>
+				<legend><label><input type="checkbox" name="want" checked?={ d.Want }/> We want this</label></legend>
+				<p>
+					<label for="want_note">What are you looking for?</label>
+					<input id="want_note" type="text" name="want_note" value={ d.WantNote }/>
+				</p>
+				@d.Form.WantFields(catalog.Item{}, d.WantDetails)
+			</fieldset>
+		}
+		<button type="submit">Save</button>
+	</form>
 }
 
 // CopyRow is one row of the copies table, swapped in place when editing.

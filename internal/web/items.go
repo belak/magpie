@@ -14,6 +14,17 @@ type itemPageData struct {
 	Form       KindForm
 	Households []catalog.Household
 	ViewerID   int64
+	WantError  string
+}
+
+// viewerWant is the viewer's household's want, if any.
+func (d itemPageData) viewerWant() (catalog.Want, bool) {
+	for _, w := range d.View.Wants {
+		if w.HouseholdID == d.ViewerID {
+			return w, true
+		}
+	}
+	return catalog.Want{}, false
 }
 
 func (d itemPageData) householdName(id int64) string {
