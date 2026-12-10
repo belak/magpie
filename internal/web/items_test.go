@@ -55,7 +55,7 @@ func TestItemPage(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
 	assert.Contains(t, body, "Downton Abbey")
-	assert.Contains(t, body, "DVD S4")
+	assert.Contains(t, body, "<td>4</td><td>DVD</td>")
 }
 
 func TestItemPageNotFound(t *testing.T) {
@@ -99,4 +99,64 @@ func TestSearchCount(t *testing.T) {
 	}
 	assert.Contains(t, get(srv, "/", "sub-kaleb").Body.String(), "2 items")
 	assert.Contains(t, get(srv, "/?q=rocky", "sub-kaleb").Body.String(), "1 item<")
+}
+
+func tvItem(t *testing.T, svc *catalog.Service, seasons string, copies ...catalog.CopyInput) catalog.Item {
+	t.Helper()
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
+		Kind: "tv", Title: "Downton Abbey", Details: json.RawMessage(`{"seasons":` + seasons + `}`),
+	}, nil, nil)
+	assert.NoError(t, err)
+	for _, c := range copies {
+		_, err := svc.AddCopy(t.Context(), item.ID, c)
+		assert.NoError(t, err)
+	}
+	return item
+}
+
+func season(household int64, n int) catalog.CopyInput {
+	return catalog.CopyInput{HouseholdID: household, Format: "Blu-ray", Details: json.RawMessage(fmt.Sprintf(`{"season":%d}`, n))}
+}
+
+func TestItemPageGapRow(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	item := tvItem(t, svc, "[1,2,3]", season(1, 1), season(1, 3))
+	body := get(srv, fmt.Sprintf("/items/%d", item.ID), "sub-kaleb").Body.String()
+	assert.Contains(t, body, `<td>2</td><td colspan="3">—</td>`)
+	assert.Contains(t, body, fmt.Sprintf(`href="/items/%d/copies/new?season=2"`, item.ID))
+}
+
+func TestItemPageTwoOwnersOneSeason(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	dan, err := svc.CreateHousehold(t.Context(), "Dan")
+	assert.NoError(t, err)
+	item := tvItem(t, svc, "[1]", season(1, 1), season(dan.ID, 1))
+	body := get(srv, fmt.Sprintf("/items/%d", item.ID), "sub-kaleb").Body.String()
+	assert.Contains(t, body, "<td>Yours</td>")
+	assert.Contains(t, body, "<td>Dan</td>")
+}
+
+func TestItemPageWishlistPanel(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	item := tvItem(t, svc, "[1,2,3,4,5]")
+	w4, err := svc.AddWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: 1, Note: "Blu-ray", Details: json.RawMessage(`{"season":4}`)})
+	assert.NoError(t, err)
+	w5, err := svc.AddWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: 1, Details: json.RawMessage(`{"season":5}`)})
+	assert.NoError(t, err)
+
+	body := get(srv, fmt.Sprintf("/items/%d", item.ID), "sub-kaleb").Body.String()
+	assert.Contains(t, body, `class="panel dashed"`)
+	assert.Contains(t, body, "<td>Blu-ray</td>")
+	assert.Contains(t, body, "<td>Any</td>")
+	assert.Contains(t, body, fmt.Sprintf(`href="/wishlist/%d/edit"`, w4.ID))
+	assert.Contains(t, body, fmt.Sprintf(`href="/wishlist/%d/edit"`, w5.ID))
+}
+
+func TestItemPageMovieNotOwned(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "The Firm"}, nil, nil)
+	assert.NoError(t, err)
+	body := get(srv, fmt.Sprintf("/items/%d", item.ID), "sub-kaleb").Body.String()
+	assert.Contains(t, body, "Not owned yet.")
+	assert.Contains(t, body, "Nothing on the wishlist.")
 }

@@ -17,60 +17,80 @@ func copyURL(id int64, suffix string) string {
 
 templ itemPage(d itemPageData) {
 	<h1>{ d.View.Item.Title }</h1>
-	<dl>
-		<dt>Kind</dt>
-		<dd>{ d.Kind.Label() }</dd>
-		if d.View.Item.Year != nil {
-			<dt>Year</dt>
-			<dd>{ yearText(d.View.Item) }</dd>
-		}
-		<dt>Sorts as</dt>
-		<dd>{ d.View.Item.SortTitle }</dd>
-		if d.View.Item.Notes != "" {
-			<dt>Notes</dt>
-			<dd>{ d.View.Item.Notes }</dd>
-		}
-	</dl>
-	<p><a href={ itemURL(d.View.Item.ID, "/edit") }>Edit item</a></p>
-	<h2>Copies</h2>
-	if len(d.View.Copies) == 0 {
-		<p>Not owned.</p>
-	} else {
+	<p class="meta">
+		{ metaLine(d.View.Item, d.Kind) } · <a href={ itemURL(d.View.Item.ID, "/edit") }>Edit</a>
+	</p>
+	<section class="panel">
+		@panelHeader("Copies", addURL("collection", "", "", d.View.Item.ID, 0), "Add")
 		<div class="table-scroll">
 			<table>
-				<thead>
-					<tr><th>Owner</th><th>Copy</th><th>Notes</th><th></th></tr>
-				</thead>
-				<tbody>
-					for _, c := range d.View.Copies {
-						@CopyRow(d, c)
+				<tr>
+					if d.seasonal() {
+						<th>S</th>
 					}
-				</tbody>
+					<th>Format</th>
+					if d.tracksRipped() {
+						<th>Ripped</th>
+					}
+					<th>Owner</th>
+					<th></th>
+				</tr>
+				for _, g := range d.Groups {
+					for _, c := range g.Copies {
+						@CopyRow(d, g, c)
+					}
+					if len(g.Copies) == 0 {
+						if g.Season > 0 {
+							<tr>
+								<td>{ g.Label }</td><td colspan={ strconv.Itoa(d.copyColumns() - 2) }>—</td>
+								<td class="actions"><a href={ addURL("collection", "", "", d.View.Item.ID, g.Season) }>Add</a></td>
+							</tr>
+						} else if g.Label == "" {
+							<tr><td colspan={ strconv.Itoa(d.copyColumns()) } class="muted">Not owned yet.</td></tr>
+						}
+					}
+				}
 			</table>
 		</div>
+	</section>
+	<section class="panel dashed">
+		@panelHeader("Wishlist", addURL("wishlist", "", "", d.View.Item.ID, 0), "Add")
+		if len(d.View.Wants) == 0 {
+			<div class="body"><p class="muted">Nothing on the wishlist.</p></div>
+		} else {
+			<div class="table-scroll">
+				<table>
+					<tr>
+						if d.seasonal() {
+							<th>S</th>
+						}
+						<th>Looking for</th>
+						<th>For</th>
+						<th></th>
+					</tr>
+					for _, g := range d.Groups {
+						for _, w := range g.Wants {
+							<tr>
+								if d.seasonal() {
+									<td>{ g.Label }</td>
+								}
+								<td>{ lookingFor(w) }</td>
+								<td>{ d.householdName(w.HouseholdID) }</td>
+								<td class="actions"><a href={ templ.SafeURL(wishURL(w.ID, "/edit")) }>Edit</a></td>
+							</tr>
+						}
+					}
+				</table>
+			</div>
+		}
+	</section>
+	if d.View.Item.Notes != "" {
+		<section class="panel">
+			<header><span>Notes</span></header>
+			<div class="body"><p>{ d.View.Item.Notes }</p></div>
+		</section>
 	}
-	<details>
-		<summary>Add a copy</summary>
-		<form method="post" action={ itemURL(d.View.Item.ID, "/copies") }>
-			@copyFields(newCopyForm(d, ""))
-			<button type="submit">Add copy</button>
-		</form>
-	</details>
-	<h2>Wishlist</h2>
-	if len(d.View.Wants) == 0 {
-		<p>Nothing on the wishlist.</p>
-	} else {
-		<ul>
-			for _, w := range d.View.Wants {
-				<li>{ d.householdName(w.HouseholdID) }: { d.Kind.Summary(d.View.Item, nil, []catalog.Want{ w }) }</li>
-			}
-		</ul>
-	}
-	@wantForm(d)
-	<h2>Delete</h2>
-	<form method="post" action={ itemURL(d.View.Item.ID, "/delete") }>
-		<button type="submit">Delete item</button>
-	</form>
+	<p><a class="danger-link" href={ itemURL(d.View.Item.ID, "/delete") }>Delete { d.View.Item.Title }</a></p>
 }
 
 templ wantForm(d itemPageData) {
@@ -143,12 +163,21 @@ templ itemForm(d itemFormData) {
 }
 
 // CopyRow is one row of the copies table, swapped in place when editing.
-templ CopyRow(d itemPageData, c catalog.Copy) {
+templ CopyRow(d itemPageData, g catalog.Group, c catalog.Copy) {
 	<tr>
+		if d.seasonal() {
+			<td>{ g.Label }</td>
+		}
+		<td>{ formatText(c) }</td>
+		if d.tracksRipped() {
+			<td>
+				if d.ripped(c) {
+					<span class="ripped">✓</span>
+				}
+			</td>
+		}
 		<td>{ d.householdName(c.HouseholdID) }</td>
-		<td>{ d.Kind.Summary(d.View.Item, []catalog.Copy{ c }, nil) }</td>
-		<td>{ c.Notes }</td>
-		<td>
+		<td class="actions">
 			<a
 				href={ templ.SafeURL(copyURL(c.ID, "/edit")) }
 				hx-get={ copyURL(c.ID, "/edit") }
@@ -157,4 +186,22 @@ templ CopyRow(d itemPageData, c catalog.Copy) {
 			>Edit</a>
 		</td>
 	</tr>
+}
+
+func formatText(c catalog.Copy) string {
+	if c.Format == "" {
+		return "—"
+	}
+	return c.Format
+}
+
+func lookingFor(w catalog.Want) string {
+	if w.Note == "" {
+		return "Any"
+	}
+	return w.Note
+}
+
+func wishURL(id int64, suffix string) string {
+	return "/wishlist/" + strconv.FormatInt(id, 10) + suffix
 }

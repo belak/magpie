@@ -276,16 +276,23 @@ ul {
   margin-bottom: 0;
 }
 
-/* Things you don't have yet. */
-.panel.dashed,
-.panel.dashed > header,
-.panel.dashed th,
-.panel.dashed td {
+/* Things you don't have yet. Only borders that already exist are dashed;
+   border-style alone would turn on all four sides. */
+.panel.dashed {
   border-style: dashed;
 }
 
 .panel.dashed > header {
+  border-bottom-style: dashed;
   background: transparent;
+}
+
+.panel.dashed th {
+  border-bottom-style: dashed;
+}
+
+.panel.dashed td {
+  border-top-style: dashed;
 }
 
 /* What a destructive action removes. */

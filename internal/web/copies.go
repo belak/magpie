@@ -20,6 +20,7 @@ type copyFormData struct {
 	Notes       string
 	Details     json.RawMessage
 	Errors      formErrors
+	Columns     int // copies table columns, for the inline editor's colspan
 }
 
 func newCopyForm(d itemPageData, action string) copyFormData {
@@ -30,6 +31,7 @@ func newCopyForm(d itemPageData, action string) copyFormData {
 		Form:        d.Form,
 		Households:  d.Households,
 		HouseholdID: d.ViewerID,
+		Columns:     d.copyColumns(),
 	}
 }
 
@@ -108,7 +110,16 @@ func (s *server) updateCopy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isHTMX(r) {
-		s.render(w, r, http.StatusOK, CopyRow(d, c))
+		view, err := s.cfg.Catalog.GetItem(r.Context(), c.ItemID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		d, ok := s.itemData(w, r, view)
+		if !ok {
+			return
+		}
+		s.render(w, r, http.StatusOK, CopyRow(d, d.groupOf(c), c))
 		return
 	}
 	http.Redirect(w, r, itemPath(c.ItemID, ""), http.StatusSeeOther)

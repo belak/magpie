@@ -71,7 +71,7 @@ templ copyEditPage(d copyFormData) {
 // copyEditRow is the inline editor that replaces a CopyRow.
 templ copyEditRow(d copyFormData) {
 	<tr>
-		<td colspan="4">
+		<td colspan={ strconv.Itoa(d.Columns) }>
 			<form method="post" action={ templ.SafeURL(d.Action) } hx-post={ d.Action } hx-target="closest tr" hx-swap="outerHTML">
 				@copyFields(d)
 				<button type="submit">Save</button>

@@ -15,6 +15,53 @@ type itemPageData struct {
 	Households []catalog.Household
 	ViewerID   int64
 	WantErrors formErrors
+	Groups     []catalog.Group
+}
+
+// seasonal reports whether the tables need a season column.
+func (d itemPageData) seasonal() bool {
+	for _, g := range d.Groups {
+		if g.Label != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// tracksRipped reports whether the copies table needs a Ripped column.
+func (d itemPageData) tracksRipped() bool {
+	_, applies := d.Kind.Ripped(nil)
+	return applies
+}
+
+// copyColumns is how many columns the copies table has, for rows that span
+// it.
+func (d itemPageData) copyColumns() int {
+	n := 3 // format, owner, actions
+	if d.seasonal() {
+		n++
+	}
+	if d.tracksRipped() {
+		n++
+	}
+	return n
+}
+
+// groupOf finds the group holding a copy.
+func (d itemPageData) groupOf(c catalog.Copy) catalog.Group {
+	for _, g := range d.Groups {
+		for _, gc := range g.Copies {
+			if gc.ID == c.ID {
+				return g
+			}
+		}
+	}
+	return catalog.Group{}
+}
+
+func (d itemPageData) ripped(c catalog.Copy) bool {
+	ripped, _ := d.Kind.Ripped(c.Details)
+	return ripped
 }
 
 func (d itemPageData) householdName(id int64) string {
@@ -62,6 +109,7 @@ func (s *server) itemData(w http.ResponseWriter, r *http.Request, view catalog.I
 		Form:       form,
 		Households: households,
 		ViewerID:   viewerFrom(r.Context()).Household.ID,
+		Groups:     kind.Groups(view.Item, view.Copies, view.Wants),
 	}, true
 }
 

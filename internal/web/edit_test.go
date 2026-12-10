@@ -116,7 +116,7 @@ func TestEditCopyHTMXReturnsRow(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rec.Code)
 	body := strings.TrimSpace(rec.Body.String())
 	assert.True(t, strings.HasPrefix(body, "<tr"), body)
-	assert.Contains(t, body, "DVD · ripped")
+	assert.Contains(t, body, `<td>DVD</td><td><span class="ripped">✓</span></td>`)
 
 	rec = postForm(srv, path, "sub-kaleb", url.Values{"household_id": {"1"}, "format": {"Laserdisc"}})
 	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
@@ -226,4 +226,23 @@ func TestBadFieldKeepsOtherKindFields(t *testing.T) {
 	assert.Contains(t, fieldBlock(t, body, "season_count"), `value="8"`)
 	assert.Contains(t, fieldBlock(t, body, "season"), `value="6"`)
 	assert.Contains(t, fieldBlock(t, body, "want_seasons"), "isn&#39;t a season number")
+}
+
+func TestInlineCopySaveReturnsRow(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
+		Kind: "tv", Title: "Downton Abbey", Details: json.RawMessage(`{"seasons":[1,2]}`),
+	}, &catalog.CopyInput{HouseholdID: 1, Format: "DVD", Details: json.RawMessage(`{"season":1}`)}, nil)
+	assert.NoError(t, err)
+	view, err := svc.GetItem(t.Context(), item.ID)
+	assert.NoError(t, err)
+
+	form := url.Values{"household_id": {"1"}, "format": {"Blu-ray"}, "season": {"1"}, "ripped": {"on"}}
+	req := httptest.NewRequest("POST", fmt.Sprintf("/copies/%d", view.Copies[0].ID), strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("HX-Request", "true")
+	body := strings.TrimSpace(do(srv, req, "sub-kaleb").Body.String())
+	assert.True(t, strings.HasPrefix(body, "<tr"), body)
+	assert.Contains(t, body, "<td>1</td><td>Blu-ray</td>")
+	assert.NotContains(t, body, "hx-swap-oob")
 }
