@@ -1,0 +1,21 @@
+package music_test
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/alecthomas/assert/v2"
+
+	"github.com/belak/magpie/internal/kind/music"
+)
+
+func TestMusicSearchTextAndValidation(t *testing.T) {
+	k := music.New()
+	out, err := k.ValidateDetails(json.RawMessage(`{"artist":" Jonathan Stout "}`))
+	assert.NoError(t, err)
+	assert.Equal(t, `{"artist":"Jonathan Stout"}`, string(out))
+	assert.Equal(t, []string{"Jonathan Stout"}, k.SearchText(out))
+	_, err = k.ValidateDetails(json.RawMessage(`{"label":"x"}`))
+	assert.Error(t, err)
+	assert.Equal(t, []string{"CD", "Vinyl", "Cassette", "Digital", "Other"}, k.Formats())
+}
