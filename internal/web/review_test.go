@@ -1,8 +1,10 @@
 package web_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -66,4 +68,67 @@ func TestHistoryRestoreGetsFullPage(t *testing.T) {
 	rec := do(srv, req, "sub-kaleb")
 	assert.True(t, strings.Contains(rec.Body.String(), "<html"))
 	assert.Equal(t, "HX-Request", rec.Header().Get("Vary"))
+}
+
+func TestInlineCopySaveRefreshesTable(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
+		Kind: "tv", Title: "Downton Abbey", Details: json.RawMessage(`{"seasons":[1,2,3]}`),
+	}, &catalog.CopyInput{HouseholdID: 1, Format: "DVD", Details: json.RawMessage(`{"season":1}`)}, nil)
+	assert.NoError(t, err)
+	view, err := svc.GetItem(t.Context(), item.ID)
+	assert.NoError(t, err)
+
+	form := url.Values{"household_id": {"1"}, "format": {"DVD"}, "season": {"3"}}
+	req := httptest.NewRequest("POST", fmt.Sprintf("/copies/%d", view.Copies[0].ID), strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("HX-Request", "true")
+	body := do(srv, req, "sub-kaleb").Body.String()
+	assert.Contains(t, body, `id="copies"`)
+	assert.Contains(t, body, fmt.Sprintf(`href="/items/%d/copies/new?season=1"`, item.ID))
+	assert.NotContains(t, body, fmt.Sprintf(`href="/items/%d/copies/new?season=3"`, item.ID))
+	assert.Contains(t, body, "<td>3</td><td>DVD</td>")
+}
+
+func TestInlineCopySaveErrorStaysInRow(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "The Firm"},
+		&catalog.CopyInput{HouseholdID: 1, Format: "DVD"}, nil)
+	assert.NoError(t, err)
+	view, err := svc.GetItem(t.Context(), item.ID)
+	assert.NoError(t, err)
+
+	form := url.Values{"household_id": {"1"}, "format": {"Laserdisc"}}
+	req := httptest.NewRequest("POST", fmt.Sprintf("/copies/%d", view.Copies[0].ID), strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("HX-Request", "true")
+	rec := do(srv, req, "sub-kaleb")
+	assert.Equal(t, "closest tr", rec.Header().Get("HX-Retarget"))
+	assert.True(t, strings.HasPrefix(strings.TrimSpace(rec.Body.String()), "<tr"))
+}
+
+func TestDeleteWishShowsSeason(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "tv", Title: "Downton Abbey"}, nil,
+		[]catalog.WantInput{
+			{HouseholdID: 1, Note: "Blu-ray", Details: json.RawMessage(`{"season":7}`)},
+			{HouseholdID: 1, Details: json.RawMessage(`{}`)},
+		})
+	assert.NoError(t, err)
+	view, err := svc.GetItem(t.Context(), item.ID)
+	assert.NoError(t, err)
+
+	body := get(srv, fmt.Sprintf("/wishlist/%d/delete", view.Wants[0].ID), "sub-kaleb").Body.String()
+	assert.Contains(t, body, "Season 7, Blu-ray (yours)")
+	body = get(srv, fmt.Sprintf("/items/%d/delete", item.ID), "sub-kaleb").Body.String()
+	assert.Contains(t, body, "2 wishlist entries: Season 7, Blu-ray (yours), All seasons, Any (yours)")
+}
+
+func TestTVNothingOwnedNoSeasons(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "tv", Title: "The Rockford Files"}, nil,
+		[]catalog.WantInput{{HouseholdID: 1, Details: json.RawMessage(`{}`)}})
+	assert.NoError(t, err)
+	body := get(srv, fmt.Sprintf("/items/%d", item.ID), "sub-kaleb").Body.String()
+	assert.Contains(t, body, "Not owned yet.")
 }

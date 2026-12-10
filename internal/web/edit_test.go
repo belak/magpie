@@ -96,8 +96,8 @@ func TestEditCopyHTMXReturnsRow(t *testing.T) {
 	req.Header.Set("HX-Request", "true")
 	rec = do(srv, req, "sub-kaleb")
 	assert.Equal(t, http.StatusOK, rec.Code)
-	body := strings.TrimSpace(rec.Body.String())
-	assert.True(t, strings.HasPrefix(body, "<tr"), body)
+	body := rec.Body.String()
+	assert.Contains(t, body, `id="copies"`)
 	assert.Contains(t, body, `<td>DVD</td><td><span class="ripped">✓</span></td>`)
 
 	rec = postForm(srv, path, "sub-kaleb", url.Values{"household_id": {"1"}, "format": {"Laserdisc"}})
@@ -219,10 +219,9 @@ func TestInlineCopySaveReturnsRow(t *testing.T) {
 	req := httptest.NewRequest("POST", fmt.Sprintf("/copies/%d", view.Copies[0].ID), strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("HX-Request", "true")
-	body := strings.TrimSpace(do(srv, req, "sub-kaleb").Body.String())
-	assert.True(t, strings.HasPrefix(body, "<tr"), body)
+	body := do(srv, req, "sub-kaleb").Body.String()
+	assert.Contains(t, body, `id="copies"`)
 	assert.Contains(t, body, "<td>1</td><td>Blu-ray</td>")
-	assert.NotContains(t, body, "hx-swap-oob")
 }
 
 func TestDeletePageListsWhatGoes(t *testing.T) {

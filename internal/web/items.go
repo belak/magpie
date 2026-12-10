@@ -28,6 +28,29 @@ func (d itemPageData) seasonal() bool {
 	return false
 }
 
+// hasSeasonRows reports whether the copies table lists seasons, which then
+// show their own gap rows.
+func (d itemPageData) hasSeasonRows() bool {
+	for _, g := range d.Groups {
+		if g.Season > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// groupOfWant finds the group holding a wishlist entry.
+func (d itemPageData) groupOfWant(w catalog.Want) catalog.Group {
+	for _, g := range d.Groups {
+		for _, gw := range g.Wants {
+			if gw.ID == w.ID {
+				return g
+			}
+		}
+	}
+	return catalog.Group{}
+}
+
 // tracksRipped reports whether the copies table needs a Ripped column.
 func (d itemPageData) tracksRipped() bool {
 	_, applies := d.Kind.Ripped(nil)

@@ -80,7 +80,7 @@ templ copyPage(d copyFormData) {
 templ copyEditRow(d copyFormData) {
 	<tr>
 		<td colspan={ strconv.Itoa(d.Columns) }>
-			<form method="post" action={ templ.SafeURL(d.Action) } hx-post={ d.Action } hx-target="closest tr" hx-swap="outerHTML">
+			<form method="post" action={ templ.SafeURL(d.Action) } hx-post={ d.Action } hx-target="#copies" hx-swap="outerHTML">
 				@copyFields(d)
 				<div class="inline-actions">
 					<button type="submit" class="primary">Save</button>

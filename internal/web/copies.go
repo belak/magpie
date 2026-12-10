@@ -143,7 +143,7 @@ func (s *server) updateCopy(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		s.render(w, r, http.StatusOK, CopyRow(d, d.groupOf(c), c))
+		s.render(w, r, http.StatusOK, copiesPanel(d))
 		return
 	}
 	http.Redirect(w, r, itemPath(c.ItemID, ""), http.StatusSeeOther)
@@ -172,7 +172,8 @@ func (s *server) deleteCopy(w http.ResponseWriter, r *http.Request) {
 }
 
 // copyFormError re-renders a copy form with the problem. htmx only swaps
-// successful responses, so the inline row comes back as 200.
+// successful responses, so the inline row comes back as 200, retargeted
+// from the panel back to the row.
 func (s *server) copyFormError(w http.ResponseWriter, r *http.Request, data copyFormData, err error) {
 	errs, ok := formErrorsFor(err)
 	if !ok {
@@ -181,6 +182,9 @@ func (s *server) copyFormError(w http.ResponseWriter, r *http.Request, data copy
 	}
 	data.Errors = errs
 	if isHTMX(r) {
+		// The form targets the whole panel; put the errors back in the row.
+		w.Header().Set("HX-Retarget", "closest tr")
+		w.Header().Set("HX-Reswap", "outerHTML")
 		s.render(w, r, http.StatusOK, copyEditRow(data))
 		return
 	}

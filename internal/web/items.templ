@@ -19,39 +19,7 @@ templ itemPage(d itemPageData) {
 	<p class="meta">
 		{ metaLine(d.View.Item, d.Kind) } · <a href={ itemURL(d.View.Item.ID, "/edit") }>Edit</a>
 	</p>
-	<section class="panel">
-		@panelHeader("Copies", addURL("collection", "", "", d.View.Item.ID, 0), "Add")
-		<div class="table-scroll">
-			<table>
-				<tr>
-					if d.seasonal() {
-						<th>S</th>
-					}
-					<th>Format</th>
-					if d.tracksRipped() {
-						<th>Ripped</th>
-					}
-					<th>Owner</th>
-					<th></th>
-				</tr>
-				for _, g := range d.Groups {
-					for _, c := range g.Copies {
-						@CopyRow(d, g, c)
-					}
-					if len(g.Copies) == 0 {
-						if g.Season > 0 {
-							<tr>
-								<td>{ g.Label }</td><td colspan={ strconv.Itoa(d.copyColumns() - 2) }>—</td>
-								<td class="actions"><a href={ addURL("collection", "", "", d.View.Item.ID, g.Season) }>Add</a></td>
-							</tr>
-						} else if g.Label == "" {
-							<tr><td colspan={ strconv.Itoa(d.copyColumns()) } class="muted">Not owned yet.</td></tr>
-						}
-					}
-				}
-			</table>
-		</div>
-	</section>
+	@copiesPanel(d)
 	<section class="panel dashed">
 		@panelHeader("Wishlist", addURL("wishlist", "", "", d.View.Item.ID, 0), "Add")
 		if len(d.View.Wants) == 0 {
@@ -90,6 +58,43 @@ templ itemPage(d itemPageData) {
 		</section>
 	}
 	<p><a class="danger-link" href={ itemURL(d.View.Item.ID, "/delete") }>Delete { d.View.Item.Title }</a></p>
+}
+
+// copiesPanel is the copies table. Saving an inline edit swaps the whole
+// panel, since a copy can move between seasons.
+templ copiesPanel(d itemPageData) {
+	<section class="panel" id="copies">
+		@panelHeader("Copies", addURL("collection", "", "", d.View.Item.ID, 0), "Add")
+		<div class="table-scroll">
+			<table>
+				<tr>
+					if d.seasonal() {
+						<th>S</th>
+					}
+					<th>Format</th>
+					if d.tracksRipped() {
+						<th>Ripped</th>
+					}
+					<th>Owner</th>
+					<th></th>
+				</tr>
+				for _, g := range d.Groups {
+					for _, c := range g.Copies {
+						@CopyRow(d, g, c)
+					}
+					if len(g.Copies) == 0 && g.Season > 0 {
+						<tr>
+							<td>{ g.Label }</td><td colspan={ strconv.Itoa(d.copyColumns() - 2) }>—</td>
+							<td class="actions"><a href={ addURL("collection", "", "", d.View.Item.ID, g.Season) }>Add</a></td>
+						</tr>
+					}
+				}
+				if len(d.View.Copies) == 0 && !d.hasSeasonRows() {
+					<tr><td colspan={ strconv.Itoa(d.copyColumns()) } class="muted">Not owned yet.</td></tr>
+				}
+			</table>
+		</div>
+	</section>
 }
 
 // CopyRow is one row of the copies table, swapped in place when editing.
