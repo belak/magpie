@@ -1,0 +1,79 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/belak/magpie/internal/catalog"
+)
+
+func itemURL(id int64, suffix string) templ.SafeURL {
+	return templ.SafeURL("/items/" + strconv.FormatInt(id, 10) + suffix)
+}
+
+func copyURL(id int64, suffix string) string {
+	return "/copies/" + strconv.FormatInt(id, 10) + suffix
+}
+
+templ itemPage(d itemPageData) {
+	<h1>{ d.View.Item.Title }</h1>
+	<dl>
+		<dt>Kind</dt>
+		<dd>{ d.Kind.Label() }</dd>
+		if d.View.Item.Year != nil {
+			<dt>Year</dt>
+			<dd>{ yearText(d.View.Item) }</dd>
+		}
+		<dt>Sorts as</dt>
+		<dd>{ d.View.Item.SortTitle }</dd>
+		if d.View.Item.Notes != "" {
+			<dt>Notes</dt>
+			<dd>{ d.View.Item.Notes }</dd>
+		}
+	</dl>
+	<p><a href={ itemURL(d.View.Item.ID, "/edit") }>Edit item</a></p>
+	@d.Form.ItemExtra(d.View, d.ViewerID)
+	<h2>Copies</h2>
+	if len(d.View.Copies) == 0 {
+		<p>Not owned.</p>
+	} else {
+		<div class="table-scroll">
+			<table>
+				<thead>
+					<tr><th>Owner</th><th>Copy</th><th>Notes</th><th></th></tr>
+				</thead>
+				<tbody>
+					for _, c := range d.View.Copies {
+						@CopyRow(d, c)
+					}
+				</tbody>
+			</table>
+		</div>
+	}
+	<h2>Wanted</h2>
+	if len(d.View.Wants) == 0 {
+		<p>Nobody is looking for this.</p>
+	} else {
+		<ul>
+			for _, w := range d.View.Wants {
+				<li>{ d.householdName(w.HouseholdID) }: { d.Kind.Summary(d.View.Item, nil, []catalog.Want{ w }) }</li>
+			}
+		</ul>
+	}
+}
+
+// CopyRow is one row of the copies table, swapped in place when editing.
+templ CopyRow(d itemPageData, c catalog.Copy) {
+	<tr>
+		<td>{ d.householdName(c.HouseholdID) }</td>
+		<td>{ d.Kind.Summary(d.View.Item, []catalog.Copy{ c }, nil) }</td>
+		<td>{ c.Notes }</td>
+		<td>
+			<a
+				href={ templ.SafeURL(copyURL(c.ID, "/edit")) }
+				hx-get={ copyURL(c.ID, "/edit") }
+				hx-target="closest tr"
+				hx-swap="outerHTML"
+			>Edit</a>
+		</td>
+	</tr>
+}

@@ -1,0 +1,84 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/belak/magpie/internal/catalog"
+)
+
+templ searchPage(form searchForm, rows []resultRow) {
+	<form method="get" action="/" role="search">
+		<p>
+			<label for="q">Search</label>
+			<input
+				id="q"
+				type="search"
+				name="q"
+				value={ form.Text }
+				autofocus
+				hx-get="/"
+				hx-trigger="input changed delay:250ms, search"
+				hx-target="#results"
+				hx-push-url="true"
+				hx-include="closest form"
+			/>
+		</p>
+		<p>
+			<label for="kind">Kind</label>
+			<select id="kind" name="kind">
+				<option value="">All kinds</option>
+				for _, k := range form.Kinds {
+					<option value={ k.Name() } selected?={ k.Name() == form.Kind }>{ k.Label() }</option>
+				}
+			</select>
+			<label for="household">Owner</label>
+			<select id="household" name="household">
+				<option value="">Everyone</option>
+				for _, h := range form.Households {
+					<option value={ strconv.FormatInt(h.ID, 10) } selected?={ h.ID == form.HouseholdID }>{ h.Name }</option>
+				}
+			</select>
+			<button type="submit">Search</button>
+		</p>
+	</form>
+	<div id="results">
+		@SearchResults(rows)
+	</div>
+}
+
+templ SearchResults(rows []resultRow) {
+	if len(rows) == 0 {
+		<p>Nothing found.</p>
+	} else {
+		<ul>
+			for _, row := range rows {
+				<li>
+					<a href={ templ.SafeURL("/items/" + strconv.FormatInt(row.Item.ID, 10)) }>{ row.Item.Title }</a>
+					if row.Item.Year != nil {
+						({ strconv.FormatInt(*row.Item.Year, 10) })
+					}
+					<small>{ row.KindLabel }</small>
+					@SummaryLines(row.Lines)
+				</li>
+			}
+		</ul>
+	}
+}
+
+templ SummaryLines(lines []summaryLine) {
+	if len(lines) == 0 {
+		<br/>
+		<small>Not owned</small>
+	}
+	for _, l := range lines {
+		<br/>
+		<small>{ l.Household }: { l.Text }</small>
+	}
+}
+
+func yearText(item catalog.Item) string {
+	if item.Year == nil {
+		return ""
+	}
+	return strconv.FormatInt(*item.Year, 10)
+}

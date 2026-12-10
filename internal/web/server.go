@@ -54,15 +54,12 @@ func New(cfg Config) http.Handler {
 	r.Group(func(r *httpx.Router) {
 		r.Use(s.identity, s.requireHousehold)
 		r.Handle("GET /{$}", s.home)
+		r.Handle("GET /items/{id}", s.itemPage)
 		r.Handle("GET /household", s.householdPage)
 		r.Handle("POST /household", s.householdSubmit)
 	})
 
 	return http.NewCrossOriginProtection().Handler(r)
-}
-
-func (s *server) home(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, s.page(r, "Magpie", homePlaceholder()))
 }
 
 // page wraps body in the layout for the current viewer.
