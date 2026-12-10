@@ -21,7 +21,7 @@ templ itemPage(d itemPageData) {
 	</p>
 	@copiesPanel(d)
 	<section class="panel dashed">
-		@panelHeader("Wishlist", addURL("wishlist", "", "", d.View.Item.ID, 0), "Add")
+		@panelHeader("Wishlist", addURL("wishlist", d.View.Item.ID, 0), "Add")
 		if len(d.View.Wants) == 0 {
 			<div class="body"><p class="muted">Nothing on the wishlist.</p></div>
 		} else {
@@ -57,14 +57,13 @@ templ itemPage(d itemPageData) {
 			<div class="body"><p>{ d.View.Item.Notes }</p></div>
 		</section>
 	}
-	<p><a class="danger-link" href={ itemURL(d.View.Item.ID, "/delete") }>Delete { d.View.Item.Title }</a></p>
 }
 
 // copiesPanel is the copies table. Saving an inline edit swaps the whole
 // panel, since a copy can move between seasons.
 templ copiesPanel(d itemPageData) {
 	<section class="panel" id="copies">
-		@panelHeader("Copies", addURL("collection", "", "", d.View.Item.ID, 0), "Add")
+		@panelHeader("Copies", addURL("collection", d.View.Item.ID, 0), "Add")
 		<div class="table-scroll">
 			<table>
 				<tr>
@@ -85,7 +84,7 @@ templ copiesPanel(d itemPageData) {
 					if len(g.Copies) == 0 && g.Season > 0 {
 						<tr>
 							<td>{ g.Label }</td><td colspan={ strconv.Itoa(d.copyColumns() - 2) }>—</td>
-							<td class="actions"><a href={ addURL("collection", "", "", d.View.Item.ID, g.Season) }>Add</a></td>
+							<td class="actions"><a href={ addURL("collection", d.View.Item.ID, g.Season) }>Add</a></td>
 						</tr>
 					}
 				}

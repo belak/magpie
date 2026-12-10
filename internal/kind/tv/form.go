@@ -119,23 +119,23 @@ func (*Kind) WantFields(_ catalog.Item, raw json.RawMessage, errMsg string) temp
 	return wantFields(seasons, errMsg)
 }
 
-// ParseWants reads season ranges into one wishlist entry per season, or a
-// single whole-show entry when blank.
+// ParseWants reads one season, or the whole show when blank. Each
+// wishlist entry is a single season.
 func (*Kind) ParseWants(_ catalog.Item, form url.Values) ([]json.RawMessage, error) {
-	seasons, err := ParseRanges(form.Get("want_seasons"))
+	raw := strings.TrimSpace(form.Get("want_seasons"))
+	if raw == "" {
+		return []json.RawMessage{json.RawMessage(`{}`)}, nil
+	}
+	if strings.ContainsAny(raw, ",-") {
+		return nil, rangeError("one season per entry")
+	}
+	n, err := parseSeason(raw)
 	if err != nil {
 		return nil, err
 	}
-	if len(seasons) == 0 {
-		return []json.RawMessage{json.RawMessage(`{}`)}, nil
+	out, err := json.Marshal(WantDetails{Season: n})
+	if err != nil {
+		return nil, err
 	}
-	out := make([]json.RawMessage, 0, len(seasons))
-	for _, n := range seasons {
-		raw, err := json.Marshal(WantDetails{Season: n})
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, raw)
-	}
-	return out, nil
+	return []json.RawMessage{out}, nil
 }

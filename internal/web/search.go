@@ -151,28 +151,30 @@ func metaLine(item catalog.Item, kind catalog.Kind) string {
 	return strings.Join(parts, " · ")
 }
 
-// addURL links to an add form. Without an item it's the new-item form,
-// carrying kind and title; with one it's the add-copy or add-to-wishlist
-// page for that item, carrying the season.
-func addURL(to, kind, title string, itemID int64, season int) templ.SafeURL {
+// newItemURL links to the add page, carrying kind and title.
+func newItemURL(kind, title string) templ.SafeURL {
 	q := url.Values{}
-	if itemID == 0 {
-		if kind != "" {
-			q.Set("kind", kind)
-		}
-		if title != "" {
-			q.Set("title", title)
-		}
-		q.Set("to", to)
-		return templ.SafeURL("/items/new?" + q.Encode())
+	if kind != "" {
+		q.Set("kind", kind)
 	}
+	if title != "" {
+		q.Set("title", title)
+	}
+	if len(q) == 0 {
+		return "/items/new"
+	}
+	return templ.SafeURL("/items/new?" + q.Encode())
+}
+
+// addURL links to an item's add-copy or add-to-wishlist page, carrying the
+// season.
+func addURL(to string, itemID int64, season int) templ.SafeURL {
 	path := itemPath(itemID, "/copies/new")
 	if to == "wishlist" {
 		path = itemPath(itemID, "/wishlist/new")
 	}
 	if season > 0 {
-		q.Set("season", strconv.Itoa(season))
-		path += "?" + q.Encode()
+		path += "?season=" + strconv.Itoa(season)
 	}
 	return templ.SafeURL(path)
 }

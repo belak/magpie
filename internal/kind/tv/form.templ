@@ -19,15 +19,10 @@ templ copyFields(season string, ripped bool, errMsg string) {
 	</div>
 }
 
-// wantFields asks for one season when editing an entry for a season, and
-// for a range otherwise.
+// wantFields asks for one season; blank means the whole show.
 templ wantFields(seasons string, errMsg string) {
 	<div class="field">
-		if seasons != "" {
-			<label>Season <input type="text" name="want_seasons" inputmode="numeric" value={ seasons }/></label>
-		} else {
-			<label>Seasons <input type="text" name="want_seasons" placeholder="All, or e.g. 1-3" value={ seasons }/></label>
-		}
+		<label>Season <input type="text" name="want_seasons" inputmode="numeric" placeholder="All" value={ seasons }/></label>
 		@ui.FieldError(errMsg)
 	</div>
 }

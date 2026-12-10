@@ -62,8 +62,7 @@ templ SearchResults(res searchResult) {
 				} else {
 					<p class="muted">Nothing matches.</p>
 					<div class="button-stack">
-						<a class="button primary" href={ addURL("collection", "", res.Text, 0, 0) }>Add to collection</a>
-						<a class="button" href={ addURL("wishlist", "", res.Text, 0, 0) }>Add to wishlist</a>
+						<a class="button primary" href={ newItemURL("", res.Text) }>Add “{ res.Text }”</a>
 					</div>
 				}
 			</div>

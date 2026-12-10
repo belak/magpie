@@ -69,9 +69,13 @@ func TestTVParseWants(t *testing.T) {
 	out, err := tv.New().ParseWants(catalog.Item{}, url.Values{})
 	assert.NoError(t, err)
 	assert.Equal(t, []string{`{}`}, str(out))
-	out, err = tv.New().ParseWants(catalog.Item{}, url.Values{"want_seasons": {"1-2, 4"}})
+	out, err = tv.New().ParseWants(catalog.Item{}, url.Values{"want_seasons": {"4"}})
 	assert.NoError(t, err)
-	assert.Equal(t, []string{`{"season":1}`, `{"season":2}`, `{"season":4}`}, str(out))
-	_, err = tv.New().ParseWants(catalog.Item{}, url.Values{"want_seasons": {"x"}})
-	assert.Error(t, err)
+	assert.Equal(t, []string{`{"season":4}`}, str(out))
+	for _, bad := range []string{"4-5", "4, 5", "x"} {
+		_, err = tv.New().ParseWants(catalog.Item{}, url.Values{"want_seasons": {bad}})
+		assert.Error(t, err, bad)
+	}
+	_, err = tv.New().ParseWants(catalog.Item{}, url.Values{"want_seasons": {"4-5"}})
+	assert.Contains(t, err.Error(), "one season per entry")
 }

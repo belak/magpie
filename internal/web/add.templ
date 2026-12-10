@@ -1,62 +1,28 @@
 package web
 
-import (
-	"github.com/belak/magpie/internal/catalog"
-	"github.com/belak/magpie/internal/ui"
-)
+import "github.com/belak/magpie/internal/ui"
 
 templ addItemForm(d itemFormData) {
-	<h1>{ addHeading(d.To) }</h1>
-	<p class="meta">
-		if d.To == "wishlist" {
-			Already have it? <a href={ addURL("collection", d.Kind.Name(), d.Title, 0, 0) }>Add to the collection instead</a>
-		} else {
-			Don't have it? <a href={ addURL("wishlist", d.Kind.Name(), d.Title, 0, 0) }>Add to the wishlist instead</a>
-		}
-	</p>
+	<h1>Add an item</h1>
 	<nav class="segmented" aria-label="Kind">
 		for _, k := range d.Kinds {
 			if k.Name() == d.Kind.Name() {
-				<a href={ addURL(d.To, k.Name(), d.Title, 0, 0) } aria-current="page">{ k.Label() }</a>
+				<a href={ newItemURL(k.Name(), d.Title) } aria-current="page">{ k.Label() }</a>
 			} else {
-				<a href={ addURL(d.To, k.Name(), d.Title, 0, 0) }>{ k.Label() }</a>
+				<a href={ newItemURL(k.Name(), d.Title) }>{ k.Label() }</a>
 			}
 		}
 	</nav>
 	<form method="post" action="/items">
-		<input type="hidden" name="to" value={ d.To }/>
 		<input type="hidden" name="kind" value={ d.Kind.Name() }/>
-		@formError(d.Errors.otherThan("title", "sort_title", "year", "details",
-			"format", "copy_details", "want_details"))
+		@formError(d.Errors.otherThan("title", "sort_title", "year", "details"))
 		<section class="panel">
 			<header><span>{ d.Kind.Label() }</span></header>
 			<div class="body">
 				@itemFields(d)
 			</div>
 		</section>
-		if d.To == "wishlist" {
-			<section class="panel dashed">
-				<header><span>Looking for</span></header>
-				<div class="body">
-					<div class="field">
-						<label>Note <input type="text" name="want_note" value={ d.WantNote } placeholder="Blu-ray, for Dan"/></label>
-					</div>
-					@d.Form.WantFields(catalog.Item{}, d.WantDetails, d.Errors["want_details"])
-				</div>
-			</section>
-		} else {
-			<section class="panel">
-				<header><span>Your copy</span></header>
-				<div class="body">
-					@formatSelect(d.Kind, d.Format, d.Errors["format"])
-					<div class="field">
-						<label>Copy notes <input type="text" name="copy_notes" value={ d.CopyNotes }/></label>
-					</div>
-					@d.Form.CopyFields(catalog.Item{}, d.CopyDetails, d.Errors["copy_details"])
-				</div>
-			</section>
-		}
-		@buttonStack(addHeading(d.To), "primary", "/")
+		@buttonStack("Add item", "primary", "/")
 	</form>
 }
 
@@ -94,4 +60,5 @@ templ editItemForm(d itemFormData) {
 		</section>
 		@buttonStack("Save changes", "primary", templ.SafeURL(d.Action))
 	</form>
+	<p><a class="danger-link" href={ templ.SafeURL(d.Action + "/delete") }>Delete this item</a></p>
 }

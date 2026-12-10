@@ -64,16 +64,6 @@ func TestItemPageNotFound(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, get(srv, "/items/abc", "sub-kaleb").Code)
 }
 
-func TestSearchNothingFound(t *testing.T) {
-	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	body := get(srv, "/?q=the+rockford+files", "sub-kaleb").Body.String()
-	assert.Contains(t, body, "Nothing matches.")
-	assert.Contains(t, body, `href="/items/new?title=the+rockford+files&amp;to=collection"`)
-	assert.Contains(t, body, `href="/items/new?title=the+rockford+files&amp;to=wishlist"`)
-	assert.Contains(t, body, ">Add to collection<")
-	assert.Contains(t, body, ">Add to wishlist<")
-}
-
 func TestSearchFilterNothingHere(t *testing.T) {
 	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	body := get(srv, "/?kind=music", "sub-kaleb").Body.String()
@@ -159,4 +149,13 @@ func TestItemPageMovieNotOwned(t *testing.T) {
 	body := get(srv, fmt.Sprintf("/items/%d", item.ID), "sub-kaleb").Body.String()
 	assert.Contains(t, body, "Not owned yet.")
 	assert.Contains(t, body, "Nothing on the wishlist.")
+}
+
+func TestSearchNothingFoundOneButton(t *testing.T) {
+	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	body := get(srv, "/?q=the+rockford+files", "sub-kaleb").Body.String()
+	assert.Contains(t, body, "Nothing matches.")
+	assert.Contains(t, body, `href="/items/new?title=the+rockford+files"`)
+	assert.Contains(t, body, "Add “the rockford files”")
+	assert.NotContains(t, body, "Add to wishlist")
 }
