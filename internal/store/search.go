@@ -1,0 +1,96 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"unicode"
+
+	"github.com/belak/magpie/internal/store/db"
+)
+
+// SearchFilter narrows SearchItemIDs. Zero values mean "no filter".
+type SearchFilter struct {
+	Text        string
+	Kind        string
+	HouseholdID int64
+	Limit       int
+}
+
+// MatchExpr turns free text into an FTS5 query that prefix-matches every
+// word. Only letters and digits survive, so user input can never produce
+// FTS5 syntax.
+func MatchExpr(input string) string {
+	words := strings.FieldsFunc(strings.ToLower(input), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	for i, w := range words {
+		words[i] = `"` + w + `"*`
+	}
+	return strings.Join(words, " AND ")
+}
+
+// IndexItem replaces the search text for an item.
+func IndexItem(ctx context.Context, q db.DBTX, itemID int64, text string) error {
+	if err := UnindexItem(ctx, q, itemID); err != nil {
+		return err
+	}
+	if _, err := q.ExecContext(ctx,
+		"INSERT INTO items_fts (rowid, text) VALUES (?, ?)", itemID, text); err != nil {
+		return fmt.Errorf("index item: %w", err)
+	}
+	return nil
+}
+
+// UnindexItem removes an item's search text.
+func UnindexItem(ctx context.Context, q db.DBTX, itemID int64) error {
+	if _, err := q.ExecContext(ctx,
+		"DELETE FROM items_fts WHERE rowid = ?", itemID); err != nil {
+		return fmt.Errorf("unindex item: %w", err)
+	}
+	return nil
+}
+
+const searchFilters = `
+  (?1 = '' OR items.kind = ?1)
+  AND (?2 = 0 OR EXISTS (
+    SELECT 1 FROM copies c
+    WHERE c.item_id = items.id AND c.household_id = ?2))`
+
+// SearchItemIDs returns matching item IDs, best match first when there is
+// search text and by sort title otherwise.
+func SearchItemIDs(ctx context.Context, q db.DBTX, f SearchFilter) ([]int64, error) {
+	var (
+		query string
+		args  = []any{f.Kind, f.HouseholdID, f.Limit}
+	)
+	if match := MatchExpr(f.Text); match == "" {
+		query = `SELECT items.id FROM items WHERE ` + searchFilters + `
+			ORDER BY items.sort_title, items.id LIMIT ?3`
+	} else {
+		query = `SELECT items.id FROM items_fts
+			JOIN items ON items.id = items_fts.rowid
+			WHERE items_fts MATCH ?4 AND ` + searchFilters + `
+			ORDER BY bm25(items_fts), items.sort_title, items.id LIMIT ?3`
+		args = append(args, match)
+	}
+
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("search items: %w", err)
+	}
+	defer rows.Close()
+
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan item id: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("search items: %w", err)
+	}
+	return ids, nil
+}

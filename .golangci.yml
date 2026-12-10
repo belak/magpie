@@ -7,4 +7,5 @@ linters:
       exclude-functions:
         - (*os.File).Close
         - (*database/sql.DB).Close
+        - (*database/sql.Rows).Close
         - fmt.Fprintf

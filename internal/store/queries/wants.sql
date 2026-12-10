@@ -1,0 +1,12 @@
+-- name: UpsertWant :one
+INSERT INTO wants (item_id, household_id, note, details)
+VALUES (?, ?, ?, ?)
+ON CONFLICT (item_id, household_id)
+DO UPDATE SET note = excluded.note, details = excluded.details
+RETURNING *;
+
+-- name: ListWantsForItem :many
+SELECT * FROM wants WHERE item_id = ? ORDER BY id;
+
+-- name: DeleteWant :execrows
+DELETE FROM wants WHERE item_id = ? AND household_id = ?;
