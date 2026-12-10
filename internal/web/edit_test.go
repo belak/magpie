@@ -67,7 +67,7 @@ func TestDeleteItemNeedsConfirm(t *testing.T) {
 
 	rec := postForm(srv, path, "sub-kaleb", nil)
 	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), "Delete The Firm and its copies?")
+	assert.Contains(t, rec.Body.String(), "<h1>Delete The Firm?</h1>")
 	_, err = svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
 
@@ -223,4 +223,56 @@ func TestInlineCopySaveReturnsRow(t *testing.T) {
 	assert.True(t, strings.HasPrefix(body, "<tr"), body)
 	assert.Contains(t, body, "<td>1</td><td>Blu-ray</td>")
 	assert.NotContains(t, body, "hx-swap-oob")
+}
+
+func TestDeletePageListsWhatGoes(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	dan, err := svc.CreateHousehold(t.Context(), "Dan")
+	assert.NoError(t, err)
+	year := int64(1985)
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Rocky IV", Year: &year},
+		&catalog.CopyInput{HouseholdID: 1, Format: "Blu-ray"}, []catalog.WantInput{{HouseholdID: dan.ID, Note: "4K"}})
+	assert.NoError(t, err)
+	_, err = svc.AddCopy(t.Context(), item.ID, catalog.CopyInput{HouseholdID: dan.ID, Format: "DVD"})
+	assert.NoError(t, err)
+
+	body := get(srv, fmt.Sprintf("/items/%d/delete", item.ID), "sub-kaleb").Body.String()
+	assert.Contains(t, body, "<h1>Delete Rocky IV?</h1>")
+	assert.Contains(t, body, `class="panel danger"`)
+	assert.Contains(t, body, "Rocky IV (Movie, 1985)")
+	assert.Contains(t, body, "2 copies: Blu-ray (yours), DVD (Dan)")
+	assert.Contains(t, body, "1 wishlist entry: 4K (Dan)")
+	assert.Contains(t, body, ">Delete Rocky IV</button>")
+
+	_, err = svc.GetItem(t.Context(), item.ID)
+	assert.NoError(t, err)
+}
+
+func TestDeleteCopyPage(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
+		Kind: "tv", Title: "Downton Abbey", Details: json.RawMessage(`{"seasons":[4]}`),
+	}, &catalog.CopyInput{HouseholdID: 1, Format: "DVD", Details: json.RawMessage(`{"season":4}`)}, nil)
+	assert.NoError(t, err)
+	view, err := svc.GetItem(t.Context(), item.ID)
+	assert.NoError(t, err)
+
+	body := get(srv, fmt.Sprintf("/copies/%d/delete", view.Copies[0].ID), "sub-kaleb").Body.String()
+	assert.Contains(t, body, "Season 4, DVD (yours)")
+	assert.Contains(t, body, ">Delete this copy</button>")
+}
+
+func TestEditItemButton(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "The Firm"}, nil, nil)
+	assert.NoError(t, err)
+	body := get(srv, fmt.Sprintf("/items/%d/edit", item.ID), "sub-kaleb").Body.String()
+	assert.Contains(t, body, ">Save changes</button>")
+}
+
+func TestHouseholdPage(t *testing.T) {
+	srv, _ := newTestServer(t)
+	body := get(srv, "/household", "sub-new").Body.String()
+	assert.Contains(t, body, "<h1>Which household are you in?</h1>")
+	assert.Contains(t, body, ">Create household</button>")
 }

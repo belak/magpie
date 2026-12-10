@@ -156,8 +156,13 @@ func (s *server) deleteWish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.PostFormValue("confirm") != "yes" {
-		s.render(w, r, http.StatusOK, s.page(r, "Remove from wishlist",
-			confirmPage("Remove "+d.View.Item.Title+" from the wishlist?", wishURL(wish.ID, "/delete"), itemPath(wish.ItemID, ""))))
+		s.render(w, r, http.StatusOK, s.page(r, "Remove from wishlist", deletePage(deleteData{
+			Question: "Remove " + d.View.Item.Title + " from the wishlist?",
+			Lines:    []string{d.wishText(wish)},
+			Action:   wishURL(wish.ID, "/delete"),
+			Button:   "Remove from wishlist",
+			Cancel:   itemPath(wish.ItemID, ""),
+		})))
 		return
 	}
 	if err := s.cfg.Catalog.DeleteWant(r.Context(), wish.ID); err != nil {

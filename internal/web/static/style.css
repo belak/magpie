@@ -384,6 +384,22 @@ label.check {
   font-size: 0.85rem;
 }
 
+/* A list of one-tap choices inside a panel, like households to join. */
+.choice + .choice {
+  border-top: 1px solid var(--color-rule);
+}
+
+.choice button {
+  display: block;
+  width: 100%;
+  padding: 0.6rem;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  color: var(--color-link);
+  text-align: left;
+}
+
 .table-scroll {
   overflow-x: auto;
 }

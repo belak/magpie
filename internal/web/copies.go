@@ -155,8 +155,13 @@ func (s *server) deleteCopy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.PostFormValue("confirm") != "yes" {
-		s.render(w, r, http.StatusOK, s.page(r, "Delete copy",
-			confirmPage("Delete this copy of "+d.View.Item.Title+"?", copyURL(c.ID, "/delete"), itemPath(c.ItemID, ""))))
+		s.render(w, r, http.StatusOK, s.page(r, "Delete copy", deletePage(deleteData{
+			Question: "Delete this copy of " + d.View.Item.Title + "?",
+			Lines:    []string{d.copyText(c)},
+			Action:   copyURL(c.ID, "/delete"),
+			Button:   "Delete this copy",
+			Cancel:   itemPath(c.ItemID, ""),
+		})))
 		return
 	}
 	if err := s.cfg.Catalog.DeleteCopy(r.Context(), c.ID); err != nil {

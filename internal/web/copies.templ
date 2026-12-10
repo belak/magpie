@@ -92,11 +92,21 @@ templ copyEditRow(d copyFormData) {
 	</tr>
 }
 
-templ confirmPage(question, action, cancel string) {
-	<h1>{ question }</h1>
-	<form method="post" action={ templ.SafeURL(action) }>
+// deletePage asks before deleting, listing everything that goes.
+templ deletePage(d deleteData) {
+	<h1>{ d.Question }</h1>
+	<form method="post" action={ templ.SafeURL(d.Action) }>
 		<input type="hidden" name="confirm" value="yes"/>
-		<button type="submit">Delete</button>
-		<a href={ templ.SafeURL(cancel) }>Cancel</a>
+		<section class="panel danger">
+			<header><span>This deletes</span></header>
+			<div class="body">
+				<ul>
+					for _, line := range d.Lines {
+						<li>{ line }</li>
+					}
+				</ul>
+			</div>
+		</section>
+		@buttonStack(d.Button, "danger", templ.SafeURL(d.Cancel))
 	</form>
 }

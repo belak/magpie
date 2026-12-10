@@ -52,8 +52,7 @@ func (s *server) deleteItem(w http.ResponseWriter, r *http.Request) {
 	}
 	item := d.View.Item
 	if r.PostFormValue("confirm") != "yes" {
-		s.render(w, r, http.StatusOK, s.page(r, "Delete "+item.Title,
-			confirmPage("Delete "+item.Title+" and its copies?", itemPath(item.ID, "/delete"), itemPath(item.ID, ""))))
+		s.render(w, r, http.StatusOK, s.page(r, "Delete "+item.Title, deletePage(itemDeleteData(d))))
 		return
 	}
 	if err := s.cfg.Catalog.DeleteItem(r.Context(), item.ID); err != nil {
