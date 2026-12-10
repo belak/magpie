@@ -52,6 +52,9 @@ func ParseRanges(input string) ([]int, error) {
 func parseSeason(s string) (int, error) {
 	s = strings.TrimSpace(s)
 	s = strings.TrimPrefix(strings.TrimPrefix(s, "S"), "s")
+	if s == "" {
+		return 0, rangeError("pick a season")
+	}
 	n, err := strconv.Atoi(s)
 	if err != nil || n < 1 || n > maxSeason {
 		return 0, rangeError("%q isn't a season number", s)
@@ -68,13 +71,13 @@ func FormRanges(seasons []int) string {
 	return strings.ReplaceAll(Ranges(seasons), "S", "")
 }
 
-func (*Kind) DetailsFields(raw json.RawMessage) templ.Component {
+func (*Kind) DetailsFields(raw json.RawMessage, errMsg string) templ.Component {
 	seasons := decodeDetails(raw).Seasons
 	count := ""
 	if len(seasons) > 0 {
 		count = strconv.Itoa(slices.Max(seasons))
 	}
-	return detailsFields(count)
+	return detailsFields(count, errMsg)
 }
 
 func (*Kind) ParseDetails(form url.Values) (json.RawMessage, error) {
@@ -91,35 +94,25 @@ func (*Kind) ParseDetails(form url.Values) (json.RawMessage, error) {
 	return json.Marshal(Details{Seasons: seasons})
 }
 
-func (*Kind) CopyFields(_ catalog.Item, raw json.RawMessage) templ.Component {
-	var owned, ripped []int
-	for _, s := range decodeCopy(raw).Seasons {
-		owned = append(owned, s.Number)
-		if s.Ripped {
-			ripped = append(ripped, s.Number)
-		}
+func (*Kind) CopyFields(_ catalog.Item, raw json.RawMessage, errMsg string) templ.Component {
+	d := decodeCopy(raw)
+	season := ""
+	if d.Season > 0 {
+		season = strconv.Itoa(d.Season)
 	}
-	return copyFields(FormRanges(owned), FormRanges(ripped))
+	return copyFields(season, d.Ripped, errMsg)
 }
 
 func (*Kind) ParseCopy(_ catalog.Item, form url.Values) (json.RawMessage, error) {
-	owned, err := ParseRanges(form.Get("seasons"))
+	season, err := parseSeason(form.Get("season"))
 	if err != nil {
 		return nil, err
 	}
-	ripped, err := ParseRanges(form.Get("ripped_seasons"))
-	if err != nil {
-		return nil, err
-	}
-	d := CopyDetails{Seasons: []CopySeason{}}
-	for _, n := range owned {
-		d.Seasons = append(d.Seasons, CopySeason{Number: n, Ripped: slices.Contains(ripped, n)})
-	}
-	return json.Marshal(d)
+	return json.Marshal(CopyDetails{Season: season, Ripped: form.Get("ripped") != ""})
 }
 
-func (*Kind) WantFields(_ catalog.Item, raw json.RawMessage) templ.Component {
-	return wantFields(FormRanges(decodeWant(raw).Seasons))
+func (*Kind) WantFields(_ catalog.Item, raw json.RawMessage, errMsg string) templ.Component {
+	return wantFields(FormRanges(decodeWant(raw).Seasons), errMsg)
 }
 
 func (*Kind) ParseWant(_ catalog.Item, form url.Values) (json.RawMessage, error) {

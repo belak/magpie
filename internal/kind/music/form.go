@@ -10,10 +10,10 @@ import (
 
 //go:generate templ generate
 
-func (*Kind) DetailsFields(raw json.RawMessage) templ.Component {
+func (*Kind) DetailsFields(raw json.RawMessage, errMsg string) templ.Component {
 	var d Details
 	_ = json.Unmarshal(raw, &d)
-	return detailsFields(d.Artist)
+	return detailsFields(d.Artist, errMsg)
 }
 
 func (*Kind) ParseDetails(form url.Values) (json.RawMessage, error) {

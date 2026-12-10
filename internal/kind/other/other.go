@@ -7,7 +7,7 @@ import (
 	"github.com/belak/magpie/internal/kind/disc"
 )
 
-var formats = append(append([]string{}, disc.VideoFormats...), "CD", "Vinyl", "Cassette")
+var formats = []string{"Blu-ray", "4K", "DVD", "VHS", "Digital", "CD", "Vinyl", "Cassette", "Other"}
 
 type Kind struct {
 	disc.Copies

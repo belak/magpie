@@ -55,6 +55,16 @@ type resultRow struct {
 	Lines     []summaryLine
 }
 
+// searchResult is what the results list shows.
+type searchResult struct {
+	Rows      []resultRow
+	Truncated bool // more matched than Rows holds
+}
+
+// textSearchLimit caps text searches to the best matches. Lists without
+// search text show everything.
+const textSearchLimit = 50
+
 type searchForm struct {
 	Text        string
 	Kind        string
@@ -78,31 +88,47 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 	}
 	form.HouseholdID, _ = strconv.ParseInt(r.URL.Query().Get("household"), 10, 64)
 
-	views, err := s.cfg.Catalog.Search(r.Context(), catalog.SearchQuery{
-		Text: form.Text, Kind: form.Kind, HouseholdID: form.HouseholdID,
-	})
+	res, err := s.search(r, form, households)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 
+	// The same URL returns a fragment or a page depending on HX-Request.
+	w.Header().Set("Vary", "HX-Request")
+	if isHTMX(r) && r.Header.Get("HX-History-Restore-Request") != "true" {
+		s.render(w, r, http.StatusOK, SearchResults(res))
+		return
+	}
+	s.render(w, r, http.StatusOK, s.page(r, "Magpie", searchPage(form, res)))
+}
+
+func (s *server) search(r *http.Request, form searchForm, households []catalog.Household) (searchResult, error) {
+	q := catalog.SearchQuery{Text: form.Text, Kind: form.Kind, HouseholdID: form.HouseholdID}
+	if form.Text != "" {
+		q.Limit = textSearchLimit + 1
+	}
+	views, err := s.cfg.Catalog.Search(r.Context(), q)
+	if err != nil {
+		return searchResult{}, err
+	}
+	var res searchResult
+	if form.Text != "" && len(views) > textSearchLimit {
+		res.Truncated = true
+		views = views[:textSearchLimit]
+	}
+
 	viewerID := viewerFrom(r.Context()).Household.ID
-	rows := make([]resultRow, 0, len(views))
 	for _, v := range views {
 		kind, ok := s.cfg.Kinds.Get(v.Item.Kind)
 		if !ok {
 			continue
 		}
-		rows = append(rows, resultRow{
+		res.Rows = append(res.Rows, resultRow{
 			Item:      v.Item,
 			KindLabel: kind.Label(),
 			Lines:     summaryLines(v, kind, households, viewerID),
 		})
 	}
-
-	if isHTMX(r) {
-		s.render(w, r, http.StatusOK, SearchResults(rows))
-		return
-	}
-	s.render(w, r, http.StatusOK, s.page(r, "Magpie", searchPage(form, rows)))
+	return res, nil
 }

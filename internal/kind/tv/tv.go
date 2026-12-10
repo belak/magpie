@@ -1,5 +1,5 @@
-// Package tv is the TV kind. Items list the seasons that exist, copies
-// list the seasons they cover, and wants list the seasons wanted.
+// Package tv is the TV kind. Items list the seasons that exist, each copy
+// is one season, and wants list the seasons wanted.
 package tv
 
 import (
@@ -17,15 +17,10 @@ type Details struct {
 	Seasons []int `json:"seasons"`
 }
 
-// CopySeason is one season a copy covers.
-type CopySeason struct {
-	Number int  `json:"number"`
-	Ripped bool `json:"ripped"`
-}
-
-// CopyDetails is the kind JSON of a TV copy.
+// CopyDetails is the kind JSON of a TV copy: one season.
 type CopyDetails struct {
-	Seasons []CopySeason `json:"seasons"`
+	Season int  `json:"season"`
+	Ripped bool `json:"ripped"`
 }
 
 // WantDetails is the kind JSON of a TV want.
@@ -60,17 +55,9 @@ func (*Kind) ValidateCopy(raw json.RawMessage) (json.RawMessage, error) {
 	if err := catalog.DecodeStrict(raw, &d); err != nil {
 		return nil, err
 	}
-	if len(d.Seasons) == 0 {
-		return nil, &catalog.ValidationError{Field: "details", Message: "pick at least one season"}
+	if d.Season < 1 || d.Season > maxSeason {
+		return nil, &catalog.ValidationError{Field: "details", Message: "pick a season"}
 	}
-	numbers := make([]int, len(d.Seasons))
-	for i, s := range d.Seasons {
-		numbers[i] = s.Number
-	}
-	if _, err := validSeasons(numbers); err != nil {
-		return nil, err
-	}
-	slices.SortFunc(d.Seasons, func(a, b CopySeason) int { return a.Number - b.Number })
 	return json.Marshal(d)
 }
 
@@ -106,11 +93,10 @@ func (*Kind) Summary(_ catalog.Item, copies []catalog.Copy, wants []catalog.Want
 		if _, ok := byFormat[format]; !ok {
 			formats = append(formats, format)
 		}
-		for _, s := range decodeCopy(c.Details).Seasons {
-			byFormat[format] = append(byFormat[format], s.Number)
-			owned[s.Number] = true
-			ripped[s.Number] = ripped[s.Number] || s.Ripped
-		}
+		d := decodeCopy(c.Details)
+		byFormat[format] = append(byFormat[format], d.Season)
+		owned[d.Season] = true
+		ripped[d.Season] = ripped[d.Season] || d.Ripped
 	}
 	for _, f := range formats {
 		parts = append(parts, f+" "+Ranges(byFormat[f]))
@@ -150,7 +136,7 @@ func validSeasons(seasons []int) ([]int, error) {
 	}
 	slices.Sort(out)
 	for i, n := range out {
-		if n < 1 {
+		if n < 1 || n > maxSeason {
 			return nil, &catalog.ValidationError{Field: "details", Message: fmt.Sprintf("season %d is not valid", n)}
 		}
 		if i > 0 && out[i-1] == n {

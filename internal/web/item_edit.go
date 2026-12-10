@@ -3,7 +3,6 @@ package web
 import (
 	"encoding/json"
 	"net/http"
-	"strconv"
 
 	"github.com/belak/magpie/internal/catalog"
 )
@@ -29,7 +28,7 @@ type itemFormData struct {
 	WantNote    string
 	WantDetails json.RawMessage
 
-	Error string
+	Errors formErrors
 }
 
 func (s *server) newItemPage(w http.ResponseWriter, r *http.Request) {
@@ -43,27 +42,37 @@ func (s *server) newItemPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	data := itemFormData{Action: "/items", New: true, Kind: kind, Form: s.cfg.Forms[name], Own: true}
+	form, ok := s.cfg.Forms[name]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	data := itemFormData{Action: "/items", New: true, Kind: kind, Form: form, Own: true}
 	s.render(w, r, http.StatusOK, s.page(r, "Add "+kind.Label(), itemForm(data)))
 }
 
 func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
-	kind, ok := s.cfg.Kinds.Get(r.PostFormValue("kind"))
-	if !ok {
+	name := r.PostFormValue("kind")
+	kind, ok := s.cfg.Kinds.Get(name)
+	form, formOK := s.cfg.Forms[name]
+	if !ok || !formOK {
 		http.Error(w, "Unknown kind.", http.StatusBadRequest)
 		return
 	}
-	data := itemFormData{Action: "/items", New: true, Kind: kind, Form: s.cfg.Forms[kind.Name()]}
-	in, err := readItemForm(r, &data)
+	data := itemFormData{Action: "/items", New: true, Kind: kind, Form: form}
+	in, errs := readItemForm(r, &data)
 
-	var first *catalog.CopyInput
-	var want *catalog.WantInput
+	// Every field is parsed even after an error, so the form comes back
+	// with everything the person typed that was valid.
+	var err error
 	householdID := viewerFrom(r.Context()).Household.ID
 	data.Own = r.PostFormValue("own") != ""
 	data.Format = r.PostFormValue("format")
 	data.CopyNotes = r.PostFormValue("copy_notes")
-	if data.Own && err == nil {
-		data.CopyDetails, err = data.Form.ParseCopy(catalog.Item{}, r.PostForm)
+	var first *catalog.CopyInput
+	if data.Own {
+		data.CopyDetails, err = form.ParseCopy(catalog.Item{}, r.PostForm)
+		errs.add(catalog.Retag(err, "copy_details"))
 		first = &catalog.CopyInput{
 			HouseholdID: householdID, Format: data.Format,
 			Notes: data.CopyNotes, Details: data.CopyDetails,
@@ -71,20 +80,24 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 	}
 	data.Want = r.PostFormValue("want") != ""
 	data.WantNote = r.PostFormValue("want_note")
-	if data.Want && err == nil {
-		data.WantDetails, err = data.Form.ParseWant(catalog.Item{}, r.PostForm)
+	var want *catalog.WantInput
+	if data.Want {
+		data.WantDetails, err = form.ParseWant(catalog.Item{}, r.PostForm)
+		errs.add(catalog.Retag(err, "want_details"))
 		want = &catalog.WantInput{HouseholdID: householdID, Note: data.WantNote, Details: data.WantDetails}
 	}
-
-	var item catalog.Item
-	if err == nil {
-		item, err = s.cfg.Catalog.CreateItem(r.Context(), in, first, want)
+	if len(errs) > 0 {
+		data.Errors = errs
+		s.render(w, r, http.StatusUnprocessableEntity, s.page(r, kind.Label(), itemForm(data)))
+		return
 	}
+
+	item, err := s.cfg.Catalog.CreateItem(r.Context(), in, first, want)
 	if err != nil {
 		s.itemFormError(w, r, data, err)
 		return
 	}
-	http.Redirect(w, r, "/items/"+strconv.FormatInt(item.ID, 10), http.StatusSeeOther)
+	http.Redirect(w, r, itemPath(item.ID, ""), http.StatusSeeOther)
 }
 
 func (s *server) editItemPage(w http.ResponseWriter, r *http.Request) {
@@ -94,7 +107,7 @@ func (s *server) editItemPage(w http.ResponseWriter, r *http.Request) {
 	}
 	item := d.View.Item
 	data := itemFormData{
-		Action:    "/items/" + strconv.FormatInt(item.ID, 10),
+		Action:    itemPath(item.ID, ""),
 		Kind:      d.Kind,
 		Form:      d.Form,
 		Title:     item.Title,
@@ -112,12 +125,14 @@ func (s *server) updateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	item := d.View.Item
-	data := itemFormData{Action: "/items/" + strconv.FormatInt(item.ID, 10), Kind: d.Kind, Form: d.Form}
-	in, err := readItemForm(r, &data)
-	if err == nil {
-		_, err = s.cfg.Catalog.UpdateItem(r.Context(), item.ID, in)
+	data := itemFormData{Action: itemPath(item.ID, ""), Kind: d.Kind, Form: d.Form}
+	in, errs := readItemForm(r, &data)
+	if len(errs) > 0 {
+		data.Errors = errs
+		s.render(w, r, http.StatusUnprocessableEntity, s.page(r, d.Kind.Label(), itemForm(data)))
+		return
 	}
-	if err != nil {
+	if _, err := s.cfg.Catalog.UpdateItem(r.Context(), item.ID, in); err != nil {
 		s.itemFormError(w, r, data, err)
 		return
 	}
@@ -142,8 +157,9 @@ func (s *server) deleteItem(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-// readItemForm fills data from the request and returns the item input.
-func readItemForm(r *http.Request, data *itemFormData) (catalog.ItemInput, error) {
+// readItemForm fills data from the request and returns the item input
+// along with any parse errors.
+func readItemForm(r *http.Request, data *itemFormData) (catalog.ItemInput, formErrors) {
 	data.Title = r.PostFormValue("title")
 	data.SortTitle = r.PostFormValue("sort_title")
 	data.Year = r.PostFormValue("year")
@@ -152,22 +168,22 @@ func readItemForm(r *http.Request, data *itemFormData) (catalog.ItemInput, error
 	in := catalog.ItemInput{
 		Kind: data.Kind.Name(), Title: data.Title, SortTitle: data.SortTitle, Notes: data.Notes,
 	}
+	errs := formErrors{}
 	year, err := parseYear(data.Year)
-	if err != nil {
-		return in, err
-	}
+	errs.add(err)
 	in.Year = year
 	data.Details, err = data.Form.ParseDetails(r.PostForm)
+	errs.add(err)
 	in.Details = data.Details
-	return in, err
+	return in, errs
 }
 
 func (s *server) itemFormError(w http.ResponseWriter, r *http.Request, data itemFormData, err error) {
-	msg := errorMessage(err)
-	if msg == "" {
+	errs, ok := formErrorsFor(err)
+	if !ok {
 		s.fail(w, r, err)
 		return
 	}
-	data.Error = msg
+	data.Errors = errs
 	s.render(w, r, http.StatusUnprocessableEntity, s.page(r, data.Kind.Label(), itemForm(data)))
 }

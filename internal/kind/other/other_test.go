@@ -10,6 +10,6 @@ import (
 
 func TestOtherFormats(t *testing.T) {
 	assert.Equal(t, []string{
-		"Blu-ray", "4K", "DVD", "VHS", "Digital", "Other", "CD", "Vinyl", "Cassette",
+		"Blu-ray", "4K", "DVD", "VHS", "Digital", "CD", "Vinyl", "Cassette", "Other",
 	}, other.New().Formats())
 }

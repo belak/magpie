@@ -2,6 +2,7 @@ package tv_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -12,12 +13,13 @@ import (
 
 func downton() (catalog.Item, []catalog.Copy, []catalog.Want) {
 	item := catalog.Item{Kind: "tv", Details: json.RawMessage(`{"seasons":[1,2,3,4,5,6]}`)}
+	season := func(format string, n int, ripped bool) catalog.Copy {
+		raw, _ := json.Marshal(tv.CopyDetails{Season: n, Ripped: ripped})
+		return catalog.Copy{Format: format, Details: raw}
+	}
 	copies := []catalog.Copy{
-		{Format: "Blu-ray", Details: json.RawMessage(`{"seasons":[
-			{"number":1,"ripped":true},{"number":2,"ripped":true},
-			{"number":3,"ripped":true},{"number":5,"ripped":true},
-			{"number":6,"ripped":false}]}`)},
-		{Format: "DVD", Details: json.RawMessage(`{"seasons":[{"number":4,"ripped":true}]}`)},
+		season("Blu-ray", 1, true), season("Blu-ray", 2, true), season("Blu-ray", 3, true),
+		season("DVD", 4, true), season("Blu-ray", 5, true), season("Blu-ray", 6, false),
 	}
 	wants := []catalog.Want{{Details: json.RawMessage(`{"seasons":[4]}`)}}
 	return item, copies, wants
@@ -34,8 +36,10 @@ func TestSeasonRowsDownton(t *testing.T) {
 
 func TestSeasonRowsGap(t *testing.T) {
 	item := catalog.Item{Details: json.RawMessage(`{"seasons":[1,2,3,4,5]}`)}
-	copies := []catalog.Copy{{Format: "DVD", Details: json.RawMessage(
-		`{"seasons":[{"number":1,"ripped":true},{"number":2,"ripped":true},{"number":3,"ripped":true}]}`)}}
+	var copies []catalog.Copy
+	for _, n := range []int{1, 2, 3} {
+		copies = append(copies, catalog.Copy{Format: "DVD", Details: json.RawMessage(fmt.Sprintf(`{"season":%d,"ripped":true}`, n))})
+	}
 	rows := tv.SeasonRows(item, copies, nil)
 	assert.Equal(t, 5, len(rows))
 	assert.Equal(t, tv.SeasonRow{Number: 5}, rows[4])
@@ -64,15 +68,13 @@ func TestSummary(t *testing.T) {
 
 func TestValidateCopy(t *testing.T) {
 	k := tv.New()
-	out, err := k.ValidateCopy(json.RawMessage(`{"seasons":[{"number":2},{"number":1,"ripped":true}]}`))
+	out, err := k.ValidateCopy(json.RawMessage(`{"season":4}`))
 	assert.NoError(t, err)
-	assert.Equal(t, `{"seasons":[{"number":1,"ripped":true},{"number":2,"ripped":false}]}`, string(out))
-	_, err = k.ValidateCopy(json.RawMessage(`{"seasons":[{"number":1},{"number":1}]}`))
-	assert.Error(t, err)
-	_, err = k.ValidateCopy(json.RawMessage(`{"seasons":[{"number":0}]}`))
-	assert.Error(t, err)
-	_, err = k.ValidateCopy(json.RawMessage(`{"seasons":[]}`))
-	assert.Error(t, err)
+	assert.Equal(t, `{"season":4,"ripped":false}`, string(out))
+	for _, bad := range []string{`{}`, `{"season":0}`, `{"season":501}`, `{"seasons":[{"number":1}]}`} {
+		_, err = k.ValidateCopy(json.RawMessage(bad))
+		assert.Error(t, err, bad)
+	}
 }
 
 func TestValidateDetailsAndWant(t *testing.T) {

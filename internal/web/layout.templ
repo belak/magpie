@@ -24,7 +24,7 @@ templ Layout(title string, v viewer, version string) {
 			</main>
 			<footer>
 				if v.Household.ID != 0 {
-					<span>{ v.Household.Name }</span> ·
+					<a href="/household">{ v.Household.Name }</a> ·
 				}
 				<span>magpie { version }</span>
 			</footer>

@@ -47,7 +47,7 @@ func TestItemPage(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
 		Kind: "tv", Title: "Downton Abbey", Details: json.RawMessage(`{"seasons":[1,2,3,4,5,6]}`),
-	}, &catalog.CopyInput{HouseholdID: 1, Format: "DVD", Details: json.RawMessage(`{"seasons":[{"number":4,"ripped":true}]}`)},
+	}, &catalog.CopyInput{HouseholdID: 1, Format: "DVD", Details: json.RawMessage(`{"season":4,"ripped":true}`)},
 		&catalog.WantInput{HouseholdID: 1, Details: json.RawMessage(`{"seasons":[4]}`)})
 	assert.NoError(t, err)
 

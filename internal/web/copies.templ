@@ -4,50 +4,59 @@ import (
 	"strconv"
 
 	"github.com/belak/magpie/internal/catalog"
+	"github.com/belak/magpie/internal/ui"
 )
 
 // formatSelect picks one of a kind's formats, or none.
-templ formatSelect(kind catalog.Kind, selected string) {
+templ formatSelect(kind catalog.Kind, selected, errMsg string) {
 	if len(kind.Formats()) > 0 {
 		<p>
-			<label for="format">Format</label>
-			<select id="format" name="format">
-				<option value="">—</option>
-				for _, f := range kind.Formats() {
-					<option value={ f } selected?={ f == selected }>{ f }</option>
-				}
-			</select>
+			<label>
+				Format
+				<select name="format">
+					<option value="">—</option>
+					for _, f := range kind.Formats() {
+						<option value={ f } selected?={ f == selected }>{ f }</option>
+					}
+				</select>
+			</label>
+			@ui.FieldError(errMsg)
 		</p>
 	}
 }
 
+// formError shows errors for fields a form doesn't display.
 templ formError(msg string) {
 	if msg != "" {
 		<p role="alert">{ msg }</p>
 	}
 }
 
+// copyFields uses labels that wrap their inputs, so the add form and an
+// inline edit row can share a page without clashing element IDs.
 templ copyFields(d copyFormData) {
+	@formError(d.Errors.otherThan("household", "format", "copy_notes", "copy_details"))
 	<p>
-		<label for="household_id">Owner</label>
-		<select id="household_id" name="household_id">
-			for _, h := range d.Households {
-				<option value={ strconv.FormatInt(h.ID, 10) } selected?={ h.ID == d.HouseholdID }>{ h.Name }</option>
-			}
-		</select>
+		<label>
+			Owner
+			<select name="household_id">
+				for _, h := range d.Households {
+					<option value={ strconv.FormatInt(h.ID, 10) } selected?={ h.ID == d.HouseholdID }>{ h.Name }</option>
+				}
+			</select>
+		</label>
+		@ui.FieldError(d.Errors["household"])
 	</p>
-	@formatSelect(d.Kind, d.Format)
+	@formatSelect(d.Kind, d.Format, d.Errors["format"])
 	<p>
-		<label for="copy_notes">Copy notes</label>
-		<input id="copy_notes" type="text" name="copy_notes" value={ d.Notes }/>
+		<label>Copy notes <input type="text" name="copy_notes" value={ d.Notes }/></label>
 	</p>
-	@d.Form.CopyFields(d.Item, d.Details)
+	@d.Form.CopyFields(d.Item, d.Details, d.Errors["copy_details"])
 }
 
 templ copyEditPage(d copyFormData) {
 	<h1>Copy of { d.Item.Title }</h1>
 	<form method="post" action={ templ.SafeURL(d.Action) }>
-		@formError(d.Error)
 		@copyFields(d)
 		<button type="submit">Save</button>
 		<a href={ templ.SafeURL(itemPath(d.Item.ID, "")) }>Cancel</a>
@@ -64,13 +73,24 @@ templ copyEditRow(d copyFormData) {
 	<tr>
 		<td colspan="4">
 			<form method="post" action={ templ.SafeURL(d.Action) } hx-post={ d.Action } hx-target="closest tr" hx-swap="outerHTML">
-				@formError(d.Error)
 				@copyFields(d)
 				<button type="submit">Save</button>
 				<a href={ templ.SafeURL(itemPath(d.Item.ID, "")) }>Cancel</a>
 			</form>
+			<form method="post" action={ templ.SafeURL(d.Action + "/delete") }>
+				<button type="submit">Delete copy</button>
+			</form>
 		</td>
 	</tr>
+}
+
+// copySaved replaces the edited row and refreshes the kind's extra view
+// (the TV season table), which the copy may have changed.
+templ copySaved(d itemPageData, c catalog.Copy) {
+	@CopyRow(d, c)
+	<div id="item-extra" hx-swap-oob="true">
+		@d.Form.ItemExtra(d.View, d.ViewerID)
+	</div>
 }
 
 templ confirmPage(question, action, cancel string) {

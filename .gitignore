@@ -1,7 +1,6 @@
 /.direnv/
 /tmp/
 /result*
-/dev/*.db*
 /import/
 /magpie
 /dev/

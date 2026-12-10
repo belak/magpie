@@ -55,7 +55,7 @@ type SearchQuery struct {
 	Text        string
 	Kind        string
 	HouseholdID int64
-	Limit       int // 0 means 50
+	Limit       int // 0 means no limit
 }
 
 // Households lists every household by name.
@@ -90,14 +90,7 @@ func (s *Service) CreateHousehold(ctx context.Context, name string) (Household, 
 // EnsureUser returns the user for an OIDC subject, creating it on first
 // sight and refreshing email and name otherwise.
 func (s *Service) EnsureUser(ctx context.Context, subject, email, name string) (User, error) {
-	q := db.New(s.db)
-	row, err := q.GetUserBySubject(ctx, subject)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		row, err = q.CreateUser(ctx, db.CreateUserParams{Subject: subject, Email: email, Name: name})
-	case err == nil && (row.Email != email || row.Name != name):
-		row, err = q.UpdateUserProfile(ctx, db.UpdateUserProfileParams{Email: email, Name: name, ID: row.ID})
-	}
+	row, err := db.New(s.db).UpsertUser(ctx, db.UpsertUserParams{Subject: subject, Email: email, Name: name})
 	if err != nil {
 		return User{}, fmt.Errorf("ensure user: %w", err)
 	}
@@ -206,28 +199,56 @@ func (s *Service) DeleteItem(ctx context.Context, id int64) error {
 
 // GetItem returns an item with its copies and wants.
 func (s *Service) GetItem(ctx context.Context, id int64) (ItemView, error) {
+	views, err := s.views(ctx, []int64{id})
+	if err != nil {
+		return ItemView{}, err
+	}
+	if len(views) == 0 {
+		return ItemView{}, ErrNotFound
+	}
+	return views[0], nil
+}
+
+// views loads items with their copies and wants in three queries,
+// returning them in the order of ids and skipping missing ones.
+func (s *Service) views(ctx context.Context, ids []int64) ([]ItemView, error) {
+	if len(ids) == 0 {
+		return []ItemView{}, nil
+	}
 	q := db.New(s.db)
-	row, err := q.GetItem(ctx, id)
+	itemRows, err := q.ListItemsByIDs(ctx, ids)
 	if err != nil {
-		return ItemView{}, notFound(err, "get item")
+		return nil, fmt.Errorf("list items: %w", err)
 	}
-	copyRows, err := q.ListCopiesForItem(ctx, id)
+	copyRows, err := q.ListCopiesForItems(ctx, ids)
 	if err != nil {
-		return ItemView{}, fmt.Errorf("list copies: %w", err)
+		return nil, fmt.Errorf("list copies: %w", err)
 	}
-	wantRows, err := q.ListWantsForItem(ctx, id)
+	wantRows, err := q.ListWantsForItems(ctx, ids)
 	if err != nil {
-		return ItemView{}, fmt.Errorf("list wants: %w", err)
+		return nil, fmt.Errorf("list wants: %w", err)
 	}
 
-	view := ItemView{Item: itemFromRow(row)}
+	byID := make(map[int64]*ItemView, len(itemRows))
+	for _, r := range itemRows {
+		byID[r.ID] = &ItemView{Item: itemFromRow(r)}
+	}
 	for _, r := range copyRows {
-		view.Copies = append(view.Copies, copyFromRow(r))
+		v := byID[r.ItemID]
+		v.Copies = append(v.Copies, copyFromRow(r))
 	}
 	for _, r := range wantRows {
-		view.Wants = append(view.Wants, wantFromRow(r))
+		v := byID[r.ItemID]
+		v.Wants = append(v.Wants, wantFromRow(r))
 	}
-	return view, nil
+
+	views := make([]ItemView, 0, len(byID))
+	for _, id := range ids {
+		if v, ok := byID[id]; ok {
+			views = append(views, *v)
+		}
+	}
+	return views, nil
 }
 
 // GetCopy returns one copy.
@@ -311,7 +332,7 @@ func (s *Service) DeleteWant(ctx context.Context, itemID, householdID int64) err
 // Search finds items by text, kind, and owning household.
 func (s *Service) Search(ctx context.Context, sq SearchQuery) ([]ItemView, error) {
 	if sq.Limit == 0 {
-		sq.Limit = 50
+		sq.Limit = -1 // SQLite: no limit
 	}
 	ids, err := store.SearchItemIDs(ctx, s.db, store.SearchFilter{
 		Text: sq.Text, Kind: sq.Kind, HouseholdID: sq.HouseholdID, Limit: sq.Limit,
@@ -319,15 +340,7 @@ func (s *Service) Search(ctx context.Context, sq SearchQuery) ([]ItemView, error
 	if err != nil {
 		return nil, err
 	}
-	views := make([]ItemView, 0, len(ids))
-	for _, id := range ids {
-		view, err := s.GetItem(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		views = append(views, view)
-	}
-	return views, nil
+	return s.views(ctx, ids)
 }
 
 func (s *Service) kind(name string) (Kind, error) {
@@ -368,7 +381,7 @@ func (s *Service) copyParams(ctx context.Context, q *db.Queries, kind Kind, in C
 	}
 	details, err := kind.ValidateCopy(in.Details)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, Retag(err, "copy_details")
 	}
 	return format, details, nil
 }
@@ -394,7 +407,7 @@ func (s *Service) setWant(ctx context.Context, q *db.Queries, kind Kind, itemID 
 	}
 	details, err := kind.ValidateWant(in.Details)
 	if err != nil {
-		return Want{}, err
+		return Want{}, Retag(err, "want_details")
 	}
 	row, err := q.UpsertWant(ctx, db.UpsertWantParams{
 		ItemID: itemID, HouseholdID: in.HouseholdID,

@@ -12,12 +12,12 @@ import (
 	"github.com/belak/magpie/internal/kind/music"
 	"github.com/belak/magpie/internal/kind/other"
 	"github.com/belak/magpie/internal/kind/tv"
-	"github.com/belak/magpie/internal/store"
+	"github.com/belak/magpie/internal/store/storetest"
 )
 
 func newService(t *testing.T) (*catalog.Service, catalog.Household) {
 	t.Helper()
-	svc := catalog.NewService(store.OpenTest(t), catalog.NewRegistry(
+	svc := catalog.NewService(storetest.Open(t), catalog.NewRegistry(
 		movie.New(), tv.New(), music.New(), other.New()))
 	h, err := svc.CreateHousehold(t.Context(), "Kaleb & Sereina")
 	assert.NoError(t, err)
@@ -174,6 +174,8 @@ func TestSearchFindsPartialAndAccentless(t *testing.T) {
 
 	assert.Equal(t, []string{"Harry Potter and the Sorcerer's Stone"}, search(t, svc, "harry pot"))
 	assert.Equal(t, []string{"Pokémon: The First Movie"}, search(t, svc, "pokemon"))
+	// "é" typed as "e" plus a combining accent, as some keyboards and pastes do
+	assert.Equal(t, []string{"Pokémon: The First Movie"}, search(t, svc, "poke\u0301mon"))
 	assert.Equal(t, []string{"007: Skyfall"}, search(t, svc, "skyfall"))
 }
 
@@ -245,4 +247,18 @@ func TestHouseholdNameRequired(t *testing.T) {
 	assert.Equal(t, "name", fieldOf(t, err))
 	_, err = svc.CreateHousehold(t.Context(), "Kaleb & Sereina")
 	assert.Equal(t, "name", fieldOf(t, err))
+}
+
+func TestEnsureUserConcurrentFirstRequests(t *testing.T) {
+	svc, _ := newService(t)
+	errs := make(chan error, 200)
+	for range 200 {
+		go func() {
+			_, err := svc.EnsureUser(t.Context(), "sub-new", "", "new")
+			errs <- err
+		}()
+	}
+	for range 200 {
+		assert.NoError(t, <-errs)
+	}
 }

@@ -14,7 +14,7 @@ type itemPageData struct {
 	Form       KindForm
 	Households []catalog.Household
 	ViewerID   int64
-	WantError  string
+	WantErrors formErrors
 }
 
 // viewerWant is the viewer's household's want, if any.

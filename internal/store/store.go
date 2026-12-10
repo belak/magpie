@@ -7,8 +7,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"path/filepath"
-	"testing"
 
 	"github.com/belak/x/migrate"
 	"github.com/ncruces/go-sqlite3"
@@ -20,7 +18,9 @@ import (
 
 // Open opens the database at path and applies any pending migrations.
 func Open(ctx context.Context, path string) (*sql.DB, error) {
-	database, err := driver.Open("file:"+path, func(c *sqlite3.Conn) error {
+	// Immediate transactions take the write lock up front, so a
+	// read-then-write transaction waits on busy_timeout instead of failing.
+	database, err := driver.Open("file:"+path+"?_txlock=immediate", func(c *sqlite3.Conn) error {
 		if err := fts5.Register(c); err != nil {
 			return fmt.Errorf("register fts5: %w", err)
 		}
@@ -50,18 +50,6 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	}
 
 	return database, nil
-}
-
-// OpenTest opens a migrated database in a temporary directory that is
-// removed when the test ends.
-func OpenTest(t testing.TB) *sql.DB {
-	t.Helper()
-	database, err := Open(t.Context(), filepath.Join(t.TempDir(), "magpie.db"))
-	if err != nil {
-		t.Fatalf("open test database: %v", err)
-	}
-	t.Cleanup(func() { _ = database.Close() })
-	return database
 }
 
 // IsUniqueViolation reports whether err came from a UNIQUE constraint.

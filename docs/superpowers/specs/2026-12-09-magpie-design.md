@@ -181,15 +181,16 @@ notes covers the odd case; adding a format is a one-line change.
 
 Ripped status lives on the copy, since ripping a Blu-ray after upgrading
 from DVD is a fact about the new copy. Movie and music copies have
-`{"ripped": bool}`. TV copies list the seasons they cover, each with its own
-ripped flag:
+`{"ripped": bool}`. Each TV copy is one season, with its own format and
+ripped flag, so a box set of seasons 1-3 is three copies:
 
 ```json
-{"seasons": [{"number": 4, "ripped": true}]}
+{"season": 4, "ripped": true}
 ```
 
 An item is owned when it has at least one copy. For TV, the season table on
-the item page is computed from the copies.
+the item page is computed from the copies; it could later come from
+provider metadata too.
 
 ### Wants
 
@@ -260,12 +261,11 @@ type Kind interface {
 	DecodeCopy(json.RawMessage) (CopyDetails, error)
 	DecodeWant(json.RawMessage) (WantDetails, error)
 	SearchText(Details) []string
-	DefaultSortTitle(title string) string
 }
 ```
 
 Adding a kind is one package plus one line in the registry in `cmd`.
-`DefaultSortTitle` drops a leading "The" or "A" and similar; the user can
+`catalog.SortTitle` drops a leading "The" or "A" and similar; the user can
 change `sort_title` freely (Harry Potter and the Sorcerer's Stone sorts as
 "Harry Potter 1").
 
@@ -354,22 +354,30 @@ time" in a thrift store and "whose stuff is this" without a collection
 object.
 
 Results are grouped by item and show a one-line summary built from copies
-and wants, e.g. "Blu-ray · ripped" or "S1-6 owned · S4 DVD · wanted: S4",
-so a phone screen answers the thrift-store question without opening the
-item.
+and wants, one line per household, e.g. "Yours: Blu-ray · ripped" or
+"Yours: Blu-ray S1-3, S5-6 · DVD S4 · not ripped: S6 · wanted: S4", so a
+phone screen answers the thrift-store question without opening the item.
+
+With no search text, the page lists everything (narrowed by the kind and
+household filters). Text searches show the best 50 matches and say when
+there are more.
 
 ## Web and htmx
 
 Every page works as plain links and forms. htmx improves a few places:
 
-- live search (`hx-get` with a short delay, swapping the results list)
-- toggling ripped on a copy or editing a TV season row in place
+- live search (`hx-get` with a short delay, swapping the results list and
+  replacing the URL rather than adding history entries)
+- editing a copy in place; saving also refreshes the TV season table
 
 Markup is semantic HTML: `header`, `nav`, `main`, `footer`, real `label`s
 on every form field, `table` for tabular data like the season grid, `dl` for
 an item's fields, `button` for actions and `a` for navigation. The CSS
 styles elements rather than classes, so a class only shows up when an
 element genuinely needs to look different from others of its kind.
+
+Form errors show beside the field they belong to. Kinds render their own
+fields, so they're handed the error for those fields too.
 
 templ components follow two rules. A piece of a page becomes a component
 when htmx swaps it (search results, a copy row, a season row) or when it's
@@ -416,9 +424,10 @@ page to pick or create their household.
 
 Unit tests for kinds (decode, validate, sort titles, search text) and for
 `catalog` logic like the TV season table and summary lines. Boundary tests
-for `store` against a real SQLite file. Two or three end-to-end tests over
-HTTP: add an item with a copy, search finds it, cross-origin posts are
-rejected.
+for `store` against a real SQLite file. Web tests run handlers in process
+and check single behaviors (a page renders, a form error lands by its
+field, a cross-origin post is rejected) rather than long workflows; logic
+belongs in the catalog and kind tests.
 
 ## Follow-ups after v1
 

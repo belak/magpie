@@ -10,3 +10,6 @@ SELECT * FROM wants WHERE item_id = ? ORDER BY id;
 
 -- name: DeleteWant :execrows
 DELETE FROM wants WHERE item_id = ? AND household_id = ?;
+
+-- name: ListWantsForItems :many
+SELECT * FROM wants WHERE item_id IN (sqlc.slice('item_ids')) ORDER BY id;

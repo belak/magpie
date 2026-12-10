@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"strings"
 )
 
 const deleteWant = `-- name: DeleteWant :execrows
@@ -32,6 +33,50 @@ SELECT id, item_id, household_id, note, details, created_at FROM wants WHERE ite
 
 func (q *Queries) ListWantsForItem(ctx context.Context, itemID int64) ([]Want, error) {
 	rows, err := q.db.QueryContext(ctx, listWantsForItem, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Want
+	for rows.Next() {
+		var i Want
+		if err := rows.Scan(
+			&i.ID,
+			&i.ItemID,
+			&i.HouseholdID,
+			&i.Note,
+			&i.Details,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWantsForItems = `-- name: ListWantsForItems :many
+SELECT id, item_id, household_id, note, details, created_at FROM wants WHERE item_id IN (/*SLICE:item_ids*/?) ORDER BY id
+`
+
+func (q *Queries) ListWantsForItems(ctx context.Context, itemIds []int64) ([]Want, error) {
+	query := listWantsForItems
+	var queryParams []interface{}
+	if len(itemIds) > 0 {
+		for _, v := range itemIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:item_ids*/?", strings.Repeat(",?", len(itemIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:item_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}

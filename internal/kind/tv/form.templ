@@ -1,29 +1,32 @@
 package tv
 
-import "strings"
+import (
+	"strings"
 
-templ detailsFields(count string) {
+	"github.com/belak/magpie/internal/ui"
+)
+
+templ detailsFields(count, errMsg string) {
 	<p>
-		<label for="season_count">Number of seasons</label>
-		<input id="season_count" type="number" name="season_count" min="0" max="500" inputmode="numeric" value={ count }/>
+		<label>Number of seasons <input type="number" name="season_count" min="0" max="500" inputmode="numeric" value={ count }/></label>
+		@ui.FieldError(errMsg)
 	</p>
 }
 
-templ copyFields(owned, ripped string) {
+templ copyFields(season string, ripped bool, errMsg string) {
 	<p>
-		<label for="seasons">Seasons in this copy</label>
-		<input id="seasons" type="text" name="seasons" placeholder="1-3, 5" value={ owned }/>
+		<label>Season <input type="number" name="season" min="1" max="500" inputmode="numeric" value={ season }/></label>
+		@ui.FieldError(errMsg)
 	</p>
 	<p>
-		<label for="ripped_seasons">Seasons ripped</label>
-		<input id="ripped_seasons" type="text" name="ripped_seasons" placeholder="1-3" value={ ripped }/>
+		<label><input type="checkbox" name="ripped" checked?={ ripped }/> Ripped</label>
 	</p>
 }
 
-templ wantFields(seasons string) {
+templ wantFields(seasons, errMsg string) {
 	<p>
-		<label for="want_seasons">Seasons wanted</label>
-		<input id="want_seasons" type="text" name="want_seasons" placeholder="4" value={ seasons }/>
+		<label>Seasons wanted <input type="text" name="want_seasons" placeholder="4" value={ seasons }/></label>
+		@ui.FieldError(errMsg)
 	</p>
 }
 

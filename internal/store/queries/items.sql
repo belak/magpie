@@ -15,3 +15,6 @@ RETURNING *;
 
 -- name: DeleteItem :execrows
 DELETE FROM items WHERE id = ?;
+
+-- name: ListItemsByIDs :many
+SELECT * FROM items WHERE id IN (sqlc.slice('ids'));

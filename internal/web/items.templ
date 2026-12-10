@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	"github.com/belak/magpie/internal/catalog"
+	"github.com/belak/magpie/internal/ui"
 )
 
 func itemURL(id int64, suffix string) templ.SafeURL {
@@ -31,7 +32,9 @@ templ itemPage(d itemPageData) {
 		}
 	</dl>
 	<p><a href={ itemURL(d.View.Item.ID, "/edit") }>Edit item</a></p>
-	@d.Form.ItemExtra(d.View, d.ViewerID)
+	<div id="item-extra">
+		@d.Form.ItemExtra(d.View, d.ViewerID)
+	</div>
 	<h2>Copies</h2>
 	if len(d.View.Copies) == 0 {
 		<p>Not owned.</p>
@@ -76,12 +79,11 @@ templ itemPage(d itemPageData) {
 templ wantForm(d itemPageData) {
 	{{ want, wanted := d.viewerWant() }}
 	<form method="post" action={ itemURL(d.View.Item.ID, "/want") }>
-		@formError(d.WantError)
+		@formError(d.WantErrors.otherThan("want_details"))
 		<p>
-			<label for="want_note">What are you looking for?</label>
-			<input id="want_note" type="text" name="want_note" value={ want.Note } placeholder="Blu-ray"/>
+			<label>What are you looking for? <input type="text" name="want_note" value={ want.Note } placeholder="Blu-ray"/></label>
 		</p>
-		@d.Form.WantFields(d.View.Item, want.Details)
+		@d.Form.WantFields(d.View.Item, want.Details, d.WantErrors["want_details"])
 		if wanted {
 			<button type="submit">Update want</button>
 		} else {
@@ -111,42 +113,42 @@ templ itemForm(d itemFormData) {
 		<h1>Edit { d.Title }</h1>
 	}
 	<form method="post" action={ templ.SafeURL(d.Action) }>
-		@formError(d.Error)
-		<input type="hidden" name="kind" value={ d.Kind.Name() }/>
+		@formError(d.Errors.otherThan("title", "sort_title", "year", "details",
+			"format", "copy_details", "want_details"))
+		if d.New {
+			<input type="hidden" name="kind" value={ d.Kind.Name() }/>
+		}
 		<p>
-			<label for="title">Title</label>
-			<input id="title" type="text" name="title" value={ d.Title } required/>
+			<label>Title <input type="text" name="title" value={ d.Title } required/></label>
+			@ui.FieldError(d.Errors["title"])
 		</p>
 		<p>
-			<label for="sort_title">Sort title</label>
-			<input id="sort_title" type="text" name="sort_title" value={ d.SortTitle } placeholder="Defaults from the title"/>
+			<label>Sort title <input type="text" name="sort_title" value={ d.SortTitle } placeholder="Defaults from the title"/></label>
+			@ui.FieldError(d.Errors["sort_title"])
 		</p>
 		<p>
-			<label for="year">Year</label>
-			<input id="year" type="text" name="year" value={ d.Year } inputmode="numeric"/>
+			<label>Year <input type="text" name="year" value={ d.Year } inputmode="numeric"/></label>
+			@ui.FieldError(d.Errors["year"])
 		</p>
 		<p>
-			<label for="notes">Notes</label>
-			<textarea id="notes" name="notes">{ d.Notes }</textarea>
+			<label>Notes <textarea name="notes">{ d.Notes }</textarea></label>
 		</p>
-		@d.Form.DetailsFields(d.Details)
+		@d.Form.DetailsFields(d.Details, d.Errors["details"])
 		if d.New {
 			<fieldset>
 				<legend><label><input type="checkbox" name="own" checked?={ d.Own }/> We own this</label></legend>
-				@formatSelect(d.Kind, d.Format)
+				@formatSelect(d.Kind, d.Format, d.Errors["format"])
 				<p>
-					<label for="copy_notes">Copy notes</label>
-					<input id="copy_notes" type="text" name="copy_notes" value={ d.CopyNotes }/>
+					<label>Copy notes <input type="text" name="copy_notes" value={ d.CopyNotes }/></label>
 				</p>
-				@d.Form.CopyFields(catalog.Item{}, d.CopyDetails)
+				@d.Form.CopyFields(catalog.Item{}, d.CopyDetails, d.Errors["copy_details"])
 			</fieldset>
 			<fieldset>
 				<legend><label><input type="checkbox" name="want" checked?={ d.Want }/> We want this</label></legend>
 				<p>
-					<label for="want_note">What are you looking for?</label>
-					<input id="want_note" type="text" name="want_note" value={ d.WantNote }/>
+					<label>What are you looking for? <input type="text" name="want_note" value={ d.WantNote }/></label>
 				</p>
-				@d.Form.WantFields(catalog.Item{}, d.WantDetails)
+				@d.Form.WantFields(catalog.Item{}, d.WantDetails, d.Errors["want_details"])
 			</fieldset>
 		}
 		<button type="submit">Save</button>

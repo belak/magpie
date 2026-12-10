@@ -18,11 +18,11 @@ type SearchFilter struct {
 }
 
 // MatchExpr turns free text into an FTS5 query that prefix-matches every
-// word. Only letters and digits survive, so user input can never produce
-// FTS5 syntax.
+// word. Only letters, digits, and combining marks survive, so user input
+// can never produce FTS5 syntax. The tokenizer strips accents itself.
 func MatchExpr(input string) string {
 	words := strings.FieldsFunc(strings.ToLower(input), func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r)
 	})
 	for i, w := range words {
 		words[i] = `"` + w + `"*`
@@ -66,12 +66,12 @@ func SearchItemIDs(ctx context.Context, q db.DBTX, f SearchFilter) ([]int64, err
 	)
 	if match := MatchExpr(f.Text); match == "" {
 		query = `SELECT items.id FROM items WHERE ` + searchFilters + `
-			ORDER BY items.sort_title, items.id LIMIT ?3`
+			ORDER BY items.sort_title COLLATE NOCASE, items.id LIMIT ?3`
 	} else {
 		query = `SELECT items.id FROM items_fts
 			JOIN items ON items.id = items_fts.rowid
 			WHERE items_fts MATCH ?4 AND ` + searchFilters + `
-			ORDER BY bm25(items_fts), items.sort_title, items.id LIMIT ?3`
+			ORDER BY bm25(items_fts), items.sort_title COLLATE NOCASE, items.id LIMIT ?3`
 		args = append(args, match)
 	}
 

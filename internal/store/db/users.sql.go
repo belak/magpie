@@ -9,48 +9,6 @@ import (
 	"context"
 )
 
-const createUser = `-- name: CreateUser :one
-INSERT INTO users (subject, email, name) VALUES (?, ?, ?) RETURNING id, subject, email, name, household_id, created_at
-`
-
-type CreateUserParams struct {
-	Subject string
-	Email   string
-	Name    string
-}
-
-func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
-	row := q.db.QueryRowContext(ctx, createUser, arg.Subject, arg.Email, arg.Name)
-	var i User
-	err := row.Scan(
-		&i.ID,
-		&i.Subject,
-		&i.Email,
-		&i.Name,
-		&i.HouseholdID,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
-const getUserBySubject = `-- name: GetUserBySubject :one
-SELECT id, subject, email, name, household_id, created_at FROM users WHERE subject = ?
-`
-
-func (q *Queries) GetUserBySubject(ctx context.Context, subject string) (User, error) {
-	row := q.db.QueryRowContext(ctx, getUserBySubject, subject)
-	var i User
-	err := row.Scan(
-		&i.ID,
-		&i.Subject,
-		&i.Email,
-		&i.Name,
-		&i.HouseholdID,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const setUserHousehold = `-- name: SetUserHousehold :exec
 UPDATE users SET household_id = ? WHERE id = ?
 `
@@ -65,18 +23,20 @@ func (q *Queries) SetUserHousehold(ctx context.Context, arg SetUserHouseholdPara
 	return err
 }
 
-const updateUserProfile = `-- name: UpdateUserProfile :one
-UPDATE users SET email = ?, name = ? WHERE id = ? RETURNING id, subject, email, name, household_id, created_at
+const upsertUser = `-- name: UpsertUser :one
+INSERT INTO users (subject, email, name) VALUES (?, ?, ?)
+ON CONFLICT (subject) DO UPDATE SET email = excluded.email, name = excluded.name
+RETURNING id, subject, email, name, household_id, created_at
 `
 
-type UpdateUserProfileParams struct {
-	Email string
-	Name  string
-	ID    int64
+type UpsertUserParams struct {
+	Subject string
+	Email   string
+	Name    string
 }
 
-func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (User, error) {
-	row := q.db.QueryRowContext(ctx, updateUserProfile, arg.Email, arg.Name, arg.ID)
+func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (User, error) {
+	row := q.db.QueryRowContext(ctx, upsertUser, arg.Subject, arg.Email, arg.Name)
 	var i User
 	err := row.Scan(
 		&i.ID,

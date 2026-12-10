@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"strings"
 )
 
 const createCopy = `-- name: CreateCopy :one
@@ -83,6 +84,52 @@ SELECT id, item_id, household_id, format, notes, details, created_at, updated_at
 
 func (q *Queries) ListCopiesForItem(ctx context.Context, itemID int64) ([]Copy, error) {
 	rows, err := q.db.QueryContext(ctx, listCopiesForItem, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Copy
+	for rows.Next() {
+		var i Copy
+		if err := rows.Scan(
+			&i.ID,
+			&i.ItemID,
+			&i.HouseholdID,
+			&i.Format,
+			&i.Notes,
+			&i.Details,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCopiesForItems = `-- name: ListCopiesForItems :many
+SELECT id, item_id, household_id, format, notes, details, created_at, updated_at FROM copies WHERE item_id IN (/*SLICE:item_ids*/?) ORDER BY id
+`
+
+func (q *Queries) ListCopiesForItems(ctx context.Context, itemIds []int64) ([]Copy, error) {
+	query := listCopiesForItems
+	var queryParams []interface{}
+	if len(itemIds) > 0 {
+		for _, v := range itemIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:item_ids*/?", strings.Repeat(",?", len(itemIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:item_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}

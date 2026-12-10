@@ -34,13 +34,12 @@ func SeasonRows(item catalog.Item, copies []catalog.Copy, wants []catalog.Want) 
 		row(n)
 	}
 	for _, c := range copies {
-		for _, s := range decodeCopy(c.Details).Seasons {
-			r := row(s.Number)
-			r.Owned = true
-			r.Ripped = r.Ripped || s.Ripped
-			if c.Format != "" && !slices.Contains(r.Formats, c.Format) {
-				r.Formats = append(r.Formats, c.Format)
-			}
+		d := decodeCopy(c.Details)
+		r := row(d.Season)
+		r.Owned = true
+		r.Ripped = r.Ripped || d.Ripped
+		if c.Format != "" && !slices.Contains(r.Formats, c.Format) {
+			r.Formats = append(r.Formats, c.Format)
 		}
 	}
 	for _, w := range wants {

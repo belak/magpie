@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"strings"
 )
 
 const createItem = `-- name: CreateItem :one
@@ -79,6 +80,53 @@ func (q *Queries) GetItem(ctx context.Context, id int64) (Item, error) {
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const listItemsByIDs = `-- name: ListItemsByIDs :many
+SELECT id, kind, title, sort_title, year, notes, details, created_at, updated_at FROM items WHERE id IN (/*SLICE:ids*/?)
+`
+
+func (q *Queries) ListItemsByIDs(ctx context.Context, ids []int64) ([]Item, error) {
+	query := listItemsByIDs
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Item
+	for rows.Next() {
+		var i Item
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Title,
+			&i.SortTitle,
+			&i.Year,
+			&i.Notes,
+			&i.Details,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateItem = `-- name: UpdateItem :one

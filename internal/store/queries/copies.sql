@@ -18,3 +18,6 @@ RETURNING *;
 
 -- name: DeleteCopy :execrows
 DELETE FROM copies WHERE id = ?;
+
+-- name: ListCopiesForItems :many
+SELECT * FROM copies WHERE item_id IN (sqlc.slice('item_ids')) ORDER BY id;

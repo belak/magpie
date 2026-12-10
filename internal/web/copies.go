@@ -20,7 +20,7 @@ type copyFormData struct {
 	Format      string
 	Notes       string
 	Details     json.RawMessage
-	Error       string
+	Errors      formErrors
 }
 
 func newCopyForm(d itemPageData, action string) copyFormData {
@@ -41,6 +41,7 @@ func readCopyForm(r *http.Request, data *copyFormData) (catalog.CopyInput, error
 	data.Notes = r.PostFormValue("copy_notes")
 	var err error
 	data.Details, err = data.Form.ParseCopy(data.Item, r.PostForm)
+	err = catalog.Retag(err, "copy_details")
 	return catalog.CopyInput{
 		HouseholdID: data.HouseholdID, Format: data.Format, Notes: data.Notes, Details: data.Details,
 	}, err
@@ -108,7 +109,13 @@ func (s *server) updateCopy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isHTMX(r) {
-		s.render(w, r, http.StatusOK, CopyRow(d, c))
+		view, err := s.cfg.Catalog.GetItem(r.Context(), c.ItemID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		d.View = view
+		s.render(w, r, http.StatusOK, copySaved(d, c))
 		return
 	}
 	http.Redirect(w, r, itemPath(c.ItemID, ""), http.StatusSeeOther)
@@ -134,12 +141,12 @@ func (s *server) deleteCopy(w http.ResponseWriter, r *http.Request) {
 // copyFormError re-renders a copy form with the problem. htmx only swaps
 // successful responses, so the inline row comes back as 200.
 func (s *server) copyFormError(w http.ResponseWriter, r *http.Request, data copyFormData, err error) {
-	msg := errorMessage(err)
-	if msg == "" {
+	errs, ok := formErrorsFor(err)
+	if !ok {
 		s.fail(w, r, err)
 		return
 	}
-	data.Error = msg
+	data.Errors = errs
 	if isHTMX(r) {
 		s.render(w, r, http.StatusOK, copyEditRow(data))
 		return
@@ -153,18 +160,19 @@ func (s *server) setWant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	details, err := d.Form.ParseWant(d.View.Item, r.PostForm)
+	err = catalog.Retag(err, "want_details")
 	if err == nil {
 		_, err = s.cfg.Catalog.SetWant(r.Context(), d.View.Item.ID, catalog.WantInput{
 			HouseholdID: d.ViewerID, Note: r.PostFormValue("want_note"), Details: details,
 		})
 	}
 	if err != nil {
-		msg := errorMessage(err)
-		if msg == "" {
+		errs, ok := formErrorsFor(err)
+		if !ok {
 			s.fail(w, r, err)
 			return
 		}
-		d.WantError = msg
+		d.WantErrors = errs
 		s.render(w, r, http.StatusUnprocessableEntity, s.page(r, d.View.Item.Title, itemPage(d)))
 		return
 	}

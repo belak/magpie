@@ -7,6 +7,7 @@ import (
 	"github.com/a-h/templ"
 
 	"github.com/belak/magpie/internal/catalog"
+	"github.com/belak/magpie/internal/ui"
 )
 
 //go:generate templ generate
@@ -16,18 +17,18 @@ func ParseCopy(form url.Values) (json.RawMessage, error) {
 	return json.Marshal(CopyDetails{Ripped: form.Get("ripped") != ""})
 }
 
-func (Copies) CopyFields(_ catalog.Item, raw json.RawMessage) templ.Component {
+func (Copies) CopyFields(_ catalog.Item, raw json.RawMessage, errMsg string) templ.Component {
 	var d CopyDetails
 	_ = json.Unmarshal(raw, &d)
-	return copyFields(d.Ripped)
+	return copyFields(d.Ripped, errMsg)
 }
 
 func (Copies) ParseCopy(_ catalog.Item, form url.Values) (json.RawMessage, error) {
 	return ParseCopy(form)
 }
 
-func (Copies) WantFields(catalog.Item, json.RawMessage) templ.Component {
-	return templ.NopComponent
+func (Copies) WantFields(_ catalog.Item, _ json.RawMessage, errMsg string) templ.Component {
+	return ui.FieldError(errMsg)
 }
 
 func (Copies) ParseWant(catalog.Item, url.Values) (json.RawMessage, error) {
@@ -48,8 +49,8 @@ func (NoDetails) ValidateDetails(raw json.RawMessage) (json.RawMessage, error) {
 
 func (NoDetails) SearchText(json.RawMessage) []string { return nil }
 
-func (NoDetails) DetailsFields(json.RawMessage) templ.Component {
-	return templ.NopComponent
+func (NoDetails) DetailsFields(_ json.RawMessage, errMsg string) templ.Component {
+	return ui.FieldError(errMsg)
 }
 
 func (NoDetails) ParseDetails(url.Values) (json.RawMessage, error) {

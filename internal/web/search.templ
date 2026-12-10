@@ -6,7 +6,7 @@ import (
 	"github.com/belak/magpie/internal/catalog"
 )
 
-templ searchPage(form searchForm, rows []resultRow) {
+templ searchPage(form searchForm, res searchResult) {
 	<form method="get" action="/" role="search">
 		<p>
 			<label for="q">Search</label>
@@ -19,7 +19,7 @@ templ searchPage(form searchForm, rows []resultRow) {
 				hx-get="/"
 				hx-trigger="input changed delay:250ms, search"
 				hx-target="#results"
-				hx-push-url="true"
+				hx-replace-url="true"
 				hx-include="closest form"
 			/>
 		</p>
@@ -42,16 +42,19 @@ templ searchPage(form searchForm, rows []resultRow) {
 		</p>
 	</form>
 	<div id="results">
-		@SearchResults(rows)
+		@SearchResults(res)
 	</div>
 }
 
-templ SearchResults(rows []resultRow) {
-	if len(rows) == 0 {
+templ SearchResults(res searchResult) {
+	if len(res.Rows) == 0 {
 		<p>Nothing found.</p>
 	} else {
+		if res.Truncated {
+			<p>Showing the first { strconv.Itoa(len(res.Rows)) }. Narrow your search to see more.</p>
+		}
 		<ul>
-			for _, row := range rows {
+			for _, row := range res.Rows {
 				<li>
 					<a href={ templ.SafeURL("/items/" + strconv.FormatInt(row.Item.ID, 10)) }>{ row.Item.Title }</a>
 					if row.Item.Year != nil {

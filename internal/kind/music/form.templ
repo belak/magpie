@@ -1,8 +1,10 @@
 package music
 
-templ detailsFields(artist string) {
+import "github.com/belak/magpie/internal/ui"
+
+templ detailsFields(artist, errMsg string) {
 	<p>
-		<label for="artist">Artist</label>
-		<input id="artist" type="text" name="artist" value={ artist }/>
+		<label>Artist <input type="text" name="artist" value={ artist }/></label>
+		@ui.FieldError(errMsg)
 	</p>
 }

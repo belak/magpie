@@ -8,28 +8,49 @@ import (
 	"github.com/belak/magpie/internal/catalog"
 )
 
-var fieldLabels = map[string]string{
-	"title":     "Title",
-	"year":      "Year",
-	"kind":      "Kind",
-	"format":    "Format",
-	"household": "Owner",
-	"details":   "Details",
-	"name":      "Name",
-}
+// formErrors maps a form field to its validation message.
+type formErrors map[string]string
 
-// errorMessage turns a validation error into text for the top of a form.
-// It returns "" for other errors, which the caller should treat as a
-// failure.
-func errorMessage(err error) string {
+// formErrorsFor turns a validation error into per-field messages. ok is
+// false for other errors, which the caller should treat as a failure.
+func formErrorsFor(err error) (errs formErrors, ok bool) {
 	var verr *catalog.ValidationError
 	if !errors.As(err, &verr) {
-		return ""
+		return nil, false
 	}
-	if label, ok := fieldLabels[verr.Field]; ok {
-		return label + ": " + verr.Message
+	return formErrors{verr.Field: verr.Message}, true
+}
+
+// add records a parse error under its field, keeping the first message
+// for each field.
+func (e formErrors) add(err error) {
+	if err == nil {
+		return
 	}
-	return verr.Message
+	field, msg := "", err.Error()
+	var verr *catalog.ValidationError
+	if errors.As(err, &verr) {
+		field, msg = verr.Field, verr.Message
+	}
+	if _, ok := e[field]; !ok {
+		e[field] = msg
+	}
+}
+
+// otherThan returns messages for fields the form doesn't show, so they can
+// go at the top of the form.
+func (e formErrors) otherThan(fields ...string) string {
+	var msgs []string
+	for field, msg := range e {
+		known := false
+		for _, f := range fields {
+			known = known || f == field
+		}
+		if !known {
+			msgs = append(msgs, msg)
+		}
+	}
+	return strings.Join(msgs, " ")
 }
 
 // parseYear reads an optional year field.

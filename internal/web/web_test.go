@@ -16,7 +16,7 @@ import (
 	"github.com/belak/magpie/internal/kind/music"
 	"github.com/belak/magpie/internal/kind/other"
 	"github.com/belak/magpie/internal/kind/tv"
-	"github.com/belak/magpie/internal/store"
+	"github.com/belak/magpie/internal/store/storetest"
 	"github.com/belak/magpie/internal/web"
 )
 
@@ -26,7 +26,7 @@ func newTestServer(t *testing.T) (http.Handler, *catalog.Service) {
 	t.Helper()
 	m, tvKind, mu, o := movie.New(), tv.New(), music.New(), other.New()
 	kinds := catalog.NewRegistry(m, tvKind, mu, o)
-	svc := catalog.NewService(store.OpenTest(t), kinds)
+	svc := catalog.NewService(storetest.Open(t), kinds)
 	srv := web.New(web.Config{
 		Catalog: svc,
 		Kinds:   kinds,
@@ -100,7 +100,7 @@ func TestNewUserPicksHousehold(t *testing.T) {
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
 	rec = get(srv, "/", "sub-kaleb")
 	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), "Kaleb &amp; Sereina")
+	assert.Contains(t, rec.Body.String(), `<a href="/household">Kaleb &amp; Sereina</a>`)
 
 	// A second user joins the existing household.
 	assert.Contains(t, get(srv, "/household", "sub-sereina").Body.String(), "Kaleb &amp; Sereina")

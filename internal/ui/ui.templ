@@ -1,0 +1,9 @@
+// Package ui holds markup shared by web and the kind packages.
+package ui
+
+// FieldError shows a validation message beside the field it belongs to.
+templ FieldError(msg string) {
+	if msg != "" {
+		<span role="alert">{ msg }</span>
+	}
+}

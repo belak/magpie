@@ -1,7 +1,10 @@
 package disc
 
-templ copyFields(ripped bool) {
+import "github.com/belak/magpie/internal/ui"
+
+templ copyFields(ripped bool, errMsg string) {
 	<p>
 		<label><input type="checkbox" name="ripped" checked?={ ripped }/> Ripped</label>
+		@ui.FieldError(errMsg)
 	</p>
 }

@@ -30,18 +30,17 @@ func TestParseRanges(t *testing.T) {
 	}
 }
 
-func TestFormRangesRoundTrip(t *testing.T) {
+func TestFormRanges(t *testing.T) {
 	assert.Equal(t, "1-3, 5-6", tv.FormRanges([]int{1, 2, 3, 5, 6}))
 }
 
 func TestTVParseCopy(t *testing.T) {
-	out, err := tv.New().ParseCopy(catalog.Item{}, url.Values{
-		"seasons": {"1-2"}, "ripped_seasons": {"2-3"},
-	})
+	out, err := tv.New().ParseCopy(catalog.Item{}, url.Values{"season": {"4"}, "ripped": {"on"}})
 	assert.NoError(t, err)
-	// a ripped season that isn't owned is ignored
-	assert.Equal(t, `{"seasons":[{"number":1,"ripped":false},{"number":2,"ripped":true}]}`, string(out))
-	_, err = tv.New().ParseCopy(catalog.Item{}, url.Values{"seasons": {"x"}})
+	assert.Equal(t, `{"season":4,"ripped":true}`, string(out))
+	_, err = tv.New().ParseCopy(catalog.Item{}, url.Values{"season": {"x"}})
+	assert.Error(t, err)
+	_, err = tv.New().ParseCopy(catalog.Item{}, url.Values{})
 	assert.Error(t, err)
 }
 

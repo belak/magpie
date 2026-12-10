@@ -8,6 +8,7 @@ import (
 
 	"github.com/belak/magpie/internal/store"
 	"github.com/belak/magpie/internal/store/db"
+	"github.com/belak/magpie/internal/store/storetest"
 )
 
 func TestMatchExpr(t *testing.T) {
@@ -38,7 +39,7 @@ func addItem(t *testing.T, database *sql.DB, kind, title, sortTitle string) int6
 }
 
 func TestSearchPunctuation(t *testing.T) {
-	database := store.OpenTest(t)
+	database := storetest.Open(t)
 	addItem(t, database, "movie", "007: Skyfall", "007: Skyfall")
 	for _, q := range []string{`"`, `*`, `(`, `AND`, `-`, `007:`, `'`} {
 		_, err := store.SearchItemIDs(t.Context(), database,
@@ -52,7 +53,7 @@ func TestSearchPunctuation(t *testing.T) {
 }
 
 func TestSearchFilters(t *testing.T) {
-	database := store.OpenTest(t)
+	database := storetest.Open(t)
 	q := db.New(database)
 	a, err := q.CreateHousehold(t.Context(), "A")
 	assert.NoError(t, err)
@@ -84,4 +85,13 @@ func TestSearchFilters(t *testing.T) {
 	ids, err = store.SearchItemIDs(t.Context(), database, store.SearchFilter{Text: "rocky", Limit: 10})
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(ids))
+}
+
+func TestSearchSortsCaseInsensitively(t *testing.T) {
+	database := storetest.Open(t)
+	zoo := addItem(t, database, "tv", "Zoo", "Zoo")
+	icarly := addItem(t, database, "tv", "iCarly", "iCarly")
+	ids, err := store.SearchItemIDs(t.Context(), database, store.SearchFilter{Limit: -1})
+	assert.NoError(t, err)
+	assert.Equal(t, []int64{icarly, zoo}, ids)
 }

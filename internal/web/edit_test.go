@@ -65,7 +65,9 @@ func TestEditItem(t *testing.T) {
 	assert.NoError(t, err)
 
 	path := fmt.Sprintf("/items/%d", item.ID)
-	assert.Contains(t, get(srv, path+"/edit", "sub-kaleb").Body.String(), `value="Harry Potter and the Sorcerer&#39;s Stone"`)
+	edit := get(srv, path+"/edit", "sub-kaleb").Body.String()
+	assert.Contains(t, edit, `value="Harry Potter and the Sorcerer&#39;s Stone"`)
+	assert.NotContains(t, edit, `name="kind"`)
 	rec := postForm(srv, path, "sub-kaleb", url.Values{
 		"title": {"Harry Potter and the Sorcerer's Stone"}, "sort_title": {"Harry Potter 1"},
 	})
@@ -164,25 +166,90 @@ func TestTVItemSeasonTable(t *testing.T) {
 	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	rec := postForm(srv, "/items", "sub-kaleb", url.Values{
 		"kind": {"tv"}, "title": {"Downton Abbey"}, "season_count": {"6"},
-		"own": {"on"}, "format": {"Blu-ray"}, "seasons": {"1-3, 5-6"}, "ripped_seasons": {"1-3, 5"},
+		"own": {"on"}, "format": {"Blu-ray"}, "season": {"1"}, "ripped": {"on"},
 	})
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
-	rec = postForm(srv, "/items/1/copies", "sub-kaleb", url.Values{
-		"household_id": {"1"}, "format": {"DVD"}, "seasons": {"4"}, "ripped_seasons": {"4"},
-	})
-	assert.Equal(t, http.StatusSeeOther, rec.Code)
+	for _, c := range []url.Values{
+		{"format": {"Blu-ray"}, "season": {"2"}, "ripped": {"on"}},
+		{"format": {"DVD"}, "season": {"4"}, "ripped": {"on"}},
+		{"format": {"Blu-ray"}, "season": {"6"}},
+	} {
+		c.Set("household_id", "1")
+		assert.Equal(t, http.StatusSeeOther, postForm(srv, "/items/1/copies", "sub-kaleb", c).Code)
+	}
 
 	body := get(srv, "/items/1", "sub-kaleb").Body.String()
 	assert.Contains(t, body, "<td>4</td><td>✓</td><td>DVD</td>")
 	assert.Contains(t, get(srv, "/?q=downton", "sub-kaleb").Body.String(),
-		"Yours: Blu-ray S1-3, S5-6 · DVD S4 · not ripped: S6")
+		"Yours: Blu-ray S1-2, S6 · DVD S4 · not ripped: S6")
 }
 
-func TestTVCopyNeedsSeasons(t *testing.T) {
+func TestTVCopyNeedsSeason(t *testing.T) {
 	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	rec := postForm(srv, "/items", "sub-kaleb", url.Values{
-		"kind": {"tv"}, "title": {"House, M.D."}, "own": {"on"}, "seasons": {"x"},
+		"kind": {"tv"}, "title": {"House, M.D."}, "own": {"on"}, "season": {"x"},
 	})
 	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	assert.Contains(t, rec.Body.String(), `value="House, M.D."`)
+}
+
+// fieldBlock returns the markup from a field's input to the end of its
+// paragraph, where its error should be.
+func fieldBlock(t *testing.T, body, name string) string {
+	t.Helper()
+	i := strings.Index(body, `name="`+name+`"`)
+	assert.True(t, i >= 0, "no field %q", name)
+	j := strings.Index(body[i:], "</p>")
+	assert.True(t, j >= 0)
+	return body[i : i+j]
+}
+
+func TestFieldErrorsShowNextToField(t *testing.T) {
+	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+
+	body := postForm(srv, "/items", "sub-kaleb", url.Values{
+		"kind": {"movie"}, "title": {"Rocky IV"}, "year": {"86"},
+	}).Body.String()
+	assert.Contains(t, fieldBlock(t, body, "year"), "use a four-digit year")
+	assert.NotContains(t, fieldBlock(t, body, "title"), "role=\"alert\"")
+
+	body = postForm(srv, "/items", "sub-kaleb", url.Values{
+		"kind": {"tv"}, "title": {"House, M.D."}, "own": {"on"}, "season": {""},
+	}).Body.String()
+	assert.Contains(t, fieldBlock(t, body, "season"), "pick a season")
+
+	body = postForm(srv, "/items", "sub-kaleb", url.Values{
+		"kind": {"movie"}, "title": {"Rocky IV"}, "own": {"on"}, "format": {"Laserdisc"},
+	}).Body.String()
+	assert.Contains(t, fieldBlock(t, body, "format"), "isn&#39;t a Movie format")
+}
+
+func TestBadFieldKeepsOtherKindFields(t *testing.T) {
+	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	body := postForm(srv, "/items", "sub-kaleb", url.Values{
+		"kind": {"tv"}, "title": {"House, M.D."}, "year": {"x"}, "season_count": {"8"},
+		"own": {"on"}, "season": {"6"}, "want": {"on"}, "want_seasons": {"bad"},
+	}).Body.String()
+	assert.Contains(t, fieldBlock(t, body, "year"), "four-digit year")
+	assert.Contains(t, fieldBlock(t, body, "season_count"), `value="8"`)
+	assert.Contains(t, fieldBlock(t, body, "season"), `value="6"`)
+	assert.Contains(t, fieldBlock(t, body, "want_seasons"), "isn&#39;t a season number")
+}
+
+func TestInlineCopySaveUpdatesSeasonTable(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
+		Kind: "tv", Title: "Downton Abbey", Details: json.RawMessage(`{"seasons":[1,2]}`),
+	}, &catalog.CopyInput{HouseholdID: 1, Format: "DVD", Details: json.RawMessage(`{"season":1}`)}, nil)
+	assert.NoError(t, err)
+	view, err := svc.GetItem(t.Context(), item.ID)
+	assert.NoError(t, err)
+
+	form := url.Values{"household_id": {"1"}, "format": {"Blu-ray"}, "season": {"1"}, "ripped": {"on"}}
+	req := httptest.NewRequest("POST", fmt.Sprintf("/copies/%d", view.Copies[0].ID), strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("HX-Request", "true")
+	body := do(srv, req, "sub-kaleb").Body.String()
+	assert.Contains(t, body, `id="item-extra" hx-swap-oob="true"`)
+	assert.Contains(t, body, "<td>1</td><td>✓</td><td>Blu-ray</td><td>✓</td>")
 }

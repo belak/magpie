@@ -73,3 +73,13 @@ type ValidationError struct {
 func (e *ValidationError) Error() string {
 	return e.Field + ": " + e.Message
 }
+
+// Retag moves a kind's "details" error to field, so a form holding item,
+// copy, and want fields can tell them apart. Other errors pass through.
+func Retag(err error, field string) error {
+	var verr *ValidationError
+	if errors.As(err, &verr) && verr.Field == "details" {
+		return &ValidationError{Field: field, Message: verr.Message}
+	}
+	return err
+}
