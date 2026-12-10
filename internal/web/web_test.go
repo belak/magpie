@@ -123,3 +123,13 @@ func TestCrossOriginPostRejected(t *testing.T) {
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
 	assert.Equal(t, http.StatusForbidden, do(srv, req, "sub-kaleb").Code)
 }
+
+func TestLayoutLinks(t *testing.T) {
+	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	body := get(srv, "/", "sub-kaleb").Body.String()
+	assert.Contains(t, body, `<a href="/items/new">Add</a>`)
+	assert.Contains(t, body, `<a href="/household">Kaleb &amp; Sereina</a>`)
+	assert.Contains(t, body, "magpie test")
+	assert.Contains(t, body, `href="/static/style.css"`)
+	assert.Contains(t, body, `<header class="site">`)
+}

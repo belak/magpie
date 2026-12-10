@@ -1,0 +1,21 @@
+package web
+
+// buttonStack ends a form: the main action as a full-width submit button,
+// then Cancel as a plain button-styled link.
+templ buttonStack(primary, class string, cancel templ.SafeURL) {
+	<div class="button-stack">
+		<button type="submit" class={ class }>{ primary }</button>
+		<a class="button" href={ cancel }>Cancel</a>
+	</div>
+}
+
+// panelHeader is a panel's header strip: its name, and an optional link on
+// the right.
+templ panelHeader(title string, link templ.SafeURL, linkText string) {
+	<header>
+		<span>{ title }</span>
+		if linkText != "" {
+			<a href={ link }>{ linkText }</a>
+		}
+	</header>
+}

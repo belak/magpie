@@ -6,14 +6,14 @@ templ Layout(title string, v viewer, version string) {
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
-			<title>{ title }</title>
+			<title>{ title } · Magpie</title>
 			<link rel="stylesheet" href="/static/style.css"/>
 			<script src="/static/htmx.min.js" defer></script>
 		</head>
 		<body>
-			<header>
+			<header class="site">
 				<nav>
-					<a href="/"><strong>Magpie</strong></a>
+					<a class="home" href="/">Magpie</a>
 					if v.Household.ID != 0 {
 						<a href="/items/new">Add</a>
 					}
@@ -22,7 +22,7 @@ templ Layout(title string, v viewer, version string) {
 			<main>
 				{ children... }
 			</main>
-			<footer>
+			<footer class="site">
 				if v.Household.ID != 0 {
 					<a href="/household">{ v.Household.Name }</a> ·
 				}

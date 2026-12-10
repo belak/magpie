@@ -1,14 +1,16 @@
-/* Magpie styles: Modus palette, semantic colors, and element defaults. */
+/* Magpie styles. The rules behind these live in docs/style.md. */
+
+/* ---- Palette: Modus Operandi, then Modus Vivendi ---- */
 
 :root {
   color-scheme: light dark;
 
-  /* Modus Operandi */
   --modus-bg-main: #ffffff;
   --modus-bg-dim: #f2f2f2;
   --modus-fg-main: #000000;
   --modus-fg-dim: #595959;
   --modus-border: #9f9f9f;
+  --modus-border-light: #c4c4c4;
   --modus-blue: #0031a9;
   --modus-blue-warmer: #3548cf;
   --modus-red: #a60000;
@@ -18,12 +20,12 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    /* Modus Vivendi */
     --modus-bg-main: #000000;
     --modus-bg-dim: #1e1e1e;
     --modus-fg-main: #ffffff;
     --modus-fg-dim: #989898;
     --modus-border: #646464;
+    --modus-border-light: #535353;
     --modus-blue: #2fafff;
     --modus-blue-warmer: #79a8ff;
     --modus-red: #ff5f59;
@@ -32,17 +34,32 @@
   }
 }
 
+/* ---- Semantic colors: everything below uses only these ---- */
+
 :root {
   --color-bg: var(--modus-bg-main);
   --color-bg-alt: var(--modus-bg-dim);
   --color-text: var(--modus-fg-main);
   --color-text-muted: var(--modus-fg-dim);
   --color-border: var(--modus-border);
+  --color-rule: var(--modus-border-light);
   --color-link: var(--modus-blue);
   --color-focus: var(--modus-blue-warmer);
   --color-danger: var(--modus-red);
   --color-success: var(--modus-green);
   --color-warning: var(--modus-yellow);
+
+  --radius: 8px;
+  --radius-control: 6px;
+  --space: 0.75rem;
+}
+
+/* ---- Elements ---- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 body {
@@ -53,63 +70,339 @@ body {
   background: var(--color-bg);
   color: var(--color-text);
   font-family: system-ui, sans-serif;
-  line-height: 1.5;
+  line-height: 1.45;
 }
 
-header,
-main,
-footer {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 48rem;
-  margin: 0 auto;
-  padding: 0.5rem 1rem;
+h1 {
+  font-size: 1.4rem;
+  line-height: 1.2;
+  margin: 0 0 var(--space);
 }
 
-main {
-  flex: 1;
+h1:has(+ .meta) {
+  margin-bottom: 0.15rem;
 }
 
-nav {
-  display: flex;
-  gap: 1rem;
-}
-
-footer {
-  color: var(--color-text-muted);
-  font-size: 0.875rem;
+p {
+  margin: 0 0 var(--space);
 }
 
 a {
   color: var(--color-link);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
 }
 
 :focus-visible {
   outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+label {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
 }
 
 input,
 select,
 textarea,
-button {
+button,
+.button {
   font: inherit;
+  color: var(--color-text);
+}
+
+input:not([type="checkbox"]),
+select,
+textarea {
+  display: block;
+  width: 100%;
+  margin-top: 0.2rem;
+  padding: 0.5rem 0.6rem;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+textarea {
+  min-height: 4rem;
+  resize: vertical;
+}
+
+select {
+  appearance: none;
+  padding-right: 2rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23888' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.7rem center;
+}
+
+input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  accent-color: var(--color-link);
+}
+
+button,
+.button {
+  display: inline-block;
+  padding: 0.5rem 0.9rem;
+  background: var(--color-bg-alt);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  text-align: center;
+  cursor: pointer;
+}
+
+.button:hover {
+  text-decoration: none;
+}
+
+button.primary {
+  background: var(--color-link);
+  border-color: var(--color-link);
+  color: var(--color-bg);
+}
+
+button.danger {
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+  color: var(--color-bg);
 }
 
 table {
+  width: 100%;
   border-collapse: collapse;
+  font-size: 0.9rem;
 }
 
-th,
-td {
-  padding: 0.25rem 0.5rem;
-  border-bottom: 1px solid var(--color-border);
+th {
+  padding: 0.35rem 0.6rem;
+  border-bottom: 1px solid var(--color-rule);
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
   text-align: left;
 }
 
+td {
+  padding: 0.45rem 0.6rem;
+  border-top: 1px solid var(--color-rule);
+  vertical-align: top;
+}
+
+tr:first-child > td,
+tr:has(> th) + tr > td {
+  border-top: 0;
+}
+
+td.actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+ul {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
 [role="alert"] {
+  display: block;
+  margin-top: 0.2rem;
   color: var(--color-danger);
+  font-size: 0.85rem;
+}
+
+/* ---- Classes ---- */
+
+.meta {
+  margin: 0 0 var(--space);
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+.muted {
+  color: var(--color-text-muted);
+}
+
+.ripped {
+  color: var(--color-success);
+}
+
+.danger-link {
+  color: var(--color-danger);
+}
+
+/* The one container. It clips its children, so nothing inside sets a
+   radius. Panels never nest. */
+.panel {
+  margin: 0 0 var(--space);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  overflow: clip;
+}
+
+.panel > header {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.35rem 0.6rem;
+  background: var(--color-bg-alt);
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.panel > header a {
+  font-size: 0.8rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.panel > .body {
+  padding: 0.6rem;
+}
+
+.panel > .body > :last-child {
+  margin-bottom: 0;
+}
+
+/* Things you don't have yet. */
+.panel.dashed,
+.panel.dashed > header,
+.panel.dashed th,
+.panel.dashed td {
+  border-style: dashed;
+}
+
+.panel.dashed > header {
+  background: transparent;
+}
+
+/* What a destructive action removes. */
+.panel.danger {
+  border-color: var(--color-danger);
+}
+
+.panel.danger > header {
+  border-bottom-color: var(--color-danger);
+  color: var(--color-danger);
+}
+
+.field {
+  margin-bottom: var(--space);
+}
+
+.field-row {
+  display: flex;
+  gap: var(--space);
+}
+
+.field-row > .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: var(--space);
+  color: var(--color-text);
+  font-size: 1rem;
+}
+
+.button-stack {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 var(--space);
+}
+
+.segmented {
+  display: flex;
+  margin: 0 0 var(--space);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  overflow: clip;
+}
+
+.segmented a {
+  flex: 1;
+  padding: 0.4rem 0;
+  border-left: 1px solid var(--color-border);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.segmented a:first-child {
+  border-left: 0;
+}
+
+.segmented a[aria-current] {
+  background: var(--color-bg-alt);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.result {
+  padding: 0.5rem 0.6rem;
+  border-top: 1px solid var(--color-rule);
+}
+
+.panel > header + .result {
+  border-top: 0;
+}
+
+.result .summary {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
 }
 
 .table-scroll {
   overflow-x: auto;
+}
+
+/* ---- Layout ---- */
+
+header.site,
+main,
+footer.site {
+  width: 100%;
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 0.6rem 0.9rem;
+}
+
+header.site {
+  border-bottom: 1px solid var(--color-rule);
+}
+
+header.site nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+header.site .home {
+  color: var(--color-text);
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+main {
+  flex: 1;
+  padding-top: 0.9rem;
+}
+
+footer.site {
+  border-top: 1px solid var(--color-rule);
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
 }
