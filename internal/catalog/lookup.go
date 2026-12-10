@@ -1,0 +1,39 @@
+package catalog
+
+import (
+	"context"
+	"errors"
+	"net/url"
+)
+
+// ErrWrongRef is returned when a pasted link or ID isn't for the kind
+// being looked up.
+var ErrWrongRef = errors.New("that link isn't for this kind")
+
+// Match is one provider result.
+type Match struct {
+	Provider string
+	ID       string
+	Title    string
+	Meta     string     // "1974 · 6 seasons", "1996 · Andrea Bocelli"
+	Values   url.Values // add-form fields to pre-fill: title, year, season_count, artist
+}
+
+// Lookup finds matches for a kind at a metadata provider.
+type Lookup interface {
+	Provider() string      // stored with the item: "tmdb", "musicbrainz"
+	ProviderLabel() string // shown to people: "TMDB", "MusicBrainz"
+	// IsRef reports whether search text is a link or ID to Fetch rather
+	// than words to Search.
+	IsRef(s string) bool
+	Search(ctx context.Context, query string) ([]Match, error)
+	Fetch(ctx context.Context, ref string) (Match, error)
+}
+
+// Year is the first four characters of a provider date, or "".
+func Year(date string) string {
+	if len(date) < 4 {
+		return ""
+	}
+	return date[:4]
+}
