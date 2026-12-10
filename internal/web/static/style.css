@@ -163,13 +163,15 @@ button,
   text-decoration: none;
 }
 
-button.primary {
+button.primary,
+.button.primary {
   background: var(--color-link);
   border-color: var(--color-link);
   color: var(--color-bg);
 }
 
-button.danger {
+button.danger,
+.button.danger {
   background: var(--color-danger);
   border-color: var(--color-danger);
   color: var(--color-bg);
@@ -360,6 +362,7 @@ ul {
   border-top: 0;
 }
 
+.result > .muted,
 .result .summary {
   color: var(--color-text-muted);
   font-size: 0.85rem;

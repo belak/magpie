@@ -2,8 +2,11 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/a-h/templ"
 
 	"github.com/belak/magpie/internal/catalog"
 )
@@ -50,15 +53,16 @@ func summaryLines(view catalog.ItemView, kind catalog.Kind, households []catalog
 }
 
 type resultRow struct {
-	Item      catalog.Item
-	KindLabel string
-	Lines     []summaryLine
+	Item  catalog.Item
+	Meta  string // "1997 · Music · Andrea Bocelli"
+	Lines []summaryLine
 }
 
 // searchResult is what the results list shows.
 type searchResult struct {
 	Rows      []resultRow
-	Truncated bool // more matched than Rows holds
+	Truncated bool   // more matched than Rows holds
+	Text      string // the search text, offered as a title when nothing matches
 }
 
 // textSearchLimit caps text searches to the best matches. Lists without
@@ -112,7 +116,7 @@ func (s *server) search(r *http.Request, form searchForm, households []catalog.H
 	if err != nil {
 		return searchResult{}, err
 	}
-	var res searchResult
+	res := searchResult{Text: form.Text}
 	if form.Text != "" && len(views) > textSearchLimit {
 		res.Truncated = true
 		views = views[:textSearchLimit]
@@ -125,10 +129,50 @@ func (s *server) search(r *http.Request, form searchForm, households []catalog.H
 			continue
 		}
 		res.Rows = append(res.Rows, resultRow{
-			Item:      v.Item,
-			KindLabel: kind.Label(),
-			Lines:     summaryLines(v, kind, households, viewerID),
+			Item:  v.Item,
+			Meta:  metaLine(v.Item, kind),
+			Lines: summaryLines(v, kind, households, viewerID),
 		})
 	}
 	return res, nil
+}
+
+// metaLine joins an item's year, kind, and byline: "1997 · Music · Andrea
+// Bocelli".
+func metaLine(item catalog.Item, kind catalog.Kind) string {
+	var parts []string
+	if item.Year != nil {
+		parts = append(parts, strconv.FormatInt(*item.Year, 10))
+	}
+	parts = append(parts, kind.Label())
+	if byline := kind.Byline(item.Details); byline != "" {
+		parts = append(parts, byline)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// addURL links to an add form. Without an item it's the new-item form,
+// carrying kind and title; with one it's the add-copy or add-to-wishlist
+// page for that item, carrying the season.
+func addURL(to, kind, title string, itemID int64, season int) templ.SafeURL {
+	q := url.Values{}
+	if itemID == 0 {
+		if kind != "" {
+			q.Set("kind", kind)
+		}
+		if title != "" {
+			q.Set("title", title)
+		}
+		q.Set("to", to)
+		return templ.SafeURL("/items/new?" + q.Encode())
+	}
+	path := itemPath(itemID, "/copies/new")
+	if to == "wishlist" {
+		path = itemPath(itemID, "/wishlist/new")
+	}
+	if season > 0 {
+		q.Set("season", strconv.Itoa(season))
+		path += "?" + q.Encode()
+	}
+	return templ.SafeURL(path)
 }

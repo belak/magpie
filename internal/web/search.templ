@@ -7,39 +7,45 @@ import (
 )
 
 templ searchPage(form searchForm, res searchResult) {
-	<form method="get" action="/" role="search">
-		<p>
-			<label for="q">Search</label>
-			<input
-				id="q"
-				type="search"
-				name="q"
-				value={ form.Text }
-				autofocus
-				hx-get="/"
-				hx-trigger="input changed delay:250ms, search"
-				hx-target="#results"
-				hx-replace-url="true"
-				hx-include="closest form"
-			/>
-		</p>
-		<p>
-			<label for="kind">Kind</label>
-			<select id="kind" name="kind">
-				<option value="">All kinds</option>
-				for _, k := range form.Kinds {
-					<option value={ k.Name() } selected?={ k.Name() == form.Kind }>{ k.Label() }</option>
-				}
-			</select>
-			<label for="household">Owner</label>
-			<select id="household" name="household">
-				<option value="">Everyone</option>
-				for _, h := range form.Households {
-					<option value={ strconv.FormatInt(h.ID, 10) } selected?={ h.ID == form.HouseholdID }>{ h.Name }</option>
-				}
-			</select>
-			<button type="submit">Search</button>
-		</p>
+	<form
+		method="get"
+		action="/"
+		role="search"
+		hx-get="/"
+		hx-trigger="input changed delay:250ms, search, change"
+		hx-target="#results"
+		hx-replace-url="true"
+	>
+		<div class="field">
+			<label>Search <input type="search" name="q" value={ form.Text } autofocus/></label>
+		</div>
+		<div class="field-row">
+			<div class="field">
+				<label>
+					Kind
+					<select name="kind">
+						<option value="">All kinds</option>
+						for _, k := range form.Kinds {
+							<option value={ k.Name() } selected?={ k.Name() == form.Kind }>{ k.Label() }</option>
+						}
+					</select>
+				</label>
+			</div>
+			<div class="field">
+				<label>
+					Owner
+					<select name="household">
+						<option value="">Everyone</option>
+						for _, h := range form.Households {
+							<option value={ strconv.FormatInt(h.ID, 10) } selected?={ h.ID == form.HouseholdID }>{ h.Name }</option>
+						}
+					</select>
+				</label>
+			</div>
+		</div>
+		<noscript>
+			<div class="button-stack"><button type="submit">Search</button></div>
+		</noscript>
 	</form>
 	<div id="results">
 		@SearchResults(res)
@@ -47,36 +53,58 @@ templ searchPage(form searchForm, res searchResult) {
 }
 
 templ SearchResults(res searchResult) {
-	if len(res.Rows) == 0 {
-		<p>Nothing found.</p>
-	} else {
-		if res.Truncated {
-			<p>Showing the first { strconv.Itoa(len(res.Rows)) }. Narrow your search to see more.</p>
-		}
-		<ul>
+	<section class="panel">
+		if len(res.Rows) == 0 {
+			<header><span>Results</span></header>
+			<div class="body">
+				if res.Text == "" {
+					<p class="muted">Nothing here.</p>
+				} else {
+					<p class="muted">Nothing matches.</p>
+					<div class="button-stack">
+						<a class="button primary" href={ addURL("collection", "", res.Text, 0, 0) }>Add to collection</a>
+						<a class="button" href={ addURL("wishlist", "", res.Text, 0, 0) }>Add to wishlist</a>
+					</div>
+				}
+			</div>
+		} else {
+			<header>
+				if res.Truncated {
+					<span>First { strconv.Itoa(len(res.Rows)) }</span>
+				} else {
+					<span>{ countText(len(res.Rows)) }</span>
+				}
+			</header>
 			for _, row := range res.Rows {
-				<li>
-					<a href={ templ.SafeURL("/items/" + strconv.FormatInt(row.Item.ID, 10)) }>{ row.Item.Title }</a>
-					if row.Item.Year != nil {
-						({ strconv.FormatInt(*row.Item.Year, 10) })
-					}
-					<small>{ row.KindLabel }</small>
+				<div class="result">
+					<a href={ itemURL(row.Item.ID, "") }><strong>{ row.Item.Title }</strong></a>
+					<div class="muted">{ row.Meta }</div>
 					@SummaryLines(row.Lines)
-				</li>
+				</div>
 			}
-		</ul>
-	}
+			if res.Truncated {
+				<div class="result muted">Showing the first { strconv.Itoa(len(res.Rows)) }. Narrow your search to see more.</div>
+			}
+		}
+	</section>
 }
 
 templ SummaryLines(lines []summaryLine) {
-	if len(lines) == 0 {
-		<br/>
-		<small>Not owned</small>
+	<div class="summary">
+		if len(lines) == 0 {
+			<div>Not owned</div>
+		}
+		for _, l := range lines {
+			<div>{ l.Household }: { l.Text }</div>
+		}
+	</div>
+}
+
+func countText(n int) string {
+	if n == 1 {
+		return "1 item"
 	}
-	for _, l := range lines {
-		<br/>
-		<small>{ l.Household }: { l.Text }</small>
-	}
+	return strconv.Itoa(n) + " items"
 }
 
 func yearText(item catalog.Item) string {
