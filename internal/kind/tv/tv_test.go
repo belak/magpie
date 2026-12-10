@@ -21,7 +21,7 @@ func downton() (catalog.Item, []catalog.Copy, []catalog.Want) {
 		season("Blu-ray", 1, true), season("Blu-ray", 2, true), season("Blu-ray", 3, true),
 		season("DVD", 4, true), season("Blu-ray", 5, true), season("Blu-ray", 6, false),
 	}
-	wants := []catalog.Want{{Details: json.RawMessage(`{"seasons":[4]}`)}}
+	wants := []catalog.Want{{Details: json.RawMessage(`{"season":4}`)}}
 	return item, copies, wants
 }
 
@@ -47,7 +47,7 @@ func TestSeasonRowsGap(t *testing.T) {
 
 func TestSeasonRowsUnionWithUnknownSeason(t *testing.T) {
 	item := catalog.Item{Details: json.RawMessage(`{"seasons":[1]}`)}
-	wants := []catalog.Want{{Details: json.RawMessage(`{"seasons":[2]}`)}}
+	wants := []catalog.Want{{Details: json.RawMessage(`{"season":2}`)}}
 	rows := tv.SeasonRows(item, nil, wants)
 	assert.Equal(t, 2, len(rows))
 	assert.True(t, rows[1].Wanted)
@@ -61,7 +61,7 @@ func TestRanges(t *testing.T) {
 
 func TestSummary(t *testing.T) {
 	item, copies, wants := downton()
-	assert.Equal(t, "Blu-ray S1-3, S5-6 · DVD S4 · not ripped: S6 · wanted: S4",
+	assert.Equal(t, "Blu-ray S1-3, S5-6 · DVD S4 · not ripped: S6 · wishlist: S4",
 		tv.New().Summary(item, copies, wants))
 	assert.Equal(t, "", tv.New().Summary(item, nil, nil))
 }
@@ -87,7 +87,27 @@ func TestValidateDetailsAndWant(t *testing.T) {
 	assert.Equal(t, `{"seasons":[]}`, string(out))
 	_, err = k.ValidateDetails(json.RawMessage(`{"seasons":[1,1]}`))
 	assert.Error(t, err)
-	out, err = k.ValidateWant(json.RawMessage(`{"seasons":[4]}`))
-	assert.NoError(t, err)
-	assert.Equal(t, `{"seasons":[4]}`, string(out))
+
+}
+
+func TestValidateWant(t *testing.T) {
+	k := tv.New()
+	cases := map[string]string{`{"season":4}`: `{"season":4}`, `{}`: `{}`, `{"season":0}`: `{}`, ``: `{}`}
+	for in, want := range cases {
+		out, err := k.ValidateWant(json.RawMessage(in))
+		assert.NoError(t, err, in)
+		assert.Equal(t, want, string(out), in)
+	}
+	for _, bad := range []string{`{"season":-1}`, `{"season":501}`, `{"seasons":[4]}`} {
+		_, err := k.ValidateWant(json.RawMessage(bad))
+		assert.Error(t, err, bad)
+	}
+}
+
+func TestSummaryWishlist(t *testing.T) {
+	item, copies, _ := downton()
+	wants := []catalog.Want{{Details: json.RawMessage(`{"season":5}`)}, {Details: json.RawMessage(`{"season":4}`)}}
+	assert.Equal(t, "Blu-ray S1-3, S5-6 · DVD S4 · not ripped: S6 · wishlist: S4-5",
+		tv.New().Summary(item, copies, wants))
+	assert.Equal(t, "wishlist", tv.New().Summary(item, nil, []catalog.Want{{Details: json.RawMessage(`{}`)}}))
 }

@@ -1,6 +1,7 @@
 package tv_test
 
 import (
+	"encoding/json"
 	"net/url"
 	"testing"
 
@@ -57,8 +58,20 @@ func TestTVParseDetails(t *testing.T) {
 	}
 }
 
-func TestTVParseWant(t *testing.T) {
-	out, err := tv.New().ParseWant(catalog.Item{}, url.Values{"want_seasons": {"4"}})
+func TestTVParseWants(t *testing.T) {
+	str := func(raws []json.RawMessage) []string {
+		out := []string{}
+		for _, r := range raws {
+			out = append(out, string(r))
+		}
+		return out
+	}
+	out, err := tv.New().ParseWants(catalog.Item{}, url.Values{})
 	assert.NoError(t, err)
-	assert.Equal(t, `{"seasons":[4]}`, string(out))
+	assert.Equal(t, []string{`{}`}, str(out))
+	out, err = tv.New().ParseWants(catalog.Item{}, url.Values{"want_seasons": {"1-2, 4"}})
+	assert.NoError(t, err)
+	assert.Equal(t, []string{`{"season":1}`, `{"season":2}`, `{"season":4}`}, str(out))
+	_, err = tv.New().ParseWants(catalog.Item{}, url.Values{"want_seasons": {"x"}})
+	assert.Error(t, err)
 }

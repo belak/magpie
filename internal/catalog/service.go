@@ -112,9 +112,9 @@ func (s *Service) SetUserHousehold(ctx context.Context, userID, householdID int6
 	return nil
 }
 
-// CreateItem adds an item, optionally with a first copy and a want, in one
-// transaction.
-func (s *Service) CreateItem(ctx context.Context, in ItemInput, first *CopyInput, want *WantInput) (Item, error) {
+// CreateItem adds an item, optionally with a first copy and wishlist
+// entries, in one transaction.
+func (s *Service) CreateItem(ctx context.Context, in ItemInput, first *CopyInput, wants []WantInput) (Item, error) {
 	kind, err := s.kind(in.Kind)
 	if err != nil {
 		return Item{}, err
@@ -140,8 +140,8 @@ func (s *Service) CreateItem(ctx context.Context, in ItemInput, first *CopyInput
 				return err
 			}
 		}
-		if want != nil {
-			if _, err := s.setWant(ctx, q, kind, item.ID, *want); err != nil {
+		for _, w := range wants {
+			if _, err := s.addWant(ctx, q, kind, item.ID, w); err != nil {
 				return err
 			}
 		}
@@ -307,19 +307,53 @@ func (s *Service) DeleteCopy(ctx context.Context, id int64) error {
 	return nil
 }
 
-// SetWant creates or replaces a household's want for an item.
-func (s *Service) SetWant(ctx context.Context, itemID int64, in WantInput) (Want, error) {
+// AddWant puts an item on a household's wishlist.
+func (s *Service) AddWant(ctx context.Context, itemID int64, in WantInput) (Want, error) {
 	q := db.New(s.db)
 	kind, err := s.itemKind(ctx, q, itemID)
 	if err != nil {
 		return Want{}, err
 	}
-	return s.setWant(ctx, q, kind, itemID, in)
+	return s.addWant(ctx, q, kind, itemID, in)
 }
 
-// DeleteWant removes a household's want for an item.
-func (s *Service) DeleteWant(ctx context.Context, itemID, householdID int64) error {
-	n, err := db.New(s.db).DeleteWant(ctx, db.DeleteWantParams{ItemID: itemID, HouseholdID: householdID})
+// GetWant returns one wishlist entry.
+func (s *Service) GetWant(ctx context.Context, id int64) (Want, error) {
+	row, err := db.New(s.db).GetWant(ctx, id)
+	if err != nil {
+		return Want{}, notFound(err, "get want")
+	}
+	return wantFromRow(row), nil
+}
+
+// UpdateWant changes a wishlist entry.
+func (s *Service) UpdateWant(ctx context.Context, id int64, in WantInput) (Want, error) {
+	q := db.New(s.db)
+	existing, err := q.GetWant(ctx, id)
+	if err != nil {
+		return Want{}, notFound(err, "get want")
+	}
+	kind, err := s.itemKind(ctx, q, existing.ItemID)
+	if err != nil {
+		return Want{}, err
+	}
+	details, err := s.wantParams(ctx, q, kind, in)
+	if err != nil {
+		return Want{}, err
+	}
+	row, err := q.UpdateWant(ctx, db.UpdateWantParams{
+		HouseholdID: in.HouseholdID, Note: strings.TrimSpace(in.Note),
+		Details: string(details), ID: id,
+	})
+	if err != nil {
+		return Want{}, fmt.Errorf("update want: %w", err)
+	}
+	return wantFromRow(row), nil
+}
+
+// DeleteWant removes a wishlist entry.
+func (s *Service) DeleteWant(ctx context.Context, id int64) error {
+	n, err := db.New(s.db).DeleteWant(ctx, id)
 	if err != nil {
 		return fmt.Errorf("delete want: %w", err)
 	}
@@ -401,20 +435,28 @@ func (s *Service) addCopy(ctx context.Context, q *db.Queries, kind Kind, itemID 
 	return copyFromRow(row), nil
 }
 
-func (s *Service) setWant(ctx context.Context, q *db.Queries, kind Kind, itemID int64, in WantInput) (Want, error) {
+func (s *Service) wantParams(ctx context.Context, q *db.Queries, kind Kind, in WantInput) (json.RawMessage, error) {
 	if err := s.checkHousehold(ctx, q, in.HouseholdID); err != nil {
-		return Want{}, err
+		return nil, err
 	}
 	details, err := kind.ValidateWant(in.Details)
 	if err != nil {
-		return Want{}, Retag(err, "want_details")
+		return nil, Retag(err, "want_details")
 	}
-	row, err := q.UpsertWant(ctx, db.UpsertWantParams{
+	return details, nil
+}
+
+func (s *Service) addWant(ctx context.Context, q *db.Queries, kind Kind, itemID int64, in WantInput) (Want, error) {
+	details, err := s.wantParams(ctx, q, kind, in)
+	if err != nil {
+		return Want{}, err
+	}
+	row, err := q.CreateWant(ctx, db.CreateWantParams{
 		ItemID: itemID, HouseholdID: in.HouseholdID,
 		Note: strings.TrimSpace(in.Note), Details: string(details),
 	})
 	if err != nil {
-		return Want{}, fmt.Errorf("set want: %w", err)
+		return Want{}, fmt.Errorf("add want: %w", err)
 	}
 	return wantFromRow(row), nil
 }

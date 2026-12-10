@@ -2,7 +2,6 @@ package web
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
 
@@ -154,15 +153,20 @@ func (s *server) copyFormError(w http.ResponseWriter, r *http.Request, data copy
 	s.render(w, r, http.StatusUnprocessableEntity, s.page(r, "Copy", copyEditPage(data)))
 }
 
-func (s *server) setWant(w http.ResponseWriter, r *http.Request) {
+// addWants puts the item on the viewer's wishlist, one entry per parsed
+// season.
+func (s *server) addWants(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadItem(w, r)
 	if !ok {
 		return
 	}
-	details, err := d.Form.ParseWant(d.View.Item, r.PostForm)
+	parsed, err := d.Form.ParseWants(d.View.Item, r.PostForm)
 	err = catalog.Retag(err, "want_details")
-	if err == nil {
-		_, err = s.cfg.Catalog.SetWant(r.Context(), d.View.Item.ID, catalog.WantInput{
+	for _, details := range parsed {
+		if err != nil {
+			break
+		}
+		_, err = s.cfg.Catalog.AddWant(r.Context(), d.View.Item.ID, catalog.WantInput{
 			HouseholdID: d.ViewerID, Note: r.PostFormValue("want_note"), Details: details,
 		})
 	}
@@ -174,19 +178,6 @@ func (s *server) setWant(w http.ResponseWriter, r *http.Request) {
 		}
 		d.WantErrors = errs
 		s.render(w, r, http.StatusUnprocessableEntity, s.page(r, d.View.Item.Title, itemPage(d)))
-		return
-	}
-	http.Redirect(w, r, itemPath(d.View.Item.ID, ""), http.StatusSeeOther)
-}
-
-func (s *server) deleteWant(w http.ResponseWriter, r *http.Request) {
-	d, ok := s.loadItem(w, r)
-	if !ok {
-		return
-	}
-	err := s.cfg.Catalog.DeleteWant(r.Context(), d.View.Item.ID, d.ViewerID)
-	if err != nil && !errors.Is(err, catalog.ErrNotFound) {
-		s.fail(w, r, err)
 		return
 	}
 	http.Redirect(w, r, itemPath(d.View.Item.ID, ""), http.StatusSeeOther)

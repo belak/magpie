@@ -24,9 +24,9 @@ func TestDiscSummary(t *testing.T) {
 		disc.Summary([]catalog.Copy{cp("Blu-ray", true)}, nil))
 	assert.Equal(t, "CD, Vinyl · ripped",
 		disc.Summary([]catalog.Copy{cp("CD", false), cp("Vinyl", true)}, nil))
-	assert.Equal(t, "DVD · ripped · wanted: Blu-ray",
+	assert.Equal(t, "DVD · ripped · wishlist: Blu-ray",
 		disc.Summary([]catalog.Copy{cp("DVD", true)}, []catalog.Want{want("Blu-ray")}))
-	assert.Equal(t, "wanted", disc.Summary(nil, []catalog.Want{want("")}))
+	assert.Equal(t, "wishlist", disc.Summary(nil, []catalog.Want{want("")}))
 	assert.Equal(t, "owned", disc.Summary([]catalog.Copy{cp("", false)}, nil))
 	assert.Equal(t, "", disc.Summary(nil, nil))
 }

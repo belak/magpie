@@ -80,11 +80,16 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 	}
 	data.Want = r.PostFormValue("want") != ""
 	data.WantNote = r.PostFormValue("want_note")
-	var want *catalog.WantInput
+	var wants []catalog.WantInput
 	if data.Want {
-		data.WantDetails, err = form.ParseWant(catalog.Item{}, r.PostForm)
+		parsed, err := form.ParseWants(catalog.Item{}, r.PostForm)
 		errs.add(catalog.Retag(err, "want_details"))
-		want = &catalog.WantInput{HouseholdID: householdID, Note: data.WantNote, Details: data.WantDetails}
+		for _, details := range parsed {
+			wants = append(wants, catalog.WantInput{HouseholdID: householdID, Note: data.WantNote, Details: details})
+		}
+		if len(parsed) > 0 {
+			data.WantDetails = parsed[0]
+		}
 	}
 	if len(errs) > 0 {
 		data.Errors = errs
@@ -92,7 +97,7 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	item, err := s.cfg.Catalog.CreateItem(r.Context(), in, first, want)
+	item, err := s.cfg.Catalog.CreateItem(r.Context(), in, first, wants)
 	if err != nil {
 		s.itemFormError(w, r, data, err)
 		return

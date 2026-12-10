@@ -112,7 +112,7 @@ func TestDeleteItemCascades(t *testing.T) {
 	svc, h := newService(t)
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Rocky IV"},
 		&catalog.CopyInput{HouseholdID: h.ID, Format: "DVD"},
-		&catalog.WantInput{HouseholdID: h.ID, Note: "Blu-ray"})
+		[]catalog.WantInput{{HouseholdID: h.ID, Note: "Blu-ray"}})
 	assert.NoError(t, err)
 
 	assert.NoError(t, svc.DeleteItem(t.Context(), item.ID))
@@ -147,23 +147,48 @@ func TestUpdateCopy(t *testing.T) {
 	assert.Equal(t, "format", fieldOf(t, err))
 }
 
-func TestSetWantUpserts(t *testing.T) {
+func TestWishlistEntries(t *testing.T) {
 	svc, h := newService(t)
-	item := addMovie(t, svc, "The Firm")
-	_, err := svc.SetWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: h.ID, Note: "any"})
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
+		Kind: "tv", Title: "Downton Abbey", Details: json.RawMessage(`{"seasons":[1,2,3,4,5]}`),
+	}, nil, nil)
 	assert.NoError(t, err)
-	_, err = svc.SetWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: h.ID, Note: "Blu-ray"})
+
+	s4, err := svc.AddWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: h.ID, Note: "Blu-ray", Details: json.RawMessage(`{"season":4}`)})
+	assert.NoError(t, err)
+	s5, err := svc.AddWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: h.ID, Details: json.RawMessage(`{"season":5}`)})
 	assert.NoError(t, err)
 
 	view, err := svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
-	assert.Equal(t, 1, len(view.Wants))
-	assert.Equal(t, "Blu-ray", view.Wants[0].Note)
+	assert.Equal(t, 2, len(view.Wants))
 
-	assert.NoError(t, svc.DeleteWant(t.Context(), item.ID, h.ID))
-	view, err = svc.GetItem(t.Context(), item.ID)
+	updated, err := svc.UpdateWant(t.Context(), s5.ID, catalog.WantInput{HouseholdID: h.ID, Note: "DVD", Details: json.RawMessage(`{"season":5}`)})
 	assert.NoError(t, err)
-	assert.Equal(t, 0, len(view.Wants))
+	assert.Equal(t, "DVD", updated.Note)
+	got, err := svc.GetWant(t.Context(), s5.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, "DVD", got.Note)
+
+	assert.NoError(t, svc.DeleteWant(t.Context(), s4.ID))
+	assert.IsError(t, svc.DeleteWant(t.Context(), s4.ID), catalog.ErrNotFound)
+	_, err = svc.GetWant(t.Context(), 999)
+	assert.IsError(t, err, catalog.ErrNotFound)
+
+	_, err = svc.AddWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: h.ID, Details: json.RawMessage(`{"season":-1}`)})
+	assert.Equal(t, "want_details", fieldOf(t, err))
+}
+
+func TestCreateItemWithSeveralWants(t *testing.T) {
+	svc, h := newService(t)
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "tv", Title: "House, M.D."}, nil, []catalog.WantInput{
+		{HouseholdID: h.ID, Details: json.RawMessage(`{"season":7}`)},
+		{HouseholdID: h.ID, Details: json.RawMessage(`{"season":8}`)},
+	})
+	assert.NoError(t, err)
+	view, err := svc.GetItem(t.Context(), item.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, 2, len(view.Wants))
 }
 
 func TestSearchFindsPartialAndAccentless(t *testing.T) {

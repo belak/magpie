@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 
 	"github.com/belak/x/migrate"
 	"github.com/ncruces/go-sqlite3"
@@ -18,6 +19,12 @@ import (
 
 // Open opens the database at path and applies any pending migrations.
 func Open(ctx context.Context, path string) (*sql.DB, error) {
+	return OpenFS(ctx, path, migrations.FS)
+}
+
+// OpenFS is Open with the migrations taken from fsys, so tests can stop
+// at an earlier schema.
+func OpenFS(ctx context.Context, path string, fsys fs.FS) (*sql.DB, error) {
 	// Immediate transactions take the write lock up front, so a
 	// read-then-write transaction waits on busy_timeout instead of failing.
 	database, err := driver.Open("file:"+path+"?_txlock=immediate", func(c *sqlite3.Conn) error {
@@ -42,7 +49,7 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 
 	m := migrate.New(
 		migrate.NewDriver(database, migrate.SQLiteDialect{}),
-		migrate.WithLayers(migrate.Layer{Name: "magpie", FS: migrations.FS}),
+		migrate.WithLayers(migrate.Layer{Name: "magpie", FS: fsys}),
 	)
 	if _, err := m.Migrate(ctx); err != nil {
 		_ = database.Close()

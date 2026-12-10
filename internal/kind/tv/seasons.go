@@ -43,7 +43,7 @@ func SeasonRows(item catalog.Item, copies []catalog.Copy, wants []catalog.Want) 
 		}
 	}
 	for _, w := range wants {
-		for _, n := range decodeWant(w.Details).Seasons {
+		if n := decodeWant(w.Details).Season; n > 0 {
 			row(n).Wanted = true
 		}
 	}

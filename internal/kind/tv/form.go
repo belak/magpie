@@ -112,15 +112,32 @@ func (*Kind) ParseCopy(_ catalog.Item, form url.Values) (json.RawMessage, error)
 }
 
 func (*Kind) WantFields(_ catalog.Item, raw json.RawMessage, errMsg string) templ.Component {
-	return wantFields(FormRanges(decodeWant(raw).Seasons), errMsg)
+	seasons := ""
+	if n := decodeWant(raw).Season; n > 0 {
+		seasons = strconv.Itoa(n)
+	}
+	return wantFields(seasons, errMsg)
 }
 
-func (*Kind) ParseWant(_ catalog.Item, form url.Values) (json.RawMessage, error) {
+// ParseWants reads season ranges into one wishlist entry per season, or a
+// single whole-show entry when blank.
+func (*Kind) ParseWants(_ catalog.Item, form url.Values) ([]json.RawMessage, error) {
 	seasons, err := ParseRanges(form.Get("want_seasons"))
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(WantDetails{Seasons: seasons})
+	if len(seasons) == 0 {
+		return []json.RawMessage{json.RawMessage(`{}`)}, nil
+	}
+	out := make([]json.RawMessage, 0, len(seasons))
+	for _, n := range seasons {
+		raw, err := json.Marshal(WantDetails{Season: n})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, raw)
+	}
+	return out, nil
 }
 
 // ItemExtra shows the season table for one household.

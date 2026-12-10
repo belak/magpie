@@ -17,16 +17,6 @@ type itemPageData struct {
 	WantErrors formErrors
 }
 
-// viewerWant is the viewer's household's want, if any.
-func (d itemPageData) viewerWant() (catalog.Want, bool) {
-	for _, w := range d.View.Wants {
-		if w.HouseholdID == d.ViewerID {
-			return w, true
-		}
-	}
-	return catalog.Want{}, false
-}
-
 func (d itemPageData) householdName(id int64) string {
 	for _, h := range d.Households {
 		if h.ID == id {

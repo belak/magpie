@@ -59,9 +59,9 @@ templ itemPage(d itemPageData) {
 			<button type="submit">Add copy</button>
 		</form>
 	</details>
-	<h2>Wanted</h2>
+	<h2>Wishlist</h2>
 	if len(d.View.Wants) == 0 {
-		<p>Nobody is looking for this.</p>
+		<p>Nothing on the wishlist.</p>
 	} else {
 		<ul>
 			for _, w := range d.View.Wants {
@@ -77,24 +77,14 @@ templ itemPage(d itemPageData) {
 }
 
 templ wantForm(d itemPageData) {
-	{{ want, wanted := d.viewerWant() }}
 	<form method="post" action={ itemURL(d.View.Item.ID, "/want") }>
 		@formError(d.WantErrors.otherThan("want_details"))
 		<p>
-			<label>What are you looking for? <input type="text" name="want_note" value={ want.Note } placeholder="Blu-ray"/></label>
+			<label>What are you looking for? <input type="text" name="want_note" placeholder="Blu-ray"/></label>
 		</p>
-		@d.Form.WantFields(d.View.Item, want.Details, d.WantErrors["want_details"])
-		if wanted {
-			<button type="submit">Update want</button>
-		} else {
-			<button type="submit">We want this</button>
-		}
+		@d.Form.WantFields(d.View.Item, nil, d.WantErrors["want_details"])
+		<button type="submit">Add to wishlist</button>
 	</form>
-	if wanted {
-		<form method="post" action={ itemURL(d.View.Item.ID, "/want/delete") }>
-			<button type="submit">We don't want this anymore</button>
-		</form>
-	}
 }
 
 templ kindPicker(kinds []catalog.Kind) {

@@ -38,7 +38,8 @@ func ValidateEmpty(raw json.RawMessage) (json.RawMessage, error) {
 	return json.RawMessage(`{}`), nil
 }
 
-// Summary describes copies and wants, like "DVD · ripped · wanted: Blu-ray".
+// Summary describes copies and wishlist entries, like "DVD · ripped ·
+// wishlist: Blu-ray".
 func Summary(copies []catalog.Copy, wants []catalog.Want) string {
 	var parts []string
 
@@ -65,9 +66,9 @@ func Summary(copies []catalog.Copy, wants []catalog.Want) string {
 
 	for _, w := range wants {
 		if w.Note == "" {
-			parts = append(parts, "wanted")
+			parts = append(parts, "wishlist")
 		} else {
-			parts = append(parts, "wanted: "+w.Note)
+			parts = append(parts, "wishlist: "+w.Note)
 		}
 	}
 

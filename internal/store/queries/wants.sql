@@ -1,15 +1,20 @@
--- name: UpsertWant :one
+-- name: CreateWant :one
 INSERT INTO wants (item_id, household_id, note, details)
 VALUES (?, ?, ?, ?)
-ON CONFLICT (item_id, household_id)
-DO UPDATE SET note = excluded.note, details = excluded.details
 RETURNING *;
+
+-- name: GetWant :one
+SELECT * FROM wants WHERE id = ?;
+
+-- name: UpdateWant :one
+UPDATE wants SET household_id = ?, note = ?, details = ? WHERE id = ?
+RETURNING *;
+
+-- name: DeleteWant :execrows
+DELETE FROM wants WHERE id = ?;
 
 -- name: ListWantsForItem :many
 SELECT * FROM wants WHERE item_id = ? ORDER BY id;
-
--- name: DeleteWant :execrows
-DELETE FROM wants WHERE item_id = ? AND household_id = ?;
 
 -- name: ListWantsForItems :many
 SELECT * FROM wants WHERE item_id IN (sqlc.slice('item_ids')) ORDER BY id;

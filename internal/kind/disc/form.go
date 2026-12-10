@@ -31,8 +31,8 @@ func (Copies) WantFields(_ catalog.Item, _ json.RawMessage, errMsg string) templ
 	return ui.FieldError(errMsg)
 }
 
-func (Copies) ParseWant(catalog.Item, url.Values) (json.RawMessage, error) {
-	return json.RawMessage(`{}`), nil
+func (Copies) ParseWants(catalog.Item, url.Values) ([]json.RawMessage, error) {
+	return []json.RawMessage{json.RawMessage(`{}`)}, nil
 }
 
 func (Copies) ItemExtra(catalog.ItemView, int64) templ.Component {

@@ -1,5 +1,5 @@
-// Package tv is the TV kind. Items list the seasons that exist, each copy
-// is one season, and wants list the seasons wanted.
+// Package tv is the TV kind. Items list the seasons that exist, and each
+// copy and wishlist entry is one season.
 package tv
 
 import (
@@ -23,9 +23,10 @@ type CopyDetails struct {
 	Ripped bool `json:"ripped"`
 }
 
-// WantDetails is the kind JSON of a TV want.
+// WantDetails is the kind JSON of a TV wishlist entry: one season, or the
+// whole show when Season is 0.
 type WantDetails struct {
-	Seasons []int `json:"seasons"`
+	Season int `json:"season,omitempty"`
 }
 
 type Kind struct{}
@@ -66,17 +67,17 @@ func (*Kind) ValidateWant(raw json.RawMessage) (json.RawMessage, error) {
 	if err := catalog.DecodeStrict(raw, &d); err != nil {
 		return nil, err
 	}
-	seasons, err := validSeasons(d.Seasons)
-	if err != nil {
-		return nil, err
+	if d.Season < 0 || d.Season > maxSeason {
+		return nil, &catalog.ValidationError{Field: "details", Message: fmt.Sprintf("season %d is not valid", d.Season)}
 	}
-	return json.Marshal(WantDetails{Seasons: seasons})
+	return json.Marshal(d)
 }
 
 func (*Kind) SearchText(json.RawMessage) []string { return nil }
 
-// Summary groups owned seasons by format, then lists unripped and wanted
-// seasons: "Blu-ray S1-3, S5-6 · DVD S4 · not ripped: S6 · wanted: S4".
+// Summary groups owned seasons by format, then lists unripped and
+// wishlisted seasons: "Blu-ray S1-3, S5-6 · DVD S4 · not ripped: S6 ·
+// wishlist: S4".
 func (*Kind) Summary(_ catalog.Item, copies []catalog.Copy, wants []catalog.Want) string {
 	var (
 		parts    []string
@@ -113,14 +114,19 @@ func (*Kind) Summary(_ catalog.Item, copies []catalog.Copy, wants []catalog.Want
 	}
 
 	if len(wants) > 0 {
-		var wanted []int
+		var wished []int
+		wholeShow := false
 		for _, w := range wants {
-			wanted = append(wanted, decodeWant(w.Details).Seasons...)
+			if n := decodeWant(w.Details).Season; n > 0 {
+				wished = append(wished, n)
+			} else {
+				wholeShow = true
+			}
 		}
-		if len(wanted) > 0 {
-			parts = append(parts, "wanted: "+Ranges(wanted))
+		if wholeShow || len(wished) == 0 {
+			parts = append(parts, "wishlist")
 		} else {
-			parts = append(parts, "wanted")
+			parts = append(parts, "wishlist: "+Ranges(wished))
 		}
 	}
 

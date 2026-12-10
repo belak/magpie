@@ -10,21 +10,66 @@ import (
 	"strings"
 )
 
-const deleteWant = `-- name: DeleteWant :execrows
-DELETE FROM wants WHERE item_id = ? AND household_id = ?
+const createWant = `-- name: CreateWant :one
+INSERT INTO wants (item_id, household_id, note, details)
+VALUES (?, ?, ?, ?)
+RETURNING id, item_id, household_id, note, details, created_at
 `
 
-type DeleteWantParams struct {
+type CreateWantParams struct {
 	ItemID      int64
 	HouseholdID int64
+	Note        string
+	Details     string
 }
 
-func (q *Queries) DeleteWant(ctx context.Context, arg DeleteWantParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteWant, arg.ItemID, arg.HouseholdID)
+func (q *Queries) CreateWant(ctx context.Context, arg CreateWantParams) (Want, error) {
+	row := q.db.QueryRowContext(ctx, createWant,
+		arg.ItemID,
+		arg.HouseholdID,
+		arg.Note,
+		arg.Details,
+	)
+	var i Want
+	err := row.Scan(
+		&i.ID,
+		&i.ItemID,
+		&i.HouseholdID,
+		&i.Note,
+		&i.Details,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const deleteWant = `-- name: DeleteWant :execrows
+DELETE FROM wants WHERE id = ?
+`
+
+func (q *Queries) DeleteWant(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteWant, id)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const getWant = `-- name: GetWant :one
+SELECT id, item_id, household_id, note, details, created_at FROM wants WHERE id = ?
+`
+
+func (q *Queries) GetWant(ctx context.Context, id int64) (Want, error) {
+	row := q.db.QueryRowContext(ctx, getWant, id)
+	var i Want
+	err := row.Scan(
+		&i.ID,
+		&i.ItemID,
+		&i.HouseholdID,
+		&i.Note,
+		&i.Details,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const listWantsForItem = `-- name: ListWantsForItem :many
@@ -105,27 +150,24 @@ func (q *Queries) ListWantsForItems(ctx context.Context, itemIds []int64) ([]Wan
 	return items, nil
 }
 
-const upsertWant = `-- name: UpsertWant :one
-INSERT INTO wants (item_id, household_id, note, details)
-VALUES (?, ?, ?, ?)
-ON CONFLICT (item_id, household_id)
-DO UPDATE SET note = excluded.note, details = excluded.details
+const updateWant = `-- name: UpdateWant :one
+UPDATE wants SET household_id = ?, note = ?, details = ? WHERE id = ?
 RETURNING id, item_id, household_id, note, details, created_at
 `
 
-type UpsertWantParams struct {
-	ItemID      int64
+type UpdateWantParams struct {
 	HouseholdID int64
 	Note        string
 	Details     string
+	ID          int64
 }
 
-func (q *Queries) UpsertWant(ctx context.Context, arg UpsertWantParams) (Want, error) {
-	row := q.db.QueryRowContext(ctx, upsertWant,
-		arg.ItemID,
+func (q *Queries) UpdateWant(ctx context.Context, arg UpdateWantParams) (Want, error) {
+	row := q.db.QueryRowContext(ctx, updateWant,
 		arg.HouseholdID,
 		arg.Note,
 		arg.Details,
+		arg.ID,
 	)
 	var i Want
 	err := row.Scan(

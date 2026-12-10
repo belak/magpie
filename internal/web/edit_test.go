@@ -41,7 +41,7 @@ func TestAddWantedItem(t *testing.T) {
 		"kind": {"movie"}, "title": {"Beverly Hills Cop"}, "want": {"on"}, "want_note": {"for Dan"},
 	})
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
-	assert.Contains(t, get(srv, "/?q=beverly", "sub-kaleb").Body.String(), "Yours: wanted: for Dan")
+	assert.Contains(t, get(srv, "/?q=beverly", "sub-kaleb").Body.String(), "Yours: wishlist: for Dan")
 }
 
 func TestAddItemValidationKeepsInput(t *testing.T) {
@@ -141,25 +141,19 @@ func TestAddAndDeleteCopy(t *testing.T) {
 	assert.Equal(t, 0, len(view.Copies))
 }
 
-func TestSetAndRemoveWant(t *testing.T) {
+func TestAddWantsPerSeason(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
 		Kind: "tv", Title: "Downton Abbey", Details: json.RawMessage(`{"seasons":[1,2,3,4,5,6]}`),
 	}, nil, nil)
 	assert.NoError(t, err)
-	path := fmt.Sprintf("/items/%d/want", item.ID)
 
-	rec := postForm(srv, path, "sub-kaleb", url.Values{"want_note": {"Blu-ray"}, "want_seasons": {"4"}})
+	rec := postForm(srv, fmt.Sprintf("/items/%d/want", item.ID), "sub-kaleb", url.Values{"want_note": {"Blu-ray"}, "want_seasons": {"4-5"}})
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
 	view, err := svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
-	assert.Equal(t, `{"seasons":[4]}`, string(view.Wants[0].Details))
-
-	rec = postForm(srv, path+"/delete", "sub-kaleb", nil)
-	assert.Equal(t, http.StatusSeeOther, rec.Code)
-	view, err = svc.GetItem(t.Context(), item.ID)
-	assert.NoError(t, err)
-	assert.Equal(t, 0, len(view.Wants))
+	assert.Equal(t, 2, len(view.Wants))
+	assert.Equal(t, `{"season":4}`, string(view.Wants[0].Details))
 }
 
 func TestTVItemSeasonTable(t *testing.T) {

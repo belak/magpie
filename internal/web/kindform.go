@@ -18,6 +18,6 @@ type KindForm interface {
 	CopyFields(item catalog.Item, details json.RawMessage, errMsg string) templ.Component
 	ParseCopy(item catalog.Item, form url.Values) (json.RawMessage, error)
 	WantFields(item catalog.Item, details json.RawMessage, errMsg string) templ.Component
-	ParseWant(item catalog.Item, form url.Values) (json.RawMessage, error)
+	ParseWants(item catalog.Item, form url.Values) ([]json.RawMessage, error)
 	ItemExtra(view catalog.ItemView, householdID int64) templ.Component
 }
