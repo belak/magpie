@@ -25,7 +25,8 @@ var staticFiles embed.FS
 type Config struct {
 	Catalog  *catalog.Service
 	Kinds    *catalog.Registry
-	Forms    map[string]KindForm // keyed by kind name
+	Forms    map[string]KindForm       // keyed by kind name
+	Lookups  map[string]catalog.Lookup // keyed by kind name; missing means no lookup
 	Identity IdentityConfig
 	Version  string
 	Logger   *slog.Logger

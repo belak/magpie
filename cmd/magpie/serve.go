@@ -13,6 +13,8 @@ import (
 	"github.com/belak/magpie/internal/kind/music"
 	"github.com/belak/magpie/internal/kind/other"
 	"github.com/belak/magpie/internal/kind/tv"
+	"github.com/belak/magpie/internal/provider/musicbrainz"
+	"github.com/belak/magpie/internal/provider/tmdb"
 	"github.com/belak/magpie/internal/store"
 	"github.com/belak/magpie/internal/web"
 )
@@ -35,6 +37,7 @@ func newServeCommand(rootFlags *ff.FlagSet, root *rootConfig) *ff.Command {
 		emailHeader = flags.StringLong("email-header", "X-Forwarded-Email", "header holding the user's email")
 		nameHeader  = flags.StringLong("name-header", "X-Forwarded-Preferred-Username", "header holding the user's name")
 		devUser     = flags.StringLong("dev-user", "", "sign everyone in as this user when no user header is set (development only)")
+		tmdbToken   = flags.StringLong("tmdb-token", "", "TMDB API read access token; set MAGPIE_TMDB_TOKEN rather than the flag")
 	)
 
 	return &ff.Command{
@@ -57,6 +60,19 @@ func newServeCommand(rootFlags *ff.FlagSet, root *rootConfig) *ff.Command {
 			m, t, mu, o := movie.New(), tv.New(), music.New(), other.New()
 			kinds := catalog.NewRegistry(m, t, mu, o)
 
+			ver := versionx.Get(version)
+			lookups := map[string]catalog.Lookup{
+				mu.Name(): music.NewLookup(musicbrainz.New("Magpie/" + ver + " ( https://github.com/belak/magpie )")),
+			}
+			if *tmdbToken != "" {
+				client := tmdb.New(*tmdbToken)
+				lookups[m.Name()] = movie.NewLookup(client)
+				lookups[t.Name()] = tv.NewLookup(client)
+			}
+			for kind, l := range lookups {
+				logger.Info("lookup enabled", slogx.String("kind", kind), slogx.String("provider", l.ProviderLabel()))
+			}
+
 			if *devUser != "" {
 				logger.Warn("dev user enabled; every request without a user header is signed in",
 					slogx.String("dev-user", *devUser))
@@ -74,7 +90,8 @@ func newServeCommand(rootFlags *ff.FlagSet, root *rootConfig) *ff.Command {
 					NameHeader:  *nameHeader,
 					DevUser:     *devUser,
 				},
-				Version: versionx.Get(version),
+				Lookups: lookups,
+				Version: ver,
 				Logger:  logger,
 			})
 
