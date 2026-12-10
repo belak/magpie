@@ -48,8 +48,36 @@ magpie serve --db /var/lib/magpie/magpie.db
 | `--email-header` | `MAGPIE_EMAIL_HEADER`  | `X-Forwarded-Email`              |
 | `--name-header`  | `MAGPIE_NAME_HEADER`   | `X-Forwarded-Preferred-Username` |
 | `--dev-user`     | `MAGPIE_DEV_USER`      | unset; development only          |
+| `--tmdb-token`   | `MAGPIE_TMDB_TOKEN`    | unset; movie and TV lookup off   |
 | `--log-format`   | `MAGPIE_LOG_FORMAT`    | `json`                           |
 | `--log-level`    | `MAGPIE_LOG_LEVEL`     | `info`                           |
 
 The first time someone signs in, Magpie asks them to join an existing
 household or create one.
+
+## Looking things up
+
+The add page can look items up and fill in the form: movies and TV on
+[TMDB](https://www.themoviedb.org/), music on
+[MusicBrainz](https://musicbrainz.org/). Search by title, or paste a link
+to the exact movie, show, album, or pressing. Picking a match fills in the
+title, year, artist, or season count, and the item remembers the match so
+adding it again says it's already in the catalog.
+
+Music lookup needs no setup. Requests identify Magpie as
+`Magpie/<version> ( https://github.com/belak/magpie )` and are spaced at
+least a second apart, as MusicBrainz asks.
+
+Movie and TV lookup needs a TMDB "API Read Access Token" (the long v4
+token from your TMDB account's API settings). Set it in the environment
+rather than with the flag, since flags show up in `ps`:
+
+```sh
+# .envrc, for local development with direnv
+export MAGPIE_TMDB_TOKEN=...
+```
+
+For a deployment, keep the token in a secret and load it into the
+service's environment (for example with systemd's `EnvironmentFile`).
+Without it, movies and TV are entered by hand.
+
