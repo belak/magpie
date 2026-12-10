@@ -7,7 +7,8 @@ format, and have we ripped it?
 Magpie tracks **items** (a movie, a show, an album, anything else) and the
 **copies** each household owns. Copies have a format and a ripped flag, and
 each TV copy is one season. Households keep a **wishlist** of items, or
-specific seasons, they're looking for. The catalog is shared, so searching
+specific seasons, they're looking for. Adding something starts with the
+item itself; copies and wishlist entries are added on its page. The catalog is shared, so searching
 for something shows who in the family already has it.
 
 The design lives in

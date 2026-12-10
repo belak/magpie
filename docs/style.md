@@ -73,6 +73,11 @@ uppercase with a little letter spacing.
 - A missing row (a TV season nobody owns) shows "—" in place of its values.
 - Editing a row in place replaces it with a form spanning the row: Save
   (primary) and Cancel side by side, the delete link pushed to the right.
+- Adding a row in place works the same way. A panel header's "Add"
+  appends the form as the last row; a gap row's "Add" replaces that gap.
+  Cancel puts the panel back as it was, and saving redraws the whole panel.
+- Without JavaScript, every in-place editor is a link to a full page with
+  the same fields.
 
 ## Lists of choices
 

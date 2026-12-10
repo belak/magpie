@@ -105,6 +105,9 @@ table, as today.
 
 ### Add forms
 
+Replaced by `2026-12-10-add-flow-design.md`: the add page is item only,
+and copies and wishlist entries are added inline on the item page.
+
 One form, two destinations, at `/items/new?to=collection` (the default)
 and `?to=wishlist`. It also accepts `kind` and `title`, so search and the
 header link can pre-fill it.
