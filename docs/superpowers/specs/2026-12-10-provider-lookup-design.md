@@ -103,9 +103,9 @@ fields; `CreateItem` stores them in the same transaction. The service gains
 
 ### The add form
 
-Both destinations (collection and wishlist) get the lookup when the
-current kind has one. The panel sits between the kind links and the item
-panel.
+The add page (item only, per `2026-12-10-add-flow-design.md`) gets the
+lookup when the current kind has one. The panel sits between the kind links
+and the item panel.
 
 - **Searching:** a "Look up" panel with a search box (pre-filled from the
   title) and a Search button, then the hint "Searches TMDB. A TMDB link or
@@ -114,15 +114,14 @@ panel.
   query that looks like a link or bare ID goes straight to Fetch.
 - **Matches:** rows under a rule, each a link with the title and the
   `Meta` line. A link is the same page with `pick=<provider>:<id>`, keeping
-  `to`, `kind`, and `title`.
+  `kind` and `title`.
 - **After picking:** the server calls Fetch and renders the form with
   `Values` filled in. The panel collapses to "From TMDB" with a "Change"
   link in its header and the match's title and meta line in its body.
 - **Already in the catalog:** if `ItemByExternalID` finds the match, the
   same panel adds a line under a rule: "Already in the catalog." with
-  "Add a copy to it" (or "Add it to the wishlist" on the wishlist form)
-  linking to the existing item's add page. The form still submits if the
-  person wants a second item anyway, without storing the duplicate ID.
+  "Go to it" linking to the existing item page. The form still submits if
+  the person wants a second item anyway, without storing the duplicate ID.
 - **Nothing found:** "No matches. Fill the form in below."
 - **Provider trouble:** a timeout or error renders "TMDB didn't answer.
   Fill the form in below." in the panel. Never a 500.
@@ -159,7 +158,6 @@ No test calls the real TMDB or MusicBrainz APIs.
 - Bare numbers are searched as titles ("1984", "2012"), so a TMDB ID needs
   its link or a `tmdb:` prefix. MusicBrainz IDs (UUIDs) work bare.
 - A duplicate warns but doesn't block a second item.
-- The wishlist form gets the same lookup.
 - No lookup on the edit form yet.
 
 ## Left to the builder

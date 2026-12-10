@@ -15,7 +15,9 @@ whose provider is configured. Items gain an external-ID table.
 **Tech Stack:** Go, templ, htmx, SQLite + sqlc, net/http/httptest,
 alecthomas/assert/v2.
 
-**Spec:** `docs/superpowers/specs/2026-12-10-provider-lookup-design.md`;
+**Spec:** `docs/superpowers/specs/2026-12-10-provider-lookup-design.md`
+(as amended by `2026-12-10-add-flow-design.md`, which lands first: the add
+page is item only, with no `to` parameter);
 visual rules in `docs/style.md`; mockup
 `.superpowers/brainstorm/22281-1796897043/content/lookup-dark-v3.html`.
 
@@ -419,7 +421,7 @@ Behavior per spec "The add form". Details:
 ```go
 func TestLookupPanelSearch(t *testing.T)
 //   GET /items/new?kind=tv&lookup=rockford -> panel lists "The Rockford
-//   Files" with a link containing pick=tmdb%3A2390 and keeping kind and to
+//   Files" with a link containing pick=tmdb%3A2390 and keeping kind
 func TestLookupPickPrefills(t *testing.T)
 //   GET /items/new?kind=tv&pick=tmdb:2390 -> title value "The Rockford
 //   Files", year "1974", season_count "6", "From TMDB", hidden
@@ -428,7 +430,7 @@ func TestLookupPastedLink(t *testing.T)
 //   lookup=https://www.themoviedb.org/tv/2390-the-rockford-files -> picked
 func TestLookupDuplicateNotice(t *testing.T)
 //   item already stored with tmdb:2390 -> "Already in the catalog." and a
-//   link to /items/{id}/copies/new; POST /items with the same
+//   "Go to it" link to /items/{id}; POST /items with the same
 //   provider/external_id -> 303 and a second item exists
 func TestLookupProviderError(t *testing.T)
 //   fake client returns an error -> 200 and "TMDB didn't answer."
