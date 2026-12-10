@@ -271,6 +271,10 @@ change `sort_title` freely (Harry Potter and the Sorcerer's Stone sorts as
 
 ## Metadata providers (after v1)
 
+Superseded by `2026-12-10-provider-lookup-design.md`: a match only
+pre-fills the add form and the item remembers its provider ID. The
+fetched/overrides/refresh design below was dropped.
+
 Not built in v1, but settled here so v1's model leaves room. Adding it
 means a migration for the columns and table below plus new packages; v1
 code doesn't change shape.
