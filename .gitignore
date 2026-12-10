@@ -3,3 +3,5 @@
 /result*
 /dev/*.db*
 /import/
+/magpie
+/dev/
