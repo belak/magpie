@@ -54,6 +54,12 @@ type User struct {
 	HouseholdID *int64
 }
 
+// ExternalRef is the provider match an item came from.
+type ExternalRef struct {
+	Provider string // "tmdb", "musicbrainz"
+	ID       string
+}
+
 // ItemView is an item with its copies and wants.
 type ItemView struct {
 	Item   Item

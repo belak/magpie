@@ -33,6 +33,7 @@ type ItemInput struct {
 	Year      *int64
 	Notes     string
 	Details   json.RawMessage
+	External  *ExternalRef // stored on create, ignored on update
 }
 
 // CopyInput is what a person edits on a copy.
@@ -134,6 +135,16 @@ func (s *Service) CreateItem(ctx context.Context, in ItemInput, first *CopyInput
 			return fmt.Errorf("create item: %w", err)
 		}
 		item = itemFromRow(row)
+
+		// A match already on another item is left there; this item is
+		// created without it.
+		if ref := in.External; ref != nil && ref.Provider != "" && ref.ID != "" {
+			if err := q.AddExternalID(ctx, db.AddExternalIDParams{
+				ItemID: item.ID, Provider: ref.Provider, ExternalID: ref.ID,
+			}); err != nil {
+				return fmt.Errorf("add external id: %w", err)
+			}
+		}
 
 		if first != nil {
 			if _, err := s.addCopy(ctx, q, kind, item.ID, *first); err != nil {
@@ -249,6 +260,15 @@ func (s *Service) views(ctx context.Context, ids []int64) ([]ItemView, error) {
 		}
 	}
 	return views, nil
+}
+
+// ItemByExternalID finds the item a provider match was stored on.
+func (s *Service) ItemByExternalID(ctx context.Context, provider, id string) (Item, error) {
+	row, err := db.New(s.db).ItemByExternalID(ctx, db.ItemByExternalIDParams{Provider: provider, ExternalID: id})
+	if err != nil {
+		return Item{}, notFound(err, "item by external id")
+	}
+	return itemFromRow(row), nil
 }
 
 // GetCopy returns one copy.

@@ -37,6 +37,12 @@ type Item struct {
 	UpdatedAt time.Time
 }
 
+type ItemExternalID struct {
+	ItemID     int64
+	Provider   string
+	ExternalID string
+}
+
 type ItemsFt struct {
 	Text string
 }

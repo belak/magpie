@@ -287,3 +287,42 @@ func TestEnsureUserConcurrentFirstRequests(t *testing.T) {
 		assert.NoError(t, <-errs)
 	}
 }
+
+func TestCreateItemStoresExternal(t *testing.T) {
+	svc, _ := newService(t)
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
+		Kind: "tv", Title: "Game of Thrones", External: &catalog.ExternalRef{Provider: "tmdb", ID: "1399"},
+	}, nil, nil)
+	assert.NoError(t, err)
+
+	got, err := svc.ItemByExternalID(t.Context(), "tmdb", "1399")
+	assert.NoError(t, err)
+	assert.Equal(t, item.ID, got.ID)
+	_, err = svc.ItemByExternalID(t.Context(), "tmdb", "1")
+	assert.IsError(t, err, catalog.ErrNotFound)
+	_, err = svc.ItemByExternalID(t.Context(), "musicbrainz", "1399")
+	assert.IsError(t, err, catalog.ErrNotFound)
+}
+
+func TestCreateItemDuplicateExternal(t *testing.T) {
+	svc, _ := newService(t)
+	ref := &catalog.ExternalRef{Provider: "tmdb", ID: "1399"}
+	first, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "tv", Title: "Game of Thrones", External: ref}, nil, nil)
+	assert.NoError(t, err)
+	_, err = svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "tv", Title: "Game of Thrones", External: ref}, nil, nil)
+	assert.NoError(t, err)
+	got, err := svc.ItemByExternalID(t.Context(), "tmdb", "1399")
+	assert.NoError(t, err)
+	assert.Equal(t, first.ID, got.ID)
+}
+
+func TestDeleteItemRemovesExternal(t *testing.T) {
+	svc, _ := newService(t)
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
+		Kind: "movie", Title: "The Matrix", External: &catalog.ExternalRef{Provider: "tmdb", ID: "603"},
+	}, nil, nil)
+	assert.NoError(t, err)
+	assert.NoError(t, svc.DeleteItem(t.Context(), item.ID))
+	_, err = svc.ItemByExternalID(t.Context(), "tmdb", "603")
+	assert.IsError(t, err, catalog.ErrNotFound)
+}
