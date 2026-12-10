@@ -1,0 +1,32 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/belak/magpie/internal/catalog"
+)
+
+templ householdPage(households []catalog.Household, name, errMsg string) {
+	<h1>Which household are you part of?</h1>
+	if len(households) > 0 {
+		<ul>
+			for _, h := range households {
+				<li>
+					<form method="post" action="/household">
+						<input type="hidden" name="household_id" value={ strconv.FormatInt(h.ID, 10) }/>
+						<button type="submit">{ h.Name }</button>
+					</form>
+				</li>
+			}
+		</ul>
+	}
+	<h2>New household</h2>
+	<form method="post" action="/household">
+		<label for="household-name">Name</label>
+		<input id="household-name" type="text" name="name" value={ name } required/>
+		if errMsg != "" {
+			<p role="alert">{ errMsg }</p>
+		}
+		<button type="submit">Create</button>
+	</form>
+}

@@ -1,0 +1,115 @@
+/* Magpie styles: Modus palette, semantic colors, and element defaults. */
+
+:root {
+  color-scheme: light dark;
+
+  /* Modus Operandi */
+  --modus-bg-main: #ffffff;
+  --modus-bg-dim: #f2f2f2;
+  --modus-fg-main: #000000;
+  --modus-fg-dim: #595959;
+  --modus-border: #9f9f9f;
+  --modus-blue: #0031a9;
+  --modus-blue-warmer: #3548cf;
+  --modus-red: #a60000;
+  --modus-green: #006800;
+  --modus-yellow: #6f5500;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* Modus Vivendi */
+    --modus-bg-main: #000000;
+    --modus-bg-dim: #1e1e1e;
+    --modus-fg-main: #ffffff;
+    --modus-fg-dim: #989898;
+    --modus-border: #646464;
+    --modus-blue: #2fafff;
+    --modus-blue-warmer: #79a8ff;
+    --modus-red: #ff5f59;
+    --modus-green: #44bc44;
+    --modus-yellow: #d0bc00;
+  }
+}
+
+:root {
+  --color-bg: var(--modus-bg-main);
+  --color-bg-alt: var(--modus-bg-dim);
+  --color-text: var(--modus-fg-main);
+  --color-text-muted: var(--modus-fg-dim);
+  --color-border: var(--modus-border);
+  --color-link: var(--modus-blue);
+  --color-focus: var(--modus-blue-warmer);
+  --color-danger: var(--modus-red);
+  --color-success: var(--modus-green);
+  --color-warning: var(--modus-yellow);
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+header,
+main,
+footer {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 0.5rem 1rem;
+}
+
+main {
+  flex: 1;
+}
+
+nav {
+  display: flex;
+  gap: 1rem;
+}
+
+footer {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+
+a {
+  color: var(--color-link);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+}
+
+input,
+select,
+textarea,
+button {
+  font: inherit;
+}
+
+table {
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.25rem 0.5rem;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+}
+
+[role="alert"] {
+  color: var(--color-danger);
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
