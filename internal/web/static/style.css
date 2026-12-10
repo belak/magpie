@@ -435,8 +435,9 @@ a.result strong {
   color: var(--color-link);
 }
 
-.panel > .body + .result {
-  border-top: 1px solid var(--color-rule);
+/* An empty-table row hides once an inline editor is added beneath it. */
+tbody:has(form) > tr.empty {
+  display: none;
 }
 
 .table-scroll {

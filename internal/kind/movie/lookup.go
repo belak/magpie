@@ -63,7 +63,7 @@ func match(m tmdb.Movie) catalog.Match {
 	year := catalog.Year(m.ReleaseDate)
 	return catalog.Match{
 		Provider: "tmdb",
-		ID:       strconv.Itoa(m.ID),
+		ID:       "movie/" + strconv.Itoa(m.ID),
 		Title:    m.Title,
 		Meta:     year,
 		Values:   url.Values{"title": {m.Title}, "year": {year}},

@@ -7,9 +7,9 @@ templ addItemForm(d itemFormData) {
 	<nav class="segmented" aria-label="Kind">
 		for _, k := range d.Kinds {
 			if k.Name() == d.Kind.Name() {
-				<a href={ newItemURL(k.Name(), d.Title) } aria-current="page">{ k.Label() }</a>
+				<a href={ newItemURL(k.Name(), "") } aria-current="page">{ k.Label() }</a>
 			} else {
-				<a href={ newItemURL(k.Name(), d.Title) }>{ k.Label() }</a>
+				<a href={ newItemURL(k.Name(), "") }>{ k.Label() }</a>
 			}
 		}
 	</nav>

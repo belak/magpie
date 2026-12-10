@@ -7,13 +7,19 @@ import (
 )
 
 // ParseRef reads a TMDB link (themoviedb.org/tv/1399-game-of-thrones) or a
-// "tmdb:1399" reference. kind is "movie", "tv", or "" for the prefix form.
-// Bare numbers aren't refs: plenty of titles are numbers.
+// "tmdb:tv/1399" reference. kind is "movie" or "tv", or "" for a bare
+// "tmdb:1399". Bare numbers aren't refs: plenty of titles are numbers.
 func ParseRef(s string) (kind string, id int, ok bool) {
 	s = strings.TrimSpace(s)
 	if rest, found := strings.CutPrefix(s, "tmdb:"); found {
+		if k, num, hasKind := strings.Cut(rest, "/"); hasKind {
+			kind, rest = k, num
+			if kind != "movie" && kind != "tv" {
+				return "", 0, false
+			}
+		}
 		id, err := strconv.Atoi(rest)
-		return "", id, err == nil && id > 0
+		return kind, id, err == nil && id > 0
 	}
 	if !strings.Contains(s, "://") {
 		s = "https://" + s

@@ -40,7 +40,9 @@ func TestMovieFetch(t *testing.T) {
 	l := movie.NewLookup(fakeTMDB{movies: []tmdb.Movie{{ID: 603, Title: "The Matrix", ReleaseDate: "1999-03-31"}}})
 	m, err := l.Fetch(context.Background(), "tmdb:603")
 	assert.NoError(t, err)
-	assert.Equal(t, "603", m.ID)
+	assert.Equal(t, "movie/603", m.ID)
+	_, err = l.Fetch(context.Background(), "tmdb:tv/603")
+	assert.Error(t, err)
 	assert.True(t, l.IsRef("https://www.themoviedb.org/movie/603-the-matrix"))
 	assert.False(t, l.IsRef("1984"))
 }

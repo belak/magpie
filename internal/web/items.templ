@@ -74,7 +74,7 @@ templ copiesPanel(d itemPageData) {
 						}
 					}
 					if len(d.View.Copies) == 0 && !d.hasSeasonRows() {
-						<tr><td colspan={ strconv.Itoa(d.copyColumns()) } class="muted">Not owned yet.</td></tr>
+						<tr class="empty"><td colspan={ strconv.Itoa(d.copyColumns()) } class="muted">Not owned yet.</td></tr>
 					}
 				</tbody>
 			</table>
@@ -116,7 +116,7 @@ templ wishlistPanel(d itemPageData) {
 						}
 					}
 					if len(d.View.Wants) == 0 {
-						<tr><td colspan={ strconv.Itoa(d.wishColumns()) } class="muted">Nothing on the wishlist.</td></tr>
+						<tr class="empty"><td colspan={ strconv.Itoa(d.wishColumns()) } class="muted">Nothing on the wishlist.</td></tr>
 					}
 				</tbody>
 			</table>

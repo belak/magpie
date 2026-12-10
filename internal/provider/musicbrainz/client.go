@@ -119,7 +119,8 @@ func (c *Client) ReleaseGroupOfRelease(ctx context.Context, releaseID string) (R
 // luceneSpecial is every character with meaning in a MusicBrainz search.
 const luceneSpecial = `+-&|!(){}[]^"~*?:\/`
 
-// EscapeQuery backslash-escapes Lucene syntax in search text.
+// EscapeQuery backslash-escapes Lucene syntax in search text, and
+// lowercases the words AND, OR, and NOT, which Lucene reads as operators.
 func EscapeQuery(s string) string {
 	var b strings.Builder
 	for _, r := range s {
@@ -128,7 +129,13 @@ func EscapeQuery(s string) string {
 		}
 		b.WriteRune(r)
 	}
-	return b.String()
+	words := strings.Split(b.String(), " ")
+	for i, w := range words {
+		if w == "AND" || w == "OR" || w == "NOT" {
+			words[i] = strings.ToLower(w)
+		}
+	}
+	return strings.Join(words, " ")
 }
 
 // wait blocks until interval has passed since the last request.

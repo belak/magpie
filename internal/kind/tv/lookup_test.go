@@ -37,6 +37,7 @@ func TestParseRefTV(t *testing.T) {
 		"https://www.themoviedb.org/tv/1399-game-of-thrones/?language=en",
 		"themoviedb.org/tv/1399",
 		"tmdb:1399",
+		"tmdb:tv/1399",
 		"https://www.themoviedb.org/movie/603",
 	} {
 		assert.True(t, l.IsRef(ref), ref)
@@ -51,7 +52,7 @@ func TestTVFetchValues(t *testing.T) {
 	m, err := tv.NewLookup(f).Fetch(context.Background(), "https://www.themoviedb.org/tv/2390-the-rockford-files")
 	assert.NoError(t, err)
 	assert.Equal(t, catalog.Match{
-		Provider: "tmdb", ID: "2390", Title: "The Rockford Files", Meta: "1974 · 6 seasons",
+		Provider: "tmdb", ID: "tv/2390", Title: "The Rockford Files", Meta: "1974 · 6 seasons",
 		Values: url.Values{"title": {"The Rockford Files"}, "year": {"1974"}, "season_count": {"6"}},
 	}, m)
 }
@@ -63,7 +64,10 @@ func TestTVSearchMatches(t *testing.T) {
 	assert.Equal(t, 2, len(ms))
 	assert.Equal(t, "1974", ms[0].Meta)
 	assert.Equal(t, "", ms[1].Meta)
-	assert.Equal(t, "2390", ms[0].ID)
+	assert.Equal(t, "tv/2390", ms[0].ID)
+	m, err := tv.NewLookup(f).Fetch(context.Background(), "tmdb:tv/2390")
+	assert.NoError(t, err)
+	assert.Equal(t, "The Rockford Files", m.Title)
 }
 
 func TestFetchWrongRef(t *testing.T) {

@@ -8,8 +8,9 @@ Magpie tracks **items** (a movie, a show, an album, anything else) and the
 **copies** each household owns. Copies have a format and a ripped flag, and
 each TV copy is one season. Households keep a **wishlist** of items, or
 specific seasons, they're looking for. Adding something starts with the
-item itself; copies and wishlist entries are added on its page. The catalog is shared, so searching
-for something shows who in the family already has it.
+item itself; copies and wishlist entries are added on its page. The
+catalog is shared, so searching for something shows who in the family
+already has it.
 
 The design lives in
 [docs/superpowers/specs/2026-12-09-magpie-design.md](docs/superpowers/specs/2026-12-09-magpie-design.md),
@@ -80,4 +81,3 @@ export MAGPIE_TMDB_TOKEN=...
 For a deployment, keep the token in a secret and load it into the
 service's environment (for example with systemd's `EnvironmentFile`).
 Without it, movies and TV are entered by hand.
-

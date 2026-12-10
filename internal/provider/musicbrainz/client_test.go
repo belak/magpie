@@ -66,6 +66,8 @@ func TestQueryEscaping(t *testing.T) {
 		`R&B: Live!`:                        `R\&B\: Live\!`,
 		`(What's the Story) Morning Glory?`: `\(What's the Story\) Morning Glory\?`,
 		`a+b-c~d*e^f[g]{h}|i\j`:             `a\+b\-c\~d\*e\^f\[g\]\{h\}\|i\\j`,
+		`Rock AND`:                          `Rock and`,
+		`NOT OR Fade Away`:                  `not or Fade Away`,
 	}
 	for in, want := range cases {
 		assert.Equal(t, want, musicbrainz.EscapeQuery(in), in)

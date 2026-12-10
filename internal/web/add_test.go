@@ -71,14 +71,13 @@ func TestAddPageIgnoresTo(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "<h1>Add an item</h1>")
 }
 
-func TestAddPageKeepsTitleAcrossKindLinks(t *testing.T) {
+func TestAddPageTitleFromSearch(t *testing.T) {
 	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	body := get(srv, "/items/new?title=Rock+%26+Roll+%22Live%22", "sub-kaleb").Body.String()
 	assert.Contains(t, body, `value="Rock &amp; Roll &#34;Live&#34;"`)
-	assert.Contains(t, body, `href="/items/new?kind=tv&amp;title=Rock+%26+Roll+%22Live%22"`)
+	assert.Contains(t, body, `href="/items/new?kind=tv"`)
 	assert.Contains(t, body, `aria-current="page"`)
 }
-
 func TestAddItemRedirectsToItem(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	rec := postForm(srv, "/items", "sub-kaleb", url.Values{

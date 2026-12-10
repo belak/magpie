@@ -68,7 +68,7 @@ func showMatch(s tmdb.TV) catalog.Match {
 	year := catalog.Year(s.FirstAirDate)
 	return catalog.Match{
 		Provider: "tmdb",
-		ID:       strconv.Itoa(s.ID),
+		ID:       "tv/" + strconv.Itoa(s.ID),
 		Title:    s.Name,
 		Meta:     year,
 		Values:   url.Values{"title": {s.Name}, "year": {year}},

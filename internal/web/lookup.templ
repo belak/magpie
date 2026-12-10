@@ -5,7 +5,7 @@ templ lookupPanel(d lookupData) {
 		if d.Picked != nil {
 			<header>
 				<span>From { d.Lookup.ProviderLabel() }</span>
-				<a href={ lookupURL(d.Kind.Name(), d.Title, d.Picked.Title) }>Change</a>
+				<a href={ lookupURL(d.Kind.Name(), d.Picked.Title) }>Change</a>
 			</header>
 			<div class="result">
 				<strong>{ d.Picked.Title }</strong>
@@ -23,27 +23,35 @@ templ lookupPanel(d lookupData) {
 				method="get"
 				action="/items/new"
 				hx-get="/items/new"
-				hx-target="#lookup"
+				hx-target="#lookup-results"
 				hx-swap="outerHTML"
+				hx-sync="this:replace"
 				hx-trigger="input changed delay:500ms from:find input[name='lookup'], submit"
 			>
 				<input type="hidden" name="kind" value={ d.Kind.Name() }/>
-				<input type="hidden" name="title" value={ d.Title }/>
 				<div class="lookup-row">
 					<input type="search" name="lookup" value={ d.Query } aria-label="Look up"/>
 					<button type="submit">Search</button>
 				</div>
 				<p class="muted hint">Searches { d.Lookup.ProviderLabel() }. Links work too.</p>
 			</form>
-			if d.Message != "" {
-				<div class="result muted">{ d.Message }</div>
-			}
-			for _, m := range d.Matches {
-				<a class="result match" href={ pickURL(d.Kind.Name(), d.Title, m) }>
-					<strong>{ m.Title }</strong>
-					<div class="muted">{ m.Meta }</div>
-				</a>
-			}
+			@lookupResults(d)
 		}
 	</section>
+}
+
+// lookupResults are the matches under the search box. htmx swaps only
+// these, so the box keeps its focus and whatever is being typed.
+templ lookupResults(d lookupData) {
+	<div id="lookup-results">
+		if d.Message != "" {
+			<div class="result muted">{ d.Message }</div>
+		}
+		for _, m := range d.Matches {
+			<a class="result match" href={ pickURL(d.Kind.Name(), m) }>
+				<strong>{ m.Title }</strong>
+				<div class="muted">{ m.Meta }</div>
+			</a>
+		}
+	</div>
 }

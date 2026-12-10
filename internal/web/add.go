@@ -48,7 +48,12 @@ func (s *server) newItemPage(w http.ResponseWriter, r *http.Request) {
 	data.Title = q.Get("title")
 	data.Lookup = s.lookup(r, data.Kind, data.Title)
 	if isHTMX(r) && data.Lookup.Lookup != nil {
-		s.render(w, r, http.StatusOK, lookupPanel(data.Lookup))
+		// A pasted link was fetched: load the page filled in from it.
+		if m := data.Lookup.Picked; m != nil {
+			w.Header().Set("HX-Redirect", string(pickURL(data.Kind.Name(), *m)))
+			return
+		}
+		s.render(w, r, http.StatusOK, lookupResults(data.Lookup))
 		return
 	}
 	if m := data.Lookup.Picked; m != nil {
@@ -66,13 +71,16 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in, errs := readItemForm(r, &data)
-	// Keep the picked match only if it's from this kind's provider.
+	// Keep the picked match only if it's a well-formed ref for this kind's
+	// provider.
 	provider, externalID := r.PostFormValue("provider"), r.PostFormValue("external_id")
-	if l, ok := s.cfg.Lookups[data.Kind.Name()]; ok && provider == l.Provider() && externalID != "" {
-		data.External = &catalog.ExternalRef{Provider: provider, ID: externalID}
-		in.External = data.External
-		data.Lookup = lookupData{Lookup: l, Kind: data.Kind, Title: data.Title,
-			Picked: &catalog.Match{Provider: provider, ID: externalID, Title: data.Title}}
+	if l, ok := s.cfg.Lookups[data.Kind.Name()]; ok {
+		data.Lookup = lookupData{Lookup: l, Kind: data.Kind, Title: data.Title, Query: data.Title}
+		if provider == l.Provider() && externalID != "" && l.IsRef(provider+":"+externalID) {
+			data.External = &catalog.ExternalRef{Provider: provider, ID: externalID}
+			in.External = data.External
+			data.Lookup.Picked = &catalog.Match{Provider: provider, ID: externalID, Title: data.Title}
+		}
 	}
 	if len(errs) > 0 {
 		data.Errors = errs

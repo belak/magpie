@@ -28,13 +28,19 @@ type lookupData struct {
 }
 
 // lookupURL is the add page searching for query.
-func lookupURL(kind, title, query string) templ.SafeURL {
-	return templ.SafeURL(string(newItemURL(kind, title)) + "&lookup=" + url.QueryEscape(query))
+func lookupURL(kind, query string) templ.SafeURL {
+	return templ.SafeURL("/items/new?" + url.Values{"kind": {kind}, "lookup": {query}}.Encode())
 }
 
 // pickURL is the add page filled in from a match.
-func pickURL(kind, title string, m catalog.Match) templ.SafeURL {
-	return templ.SafeURL(string(newItemURL(kind, title)) + "&pick=" + url.QueryEscape(m.Provider+":"+m.ID))
+func pickURL(kind string, m catalog.Match) templ.SafeURL {
+	return templ.SafeURL("/items/new?" + url.Values{"kind": {kind}, "pick": {m.Provider + ":" + m.ID}}.Encode())
+}
+
+// looksLikeLink reports whether search text is a link or path rather than
+// words, so a link for the wrong provider isn't searched as text.
+func looksLikeLink(s string) bool {
+	return strings.Contains(s, "://") || (!strings.ContainsAny(s, " \t") && strings.Contains(s, ".") && strings.Contains(s, "/"))
 }
 
 // lookup runs the search or fetch the add page asked for. Provider trouble
@@ -51,9 +57,18 @@ func (s *server) lookup(r *http.Request, kind catalog.Kind, title string) lookup
 
 	q := r.URL.Query()
 	ref := q.Get("pick")
-	if query := strings.TrimSpace(q.Get("lookup")); query != "" {
+	if q.Has("lookup") {
+		query := strings.TrimSpace(q.Get("lookup"))
 		d.Query = query
-		if !l.IsRef(query) {
+		switch {
+		case query == "":
+			return d
+		case l.IsRef(query):
+			ref = query
+		case looksLikeLink(query):
+			d.Message = s.lookupMessage(l, kind, catalog.ErrWrongRef)
+			return d
+		default:
 			matches, err := l.Search(ctx, query)
 			if err != nil {
 				d.Message = s.lookupMessage(l, kind, err)
@@ -63,7 +78,6 @@ func (s *server) lookup(r *http.Request, kind catalog.Kind, title string) lookup
 			d.Matches = matches
 			return d
 		}
-		ref = query
 	}
 	if ref == "" {
 		return d
@@ -75,8 +89,12 @@ func (s *server) lookup(r *http.Request, kind catalog.Kind, title string) lookup
 		return d
 	}
 	d.Picked = &m
-	if item, err := s.cfg.Catalog.ItemByExternalID(r.Context(), m.Provider, m.ID); err == nil {
+	item, err := s.cfg.Catalog.ItemByExternalID(r.Context(), m.Provider, m.ID)
+	switch {
+	case err == nil:
 		d.Existing = &item
+	case !errors.Is(err, catalog.ErrNotFound):
+		s.cfg.Logger.Error("duplicate check failed", slogx.Err(err))
 	}
 	return d
 }
