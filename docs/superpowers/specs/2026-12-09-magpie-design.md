@@ -440,11 +440,13 @@ belongs in the catalog and kind tests.
 
 ## Follow-ups after v1
 
-- Metadata providers, as designed above.
 - One-time CSV import script (the TV "seasons owned" notes parse where
   they're plain, otherwise stay as notes).
-- Cover art: fetch and store on disk by content hash, then uploads as an
-  override.
+- TV specials: accept season 0 for copies and wishlist entries (TMDB files
+  specials as season 0), with "Specials" or "S" typed in a season field
+  meaning season 0, and "Specials" shown in season columns and summaries.
+- Lookup on the edit form, using the stored provider ID.
+- Cover art: fetch and store on disk by content hash, then uploads.
 - UPC lookup for kinds with a decent barcode source (MusicBrainz, Open
   Library), then camera scanning.
 - Built-in OIDC.
