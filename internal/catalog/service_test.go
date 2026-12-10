@@ -1,0 +1,248 @@
+package catalog_test
+
+import (
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"github.com/alecthomas/assert/v2"
+
+	"github.com/belak/magpie/internal/catalog"
+	"github.com/belak/magpie/internal/kind/movie"
+	"github.com/belak/magpie/internal/kind/music"
+	"github.com/belak/magpie/internal/kind/other"
+	"github.com/belak/magpie/internal/kind/tv"
+	"github.com/belak/magpie/internal/store"
+)
+
+func newService(t *testing.T) (*catalog.Service, catalog.Household) {
+	t.Helper()
+	svc := catalog.NewService(store.OpenTest(t), catalog.NewRegistry(
+		movie.New(), tv.New(), music.New(), other.New()))
+	h, err := svc.CreateHousehold(t.Context(), "Kaleb & Sereina")
+	assert.NoError(t, err)
+	return svc, h
+}
+
+func addMovie(t *testing.T, svc *catalog.Service, title string) catalog.Item {
+	t.Helper()
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: title}, nil, nil)
+	assert.NoError(t, err)
+	return item
+}
+
+func search(t *testing.T, svc *catalog.Service, text string) []string {
+	t.Helper()
+	views, err := svc.Search(t.Context(), catalog.SearchQuery{Text: text})
+	assert.NoError(t, err)
+	titles := []string{}
+	for _, v := range views {
+		titles = append(titles, v.Item.Title)
+	}
+	return titles
+}
+
+func fieldOf(t *testing.T, err error) string {
+	t.Helper()
+	var verr *catalog.ValidationError
+	assert.True(t, errors.As(err, &verr), "want ValidationError, got %v", err)
+	return verr.Field
+}
+
+func TestCreateAndGetItem(t *testing.T) {
+	svc, h := newService(t)
+	year := int64(2012)
+	item, err := svc.CreateItem(t.Context(),
+		catalog.ItemInput{Kind: "movie", Title: " 007: Skyfall ", Year: &year},
+		&catalog.CopyInput{HouseholdID: h.ID, Format: "Blu-ray", Details: json.RawMessage(`{"ripped":true}`)},
+		nil)
+	assert.NoError(t, err)
+
+	view, err := svc.GetItem(t.Context(), item.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, "007: Skyfall", view.Item.Title)
+	assert.Equal(t, int64(2012), *view.Item.Year)
+	assert.Equal(t, 1, len(view.Copies))
+	assert.Equal(t, "Blu-ray", view.Copies[0].Format)
+	assert.Equal(t, `{"ripped":true}`, string(view.Copies[0].Details))
+}
+
+func TestCreateItemDefaultsSortTitle(t *testing.T) {
+	svc, _ := newService(t)
+	firm := addMovie(t, svc, "The Firm")
+	assert.Equal(t, "Firm", firm.SortTitle)
+
+	hp, err := svc.CreateItem(t.Context(), catalog.ItemInput{
+		Kind: "movie", Title: "Harry Potter and the Sorcerer's Stone", SortTitle: "Harry Potter 1",
+	}, nil, nil)
+	assert.NoError(t, err)
+	assert.Equal(t, "Harry Potter 1", hp.SortTitle)
+}
+
+func TestCreateItemValidation(t *testing.T) {
+	svc, h := newService(t)
+	year := int64(99)
+	cases := []struct {
+		field string
+		in    catalog.ItemInput
+		copy  *catalog.CopyInput
+	}{
+		{"title", catalog.ItemInput{Kind: "movie", Title: "  "}, nil},
+		{"kind", catalog.ItemInput{Kind: "book", Title: "x"}, nil},
+		{"year", catalog.ItemInput{Kind: "movie", Title: "x", Year: &year}, nil},
+		{"format", catalog.ItemInput{Kind: "movie", Title: "x"},
+			&catalog.CopyInput{HouseholdID: h.ID, Format: "Laserdisc"}},
+		{"details", catalog.ItemInput{Kind: "movie", Title: "x", Details: json.RawMessage(`{"x":1}`)}, nil},
+	}
+	for _, c := range cases {
+		_, err := svc.CreateItem(t.Context(), c.in, c.copy, nil)
+		assert.Equal(t, c.field, fieldOf(t, err))
+	}
+	assert.Equal(t, []string{}, search(t, svc, ""))
+}
+
+func TestUpdateItemRejectsKindChange(t *testing.T) {
+	svc, _ := newService(t)
+	item := addMovie(t, svc, "Romanza")
+	_, err := svc.UpdateItem(t.Context(), item.ID, catalog.ItemInput{Kind: "music", Title: "Romanza"})
+	assert.Equal(t, "kind", fieldOf(t, err))
+}
+
+func TestDeleteItemCascades(t *testing.T) {
+	svc, h := newService(t)
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Rocky IV"},
+		&catalog.CopyInput{HouseholdID: h.ID, Format: "DVD"},
+		&catalog.WantInput{HouseholdID: h.ID, Note: "Blu-ray"})
+	assert.NoError(t, err)
+
+	assert.NoError(t, svc.DeleteItem(t.Context(), item.ID))
+	_, err = svc.GetItem(t.Context(), item.ID)
+	assert.IsError(t, err, catalog.ErrNotFound)
+	assert.Equal(t, []string{}, search(t, svc, "rocky"))
+	assert.IsError(t, svc.DeleteItem(t.Context(), item.ID), catalog.ErrNotFound)
+}
+
+func TestDeleteLastCopyKeepsItem(t *testing.T) {
+	svc, h := newService(t)
+	item := addMovie(t, svc, "Over the Top")
+	c, err := svc.AddCopy(t.Context(), item.ID, catalog.CopyInput{HouseholdID: h.ID, Format: "DVD"})
+	assert.NoError(t, err)
+
+	assert.NoError(t, svc.DeleteCopy(t.Context(), c.ID))
+	view, err := svc.GetItem(t.Context(), item.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, 0, len(view.Copies))
+}
+
+func TestUpdateCopy(t *testing.T) {
+	svc, h := newService(t)
+	item := addMovie(t, svc, "Falling Down")
+	c, err := svc.AddCopy(t.Context(), item.ID, catalog.CopyInput{HouseholdID: h.ID, Format: "DVD"})
+	assert.NoError(t, err)
+	c, err = svc.UpdateCopy(t.Context(), c.ID, catalog.CopyInput{
+		HouseholdID: h.ID, Format: "Blu-ray", Details: json.RawMessage(`{"ripped":true}`)})
+	assert.NoError(t, err)
+	assert.Equal(t, "Blu-ray", c.Format)
+	_, err = svc.UpdateCopy(t.Context(), c.ID, catalog.CopyInput{HouseholdID: h.ID, Format: "8-track"})
+	assert.Equal(t, "format", fieldOf(t, err))
+}
+
+func TestSetWantUpserts(t *testing.T) {
+	svc, h := newService(t)
+	item := addMovie(t, svc, "The Firm")
+	_, err := svc.SetWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: h.ID, Note: "any"})
+	assert.NoError(t, err)
+	_, err = svc.SetWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: h.ID, Note: "Blu-ray"})
+	assert.NoError(t, err)
+
+	view, err := svc.GetItem(t.Context(), item.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, 1, len(view.Wants))
+	assert.Equal(t, "Blu-ray", view.Wants[0].Note)
+
+	assert.NoError(t, svc.DeleteWant(t.Context(), item.ID, h.ID))
+	view, err = svc.GetItem(t.Context(), item.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, 0, len(view.Wants))
+}
+
+func TestSearchFindsPartialAndAccentless(t *testing.T) {
+	svc, _ := newService(t)
+	addMovie(t, svc, "Harry Potter and the Sorcerer's Stone")
+	addMovie(t, svc, "Pokémon: The First Movie")
+	addMovie(t, svc, "007: Skyfall")
+
+	assert.Equal(t, []string{"Harry Potter and the Sorcerer's Stone"}, search(t, svc, "harry pot"))
+	assert.Equal(t, []string{"Pokémon: The First Movie"}, search(t, svc, "pokemon"))
+	assert.Equal(t, []string{"007: Skyfall"}, search(t, svc, "skyfall"))
+}
+
+func TestSearchFindsArtistAndNotes(t *testing.T) {
+	svc, _ := newService(t)
+	_, err := svc.CreateItem(t.Context(), catalog.ItemInput{
+		Kind: "music", Title: "Swingin' the Campus",
+		Details: json.RawMessage(`{"artist":"Jonathan Stout"}`),
+	}, nil, nil)
+	assert.NoError(t, err)
+	_, err = svc.CreateItem(t.Context(), catalog.ItemInput{
+		Kind: "movie", Title: "VeggieTales: Abe and the Amazing Promise",
+		Notes: "Combo with Tomato Sawyer",
+	}, nil, nil)
+	assert.NoError(t, err)
+
+	assert.Equal(t, []string{"Swingin' the Campus"}, search(t, svc, "stout"))
+	assert.Equal(t, []string{"VeggieTales: Abe and the Amazing Promise"}, search(t, svc, "tomato sawyer"))
+}
+
+func TestSearchAfterUpdate(t *testing.T) {
+	svc, _ := newService(t)
+	item := addMovie(t, svc, "Elouse Goes to School")
+	_, err := svc.UpdateItem(t.Context(), item.ID, catalog.ItemInput{Kind: "movie", Title: "Eloise Goes to School"})
+	assert.NoError(t, err)
+	assert.Equal(t, []string{}, search(t, svc, "elouse"))
+	assert.Equal(t, []string{"Eloise Goes to School"}, search(t, svc, "eloise"))
+}
+
+func TestSearchFilters(t *testing.T) {
+	svc, h := newService(t)
+	dan, err := svc.CreateHousehold(t.Context(), "Dan")
+	assert.NoError(t, err)
+	_, err = svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Rocky IV"},
+		&catalog.CopyInput{HouseholdID: dan.ID, Format: "DVD"}, nil)
+	assert.NoError(t, err)
+	_, err = svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "music", Title: "Romanza"},
+		&catalog.CopyInput{HouseholdID: h.ID, Format: "CD"}, nil)
+	assert.NoError(t, err)
+
+	views, err := svc.Search(t.Context(), catalog.SearchQuery{HouseholdID: dan.ID})
+	assert.NoError(t, err)
+	assert.Equal(t, 1, len(views))
+	assert.Equal(t, "Rocky IV", views[0].Item.Title)
+
+	views, err = svc.Search(t.Context(), catalog.SearchQuery{Kind: "music"})
+	assert.NoError(t, err)
+	assert.Equal(t, 1, len(views))
+	assert.Equal(t, "Romanza", views[0].Item.Title)
+}
+
+func TestEnsureUser(t *testing.T) {
+	svc, h := newService(t)
+	u, err := svc.EnsureUser(t.Context(), "sub-1", "a@example.com", "kaleb")
+	assert.NoError(t, err)
+	assert.Zero(t, u.HouseholdID)
+
+	assert.NoError(t, svc.SetUserHousehold(t.Context(), u.ID, h.ID))
+	again, err := svc.EnsureUser(t.Context(), "sub-1", "b@example.com", "kaleb")
+	assert.NoError(t, err)
+	assert.Equal(t, u.ID, again.ID)
+	assert.Equal(t, "b@example.com", again.Email)
+	assert.Equal(t, h.ID, *again.HouseholdID)
+}
+
+func TestHouseholdNameRequired(t *testing.T) {
+	svc, _ := newService(t)
+	_, err := svc.CreateHousehold(t.Context(), " ")
+	assert.Equal(t, "name", fieldOf(t, err))
+	_, err = svc.CreateHousehold(t.Context(), "Kaleb & Sereina")
+	assert.Equal(t, "name", fieldOf(t, err))
+}

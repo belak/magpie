@@ -1,0 +1,483 @@
+package catalog
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/belak/magpie/internal/store"
+	"github.com/belak/magpie/internal/store/db"
+)
+
+// Service reads and writes the catalog, validating kind data through the
+// registry.
+type Service struct {
+	db    *sql.DB
+	kinds *Registry
+}
+
+// NewService builds a Service over an opened, migrated database.
+func NewService(database *sql.DB, kinds *Registry) *Service {
+	return &Service{db: database, kinds: kinds}
+}
+
+// ItemInput is what a person edits on an item.
+type ItemInput struct {
+	Kind      string
+	Title     string
+	SortTitle string // "" means derive from Title
+	Year      *int64
+	Notes     string
+	Details   json.RawMessage
+}
+
+// CopyInput is what a person edits on a copy.
+type CopyInput struct {
+	HouseholdID int64
+	Format      string
+	Notes       string
+	Details     json.RawMessage
+}
+
+// WantInput is what a person edits on a want.
+type WantInput struct {
+	HouseholdID int64
+	Note        string
+	Details     json.RawMessage
+}
+
+// SearchQuery filters Search. Zero values mean no filter.
+type SearchQuery struct {
+	Text        string
+	Kind        string
+	HouseholdID int64
+	Limit       int // 0 means 50
+}
+
+// Households lists every household by name.
+func (s *Service) Households(ctx context.Context) ([]Household, error) {
+	rows, err := db.New(s.db).ListHouseholds(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list households: %w", err)
+	}
+	out := make([]Household, len(rows))
+	for i, r := range rows {
+		out[i] = Household{ID: r.ID, Name: r.Name}
+	}
+	return out, nil
+}
+
+// CreateHousehold adds a household with a unique name.
+func (s *Service) CreateHousehold(ctx context.Context, name string) (Household, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return Household{}, &ValidationError{Field: "name", Message: "a name is required"}
+	}
+	row, err := db.New(s.db).CreateHousehold(ctx, name)
+	if store.IsUniqueViolation(err) {
+		return Household{}, &ValidationError{Field: "name", Message: "that name is taken"}
+	}
+	if err != nil {
+		return Household{}, fmt.Errorf("create household: %w", err)
+	}
+	return Household{ID: row.ID, Name: row.Name}, nil
+}
+
+// EnsureUser returns the user for an OIDC subject, creating it on first
+// sight and refreshing email and name otherwise.
+func (s *Service) EnsureUser(ctx context.Context, subject, email, name string) (User, error) {
+	q := db.New(s.db)
+	row, err := q.GetUserBySubject(ctx, subject)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		row, err = q.CreateUser(ctx, db.CreateUserParams{Subject: subject, Email: email, Name: name})
+	case err == nil && (row.Email != email || row.Name != name):
+		row, err = q.UpdateUserProfile(ctx, db.UpdateUserProfileParams{Email: email, Name: name, ID: row.ID})
+	}
+	if err != nil {
+		return User{}, fmt.Errorf("ensure user: %w", err)
+	}
+	return User{
+		ID: row.ID, Subject: row.Subject, Email: row.Email, Name: row.Name,
+		HouseholdID: row.HouseholdID,
+	}, nil
+}
+
+// SetUserHousehold moves a user into a household.
+func (s *Service) SetUserHousehold(ctx context.Context, userID, householdID int64) error {
+	q := db.New(s.db)
+	if err := s.checkHousehold(ctx, q, householdID); err != nil {
+		return err
+	}
+	if err := q.SetUserHousehold(ctx, db.SetUserHouseholdParams{HouseholdID: &householdID, ID: userID}); err != nil {
+		return fmt.Errorf("set user household: %w", err)
+	}
+	return nil
+}
+
+// CreateItem adds an item, optionally with a first copy and a want, in one
+// transaction.
+func (s *Service) CreateItem(ctx context.Context, in ItemInput, first *CopyInput, want *WantInput) (Item, error) {
+	kind, err := s.kind(in.Kind)
+	if err != nil {
+		return Item{}, err
+	}
+	params, err := itemParams(kind, in)
+	if err != nil {
+		return Item{}, err
+	}
+
+	var item Item
+	err = s.tx(ctx, func(tx *sql.Tx, q *db.Queries) error {
+		row, err := q.CreateItem(ctx, db.CreateItemParams{
+			Kind: kind.Name(), Title: params.Title, SortTitle: params.SortTitle,
+			Year: params.Year, Notes: params.Notes, Details: string(params.Details),
+		})
+		if err != nil {
+			return fmt.Errorf("create item: %w", err)
+		}
+		item = itemFromRow(row)
+
+		if first != nil {
+			if _, err := s.addCopy(ctx, q, kind, item.ID, *first); err != nil {
+				return err
+			}
+		}
+		if want != nil {
+			if _, err := s.setWant(ctx, q, kind, item.ID, *want); err != nil {
+				return err
+			}
+		}
+		return s.index(ctx, tx, kind, item)
+	})
+	return item, err
+}
+
+// UpdateItem changes an item's fields. Its kind can't change.
+func (s *Service) UpdateItem(ctx context.Context, id int64, in ItemInput) (Item, error) {
+	var item Item
+	err := s.tx(ctx, func(tx *sql.Tx, q *db.Queries) error {
+		existing, err := q.GetItem(ctx, id)
+		if err != nil {
+			return notFound(err, "get item")
+		}
+		if in.Kind != existing.Kind {
+			return &ValidationError{Field: "kind", Message: "the kind of an item can't change"}
+		}
+		kind, err := s.kind(existing.Kind)
+		if err != nil {
+			return err
+		}
+		params, err := itemParams(kind, in)
+		if err != nil {
+			return err
+		}
+
+		row, err := q.UpdateItem(ctx, db.UpdateItemParams{
+			Title: params.Title, SortTitle: params.SortTitle, Year: params.Year,
+			Notes: params.Notes, Details: string(params.Details), ID: id,
+		})
+		if err != nil {
+			return fmt.Errorf("update item: %w", err)
+		}
+		item = itemFromRow(row)
+		return s.index(ctx, tx, kind, item)
+	})
+	return item, err
+}
+
+// DeleteItem removes an item with its copies, wants, and search text.
+func (s *Service) DeleteItem(ctx context.Context, id int64) error {
+	return s.tx(ctx, func(tx *sql.Tx, q *db.Queries) error {
+		n, err := q.DeleteItem(ctx, id)
+		if err != nil {
+			return fmt.Errorf("delete item: %w", err)
+		}
+		if n == 0 {
+			return ErrNotFound
+		}
+		return store.UnindexItem(ctx, tx, id)
+	})
+}
+
+// GetItem returns an item with its copies and wants.
+func (s *Service) GetItem(ctx context.Context, id int64) (ItemView, error) {
+	q := db.New(s.db)
+	row, err := q.GetItem(ctx, id)
+	if err != nil {
+		return ItemView{}, notFound(err, "get item")
+	}
+	copyRows, err := q.ListCopiesForItem(ctx, id)
+	if err != nil {
+		return ItemView{}, fmt.Errorf("list copies: %w", err)
+	}
+	wantRows, err := q.ListWantsForItem(ctx, id)
+	if err != nil {
+		return ItemView{}, fmt.Errorf("list wants: %w", err)
+	}
+
+	view := ItemView{Item: itemFromRow(row)}
+	for _, r := range copyRows {
+		view.Copies = append(view.Copies, copyFromRow(r))
+	}
+	for _, r := range wantRows {
+		view.Wants = append(view.Wants, wantFromRow(r))
+	}
+	return view, nil
+}
+
+// GetCopy returns one copy.
+func (s *Service) GetCopy(ctx context.Context, id int64) (Copy, error) {
+	row, err := db.New(s.db).GetCopy(ctx, id)
+	if err != nil {
+		return Copy{}, notFound(err, "get copy")
+	}
+	return copyFromRow(row), nil
+}
+
+// AddCopy adds a copy of an item.
+func (s *Service) AddCopy(ctx context.Context, itemID int64, in CopyInput) (Copy, error) {
+	q := db.New(s.db)
+	kind, err := s.itemKind(ctx, q, itemID)
+	if err != nil {
+		return Copy{}, err
+	}
+	return s.addCopy(ctx, q, kind, itemID, in)
+}
+
+// UpdateCopy changes a copy.
+func (s *Service) UpdateCopy(ctx context.Context, id int64, in CopyInput) (Copy, error) {
+	q := db.New(s.db)
+	existing, err := q.GetCopy(ctx, id)
+	if err != nil {
+		return Copy{}, notFound(err, "get copy")
+	}
+	kind, err := s.itemKind(ctx, q, existing.ItemID)
+	if err != nil {
+		return Copy{}, err
+	}
+	format, details, err := s.copyParams(ctx, q, kind, in)
+	if err != nil {
+		return Copy{}, err
+	}
+	row, err := q.UpdateCopy(ctx, db.UpdateCopyParams{
+		HouseholdID: in.HouseholdID, Format: format, Notes: strings.TrimSpace(in.Notes),
+		Details: string(details), ID: id,
+	})
+	if err != nil {
+		return Copy{}, fmt.Errorf("update copy: %w", err)
+	}
+	return copyFromRow(row), nil
+}
+
+// DeleteCopy removes a copy. The item stays, even if it was the last copy.
+func (s *Service) DeleteCopy(ctx context.Context, id int64) error {
+	n, err := db.New(s.db).DeleteCopy(ctx, id)
+	if err != nil {
+		return fmt.Errorf("delete copy: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetWant creates or replaces a household's want for an item.
+func (s *Service) SetWant(ctx context.Context, itemID int64, in WantInput) (Want, error) {
+	q := db.New(s.db)
+	kind, err := s.itemKind(ctx, q, itemID)
+	if err != nil {
+		return Want{}, err
+	}
+	return s.setWant(ctx, q, kind, itemID, in)
+}
+
+// DeleteWant removes a household's want for an item.
+func (s *Service) DeleteWant(ctx context.Context, itemID, householdID int64) error {
+	n, err := db.New(s.db).DeleteWant(ctx, db.DeleteWantParams{ItemID: itemID, HouseholdID: householdID})
+	if err != nil {
+		return fmt.Errorf("delete want: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// Search finds items by text, kind, and owning household.
+func (s *Service) Search(ctx context.Context, sq SearchQuery) ([]ItemView, error) {
+	if sq.Limit == 0 {
+		sq.Limit = 50
+	}
+	ids, err := store.SearchItemIDs(ctx, s.db, store.SearchFilter{
+		Text: sq.Text, Kind: sq.Kind, HouseholdID: sq.HouseholdID, Limit: sq.Limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	views := make([]ItemView, 0, len(ids))
+	for _, id := range ids {
+		view, err := s.GetItem(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		views = append(views, view)
+	}
+	return views, nil
+}
+
+func (s *Service) kind(name string) (Kind, error) {
+	k, ok := s.kinds.Get(name)
+	if !ok {
+		return nil, &ValidationError{Field: "kind", Message: fmt.Sprintf("unknown kind %q", name)}
+	}
+	return k, nil
+}
+
+func (s *Service) itemKind(ctx context.Context, q *db.Queries, itemID int64) (Kind, error) {
+	row, err := q.GetItem(ctx, itemID)
+	if err != nil {
+		return nil, notFound(err, "get item")
+	}
+	return s.kind(row.Kind)
+}
+
+func (s *Service) checkHousehold(ctx context.Context, q *db.Queries, id int64) error {
+	if _, err := q.GetHousehold(ctx, id); errors.Is(err, sql.ErrNoRows) {
+		return &ValidationError{Field: "household", Message: "unknown household"}
+	} else if err != nil {
+		return fmt.Errorf("get household: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) copyParams(ctx context.Context, q *db.Queries, kind Kind, in CopyInput) (*string, json.RawMessage, error) {
+	if err := s.checkHousehold(ctx, q, in.HouseholdID); err != nil {
+		return nil, nil, err
+	}
+	var format *string
+	if in.Format != "" {
+		if !slices.Contains(kind.Formats(), in.Format) {
+			return nil, nil, &ValidationError{Field: "format", Message: fmt.Sprintf("%q isn't a %s format", in.Format, kind.Label())}
+		}
+		format = &in.Format
+	}
+	details, err := kind.ValidateCopy(in.Details)
+	if err != nil {
+		return nil, nil, err
+	}
+	return format, details, nil
+}
+
+func (s *Service) addCopy(ctx context.Context, q *db.Queries, kind Kind, itemID int64, in CopyInput) (Copy, error) {
+	format, details, err := s.copyParams(ctx, q, kind, in)
+	if err != nil {
+		return Copy{}, err
+	}
+	row, err := q.CreateCopy(ctx, db.CreateCopyParams{
+		ItemID: itemID, HouseholdID: in.HouseholdID, Format: format,
+		Notes: strings.TrimSpace(in.Notes), Details: string(details),
+	})
+	if err != nil {
+		return Copy{}, fmt.Errorf("create copy: %w", err)
+	}
+	return copyFromRow(row), nil
+}
+
+func (s *Service) setWant(ctx context.Context, q *db.Queries, kind Kind, itemID int64, in WantInput) (Want, error) {
+	if err := s.checkHousehold(ctx, q, in.HouseholdID); err != nil {
+		return Want{}, err
+	}
+	details, err := kind.ValidateWant(in.Details)
+	if err != nil {
+		return Want{}, err
+	}
+	row, err := q.UpsertWant(ctx, db.UpsertWantParams{
+		ItemID: itemID, HouseholdID: in.HouseholdID,
+		Note: strings.TrimSpace(in.Note), Details: string(details),
+	})
+	if err != nil {
+		return Want{}, fmt.Errorf("set want: %w", err)
+	}
+	return wantFromRow(row), nil
+}
+
+func (s *Service) index(ctx context.Context, tx *sql.Tx, kind Kind, item Item) error {
+	text := append([]string{item.Title, item.SortTitle, item.Notes}, kind.SearchText(item.Details)...)
+	return store.IndexItem(ctx, tx, item.ID, strings.Join(text, "\n"))
+}
+
+func (s *Service) tx(ctx context.Context, fn func(*sql.Tx, *db.Queries) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if err := fn(tx, db.New(tx)); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit transaction: %w", err)
+	}
+	return nil
+}
+
+// itemParams validates and normalizes an ItemInput for kind.
+func itemParams(kind Kind, in ItemInput) (ItemInput, error) {
+	in.Title = strings.TrimSpace(in.Title)
+	if in.Title == "" {
+		return in, &ValidationError{Field: "title", Message: "a title is required"}
+	}
+	in.SortTitle = strings.TrimSpace(in.SortTitle)
+	if in.SortTitle == "" {
+		in.SortTitle = SortTitle(in.Title)
+	}
+	if in.Year != nil && (*in.Year < 1000 || *in.Year > 9999) {
+		return in, &ValidationError{Field: "year", Message: "use a four-digit year"}
+	}
+	in.Notes = strings.TrimSpace(in.Notes)
+
+	details, err := kind.ValidateDetails(in.Details)
+	if err != nil {
+		return in, err
+	}
+	in.Details = details
+	return in, nil
+}
+
+func notFound(err error, op string) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	return fmt.Errorf("%s: %w", op, err)
+}
+
+func itemFromRow(r db.Item) Item {
+	return Item{
+		ID: r.ID, Kind: r.Kind, Title: r.Title, SortTitle: r.SortTitle,
+		Year: r.Year, Notes: r.Notes, Details: json.RawMessage(r.Details),
+	}
+}
+
+func copyFromRow(r db.Copy) Copy {
+	c := Copy{
+		ID: r.ID, ItemID: r.ItemID, HouseholdID: r.HouseholdID,
+		Notes: r.Notes, Details: json.RawMessage(r.Details),
+	}
+	if r.Format != nil {
+		c.Format = *r.Format
+	}
+	return c
+}
+
+func wantFromRow(r db.Want) Want {
+	return Want{
+		ID: r.ID, ItemID: r.ItemID, HouseholdID: r.HouseholdID,
+		Note: r.Note, Details: json.RawMessage(r.Details),
+	}
+}
