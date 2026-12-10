@@ -13,21 +13,7 @@ templ wishPage(d wishFormData) {
 		<section class="panel dashed">
 			<header><span>Looking for</span></header>
 			<div class="body">
-				<div class="field">
-					<label>
-						For
-						<select name="household_id">
-							for _, h := range d.Households {
-								<option value={ strconv.FormatInt(h.ID, 10) } selected?={ h.ID == d.HouseholdID }>{ h.Name }</option>
-							}
-						</select>
-					</label>
-					@ui.FieldError(d.Errors["household"])
-				</div>
-				<div class="field">
-					<label>Note <input type="text" name="want_note" value={ d.Note } placeholder="Blu-ray"/></label>
-				</div>
-				@d.Form.WantFields(d.Item, d.Details, d.Errors["want_details"])
+				@wishFields(d)
 			</div>
 		</section>
 		if d.WishID == 0 {
@@ -39,4 +25,40 @@ templ wishPage(d wishFormData) {
 	if d.WishID != 0 {
 		<p><a class="danger-link" href={ templ.SafeURL(wishURL(d.WishID, "/delete")) }>Remove from the wishlist</a></p>
 	}
+}
+
+// wishFields are a wishlist entry's fields, using labels that wrap their
+// inputs so an inline row never clashes on element IDs.
+templ wishFields(d wishFormData) {
+	<div class="field">
+		<label>
+			For
+			<select name="household_id">
+				for _, h := range d.Households {
+					<option value={ strconv.FormatInt(h.ID, 10) } selected?={ h.ID == d.HouseholdID }>{ h.Name }</option>
+				}
+			</select>
+		</label>
+		@ui.FieldError(d.Errors["household"])
+	</div>
+	<div class="field">
+		<label>Note <input type="text" name="want_note" value={ d.Note } placeholder="Blu-ray"/></label>
+	</div>
+	@d.Form.WantFields(d.Item, d.Details, d.Errors["want_details"])
+}
+
+// wishEditRow is the inline editor for a new wishlist entry.
+templ wishEditRow(d wishFormData) {
+	<tr>
+		<td colspan={ strconv.Itoa(d.Columns) }>
+			<form method="post" action={ templ.SafeURL(d.Action) } hx-post={ d.Action } hx-target="#wishlist" hx-swap="outerHTML">
+				@formError(d.Errors.otherThan("household", "want_details"))
+				@wishFields(d)
+				<div class="inline-actions">
+					<button type="submit" class="primary">Save</button>
+					@cancelLink(d.Item.ID, "wishlist")
+				</div>
+			</form>
+		</td>
+	</tr>
 }

@@ -76,7 +76,18 @@ templ copyPage(d copyFormData) {
 	}
 }
 
-// copyEditRow is the inline editor that replaces a CopyRow.
+// cancelLink closes an inline editor by reloading its panel, or goes back
+// to the item page without htmx.
+templ cancelLink(itemID int64, panel string) {
+	<a
+		href={ itemURL(itemID, "") }
+		hx-get={ itemPath(itemID, "?panel="+panel) }
+		hx-target={ "#" + panel }
+		hx-swap="outerHTML"
+	>Cancel</a>
+}
+
+// copyEditRow is the inline editor for a new or existing copy.
 templ copyEditRow(d copyFormData) {
 	<tr>
 		<td colspan={ strconv.Itoa(d.Columns) }>
@@ -84,8 +95,10 @@ templ copyEditRow(d copyFormData) {
 				@copyFields(d)
 				<div class="inline-actions">
 					<button type="submit" class="primary">Save</button>
-					<a href={ itemURL(d.Item.ID, "") }>Cancel</a>
-					<a class="danger-link" href={ templ.SafeURL(d.Action + "/delete") }>Delete copy</a>
+					@cancelLink(d.Item.ID, "copies")
+					if !d.adding() {
+						<a class="danger-link" href={ templ.SafeURL(d.Action + "/delete") }>Delete copy</a>
+					}
 				</div>
 			</form>
 		</td>

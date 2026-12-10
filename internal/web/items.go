@@ -70,6 +70,14 @@ func (d itemPageData) copyColumns() int {
 	return n
 }
 
+// wishColumns is how many columns the wishlist table has.
+func (d itemPageData) wishColumns() int {
+	if d.seasonal() {
+		return 4
+	}
+	return 3
+}
+
 // groupOf finds the group holding a copy.
 func (d itemPageData) groupOf(c catalog.Copy) catalog.Group {
 	for _, g := range d.Groups {
@@ -140,6 +148,17 @@ func (s *server) itemPage(w http.ResponseWriter, r *http.Request) {
 	data, ok := s.loadItem(w, r)
 	if !ok {
 		return
+	}
+	// An htmx Cancel asks for one panel back.
+	if isHTMX(r) {
+		switch r.URL.Query().Get("panel") {
+		case "copies":
+			s.render(w, r, http.StatusOK, copiesPanel(data))
+			return
+		case "wishlist":
+			s.render(w, r, http.StatusOK, wishlistPanel(data))
+			return
+		}
 	}
 	s.render(w, r, http.StatusOK, s.page(r, data.View.Item.Title, itemPage(data)))
 }

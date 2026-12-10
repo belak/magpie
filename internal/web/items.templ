@@ -20,13 +20,79 @@ templ itemPage(d itemPageData) {
 		{ metaLine(d.View.Item, d.Kind) } · <a href={ itemURL(d.View.Item.ID, "/edit") }>Edit</a>
 	</p>
 	@copiesPanel(d)
-	<section class="panel dashed">
-		@panelHeader("Wishlist", addURL("wishlist", d.View.Item.ID, 0), "Add")
-		if len(d.View.Wants) == 0 {
-			<div class="body"><p class="muted">Nothing on the wishlist.</p></div>
-		} else {
-			<div class="table-scroll">
-				<table>
+	@wishlistPanel(d)
+	if d.View.Item.Notes != "" {
+		<section class="panel">
+			<header><span>Notes</span></header>
+			<div class="body"><p>{ d.View.Item.Notes }</p></div>
+		</section>
+	}
+}
+
+// addLink opens a new-row editor in place with htmx, or the add page
+// without it. target and swap say where the row goes.
+templ addLink(href templ.SafeURL, target, swap string) {
+	<a href={ href } hx-get={ string(href) } hx-target={ target } hx-swap={ swap }>Add</a>
+}
+
+// copiesPanel is the copies table. Saving an inline edit or a new copy
+// swaps the whole panel, since a copy can move between seasons.
+templ copiesPanel(d itemPageData) {
+	<section class="panel" id="copies">
+		<header>
+			<span>Copies</span>
+			@addLink(addURL("collection", d.View.Item.ID, 0), "#copies tbody", "beforeend")
+		</header>
+		<div class="table-scroll">
+			<table>
+				<thead>
+					<tr>
+						if d.seasonal() {
+							<th>S</th>
+						}
+						<th>Format</th>
+						if d.tracksRipped() {
+							<th>Ripped</th>
+						}
+						<th>Owner</th>
+						<th></th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, g := range d.Groups {
+						for _, c := range g.Copies {
+							@CopyRow(d, g, c)
+						}
+						if len(g.Copies) == 0 && g.Season > 0 {
+							<tr>
+								<td>{ g.Label }</td>
+								<td colspan={ strconv.Itoa(d.copyColumns() - 2) }>—</td>
+								<td class="actions">
+									@addLink(addURL("collection", d.View.Item.ID, g.Season), "closest tr", "outerHTML")
+								</td>
+							</tr>
+						}
+					}
+					if len(d.View.Copies) == 0 && !d.hasSeasonRows() {
+						<tr><td colspan={ strconv.Itoa(d.copyColumns()) } class="muted">Not owned yet.</td></tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	</section>
+}
+
+// wishlistPanel is the wishlist table. It always has a body, so a new row
+// has somewhere to go even when the list is empty.
+templ wishlistPanel(d itemPageData) {
+	<section class="panel dashed" id="wishlist">
+		<header>
+			<span>Wishlist</span>
+			@addLink(addURL("wishlist", d.View.Item.ID, 0), "#wishlist tbody", "beforeend")
+		</header>
+		<div class="table-scroll">
+			<table>
+				<thead>
 					<tr>
 						if d.seasonal() {
 							<th>S</th>
@@ -35,6 +101,8 @@ templ itemPage(d itemPageData) {
 						<th>For</th>
 						<th></th>
 					</tr>
+				</thead>
+				<tbody>
 					for _, g := range d.Groups {
 						for _, w := range g.Wants {
 							<tr>
@@ -47,50 +115,10 @@ templ itemPage(d itemPageData) {
 							</tr>
 						}
 					}
-				</table>
-			</div>
-		}
-	</section>
-	if d.View.Item.Notes != "" {
-		<section class="panel">
-			<header><span>Notes</span></header>
-			<div class="body"><p>{ d.View.Item.Notes }</p></div>
-		</section>
-	}
-}
-
-// copiesPanel is the copies table. Saving an inline edit swaps the whole
-// panel, since a copy can move between seasons.
-templ copiesPanel(d itemPageData) {
-	<section class="panel" id="copies">
-		@panelHeader("Copies", addURL("collection", d.View.Item.ID, 0), "Add")
-		<div class="table-scroll">
-			<table>
-				<tr>
-					if d.seasonal() {
-						<th>S</th>
+					if len(d.View.Wants) == 0 {
+						<tr><td colspan={ strconv.Itoa(d.wishColumns()) } class="muted">Nothing on the wishlist.</td></tr>
 					}
-					<th>Format</th>
-					if d.tracksRipped() {
-						<th>Ripped</th>
-					}
-					<th>Owner</th>
-					<th></th>
-				</tr>
-				for _, g := range d.Groups {
-					for _, c := range g.Copies {
-						@CopyRow(d, g, c)
-					}
-					if len(g.Copies) == 0 && g.Season > 0 {
-						<tr>
-							<td>{ g.Label }</td><td colspan={ strconv.Itoa(d.copyColumns() - 2) }>—</td>
-							<td class="actions"><a href={ addURL("collection", d.View.Item.ID, g.Season) }>Add</a></td>
-						</tr>
-					}
-				}
-				if len(d.View.Copies) == 0 && !d.hasSeasonRows() {
-					<tr><td colspan={ strconv.Itoa(d.copyColumns()) } class="muted">Not owned yet.</td></tr>
-				}
+				</tbody>
 			</table>
 		</div>
 	</section>

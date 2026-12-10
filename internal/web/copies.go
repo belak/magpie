@@ -69,6 +69,10 @@ func (s *server) addCopyPage(w http.ResponseWriter, r *http.Request) {
 	}
 	data := newCopyForm(d, itemPath(d.View.Item.ID, "/copies"))
 	data.Details, _ = d.Form.ParseCopy(d.View.Item, r.URL.Query())
+	if isHTMX(r) {
+		s.render(w, r, http.StatusOK, copyEditRow(data))
+		return
+	}
 	s.render(w, r, http.StatusOK, s.page(r, data.heading(), copyPage(data)))
 }
 
@@ -84,6 +88,10 @@ func (s *server) addCopy(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		s.copyFormError(w, r, data, err)
+		return
+	}
+	if isHTMX(r) {
+		s.renderPanel(w, r, d.View.Item.ID, "copies")
 		return
 	}
 	http.Redirect(w, r, itemPath(d.View.Item.ID, ""), http.StatusSeeOther)
@@ -134,16 +142,7 @@ func (s *server) updateCopy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isHTMX(r) {
-		view, err := s.cfg.Catalog.GetItem(r.Context(), c.ItemID)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		d, ok := s.itemData(w, r, view)
-		if !ok {
-			return
-		}
-		s.render(w, r, http.StatusOK, copiesPanel(d))
+		s.renderPanel(w, r, c.ItemID, "copies")
 		return
 	}
 	http.Redirect(w, r, itemPath(c.ItemID, ""), http.StatusSeeOther)
@@ -193,4 +192,23 @@ func (s *server) copyFormError(w http.ResponseWriter, r *http.Request, data copy
 
 func itemPath(id int64, suffix string) string {
 	return "/items/" + strconv.FormatInt(id, 10) + suffix
+}
+
+// renderPanel reloads an item and renders one of its panels, for htmx
+// saves that change the table's shape.
+func (s *server) renderPanel(w http.ResponseWriter, r *http.Request, itemID int64, panel string) {
+	view, err := s.cfg.Catalog.GetItem(r.Context(), itemID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	d, ok := s.itemData(w, r, view)
+	if !ok {
+		return
+	}
+	if panel == "wishlist" {
+		s.render(w, r, http.StatusOK, wishlistPanel(d))
+		return
+	}
+	s.render(w, r, http.StatusOK, copiesPanel(d))
 }

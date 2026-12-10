@@ -19,6 +19,7 @@ type wishFormData struct {
 	Note        string
 	Details     json.RawMessage
 	Errors      formErrors
+	Columns     int // wishlist table columns, for the inline editor's colspan
 }
 
 func newWishForm(d itemPageData) wishFormData {
@@ -72,6 +73,11 @@ func (s *server) addWishPage(w http.ResponseWriter, r *http.Request) {
 	if parsed, err := d.Form.ParseWants(d.View.Item, q); err == nil && len(parsed) == 1 {
 		data.Details = parsed[0]
 	}
+	if isHTMX(r) {
+		data.Columns = d.wishColumns()
+		s.render(w, r, http.StatusOK, wishEditRow(data))
+		return
+	}
 	s.render(w, r, http.StatusOK, s.page(r, data.heading(), wishPage(data)))
 }
 
@@ -89,7 +95,12 @@ func (s *server) addWish(w http.ResponseWriter, r *http.Request) {
 		_, err = s.cfg.Catalog.AddWant(r.Context(), d.View.Item.ID, in)
 	}
 	if err != nil {
+		data.Columns = d.wishColumns()
 		s.wishFormError(w, r, data, err)
+		return
+	}
+	if isHTMX(r) {
+		s.renderPanel(w, r, d.View.Item.ID, "wishlist")
 		return
 	}
 	http.Redirect(w, r, itemPath(d.View.Item.ID, ""), http.StatusSeeOther)
@@ -179,5 +190,12 @@ func (s *server) wishFormError(w http.ResponseWriter, r *http.Request, data wish
 		return
 	}
 	data.Errors = errs
+	if isHTMX(r) && data.WishID == 0 {
+		// The form targets the whole panel; put the errors back in the row.
+		w.Header().Set("HX-Retarget", "closest tr")
+		w.Header().Set("HX-Reswap", "outerHTML")
+		s.render(w, r, http.StatusOK, wishEditRow(data))
+		return
+	}
 	s.render(w, r, http.StatusUnprocessableEntity, s.page(r, data.heading(), wishPage(data)))
 }
