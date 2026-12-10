@@ -19,6 +19,22 @@ type Kind interface {
 	SearchText(details json.RawMessage) []string
 	// Summary describes one household's copies and wants in one line.
 	Summary(item Item, copies []Copy, wants []Want) string
+	// Groups splits copies and wishlist entries into table rows: one group
+	// per season for TV, a single unlabeled group otherwise.
+	Groups(item Item, copies []Copy, wants []Want) []Group
+	// Ripped reports a copy's ripped flag, and whether the kind tracks one.
+	Ripped(copyDetails json.RawMessage) (ripped, applies bool)
+	// Byline is extra detail for an item's meta line, like a music artist.
+	Byline(details json.RawMessage) string
+}
+
+// Group is one labeled slot in an item's tables: a TV season, or the whole
+// item for kinds without seasons.
+type Group struct {
+	Label  string // "1", "2", "All"; "" for the single group
+	Season int    // for pre-filling add links; 0 when not seasonal
+	Copies []Copy
+	Wants  []Want
 }
 
 // Registry holds the known kinds in registration order.

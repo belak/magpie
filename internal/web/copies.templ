@@ -84,15 +84,6 @@ templ copyEditRow(d copyFormData) {
 	</tr>
 }
 
-// copySaved replaces the edited row and refreshes the kind's extra view
-// (the TV season table), which the copy may have changed.
-templ copySaved(d itemPageData, c catalog.Copy) {
-	@CopyRow(d, c)
-	<div id="item-extra" hx-swap-oob="true">
-		@d.Form.ItemExtra(d.View, d.ViewerID)
-	</div>
-}
-
 templ confirmPage(question, action, cancel string) {
 	<h1>{ question }</h1>
 	<form method="post" action={ templ.SafeURL(action) }>

@@ -32,9 +32,6 @@ templ itemPage(d itemPageData) {
 		}
 	</dl>
 	<p><a href={ itemURL(d.View.Item.ID, "/edit") }>Edit item</a></p>
-	<div id="item-extra">
-		@d.Form.ItemExtra(d.View, d.ViewerID)
-	</div>
 	<h2>Copies</h2>
 	if len(d.View.Copies) == 0 {
 		<p>Not owned.</p>

@@ -90,3 +90,14 @@ func (Copies) ValidateWant(raw json.RawMessage) (json.RawMessage, error) {
 func (Copies) Summary(_ catalog.Item, copies []catalog.Copy, wants []catalog.Want) string {
 	return Summary(copies, wants)
 }
+
+// Groups puts everything in one unlabeled group.
+func (Copies) Groups(_ catalog.Item, copies []catalog.Copy, wants []catalog.Want) []catalog.Group {
+	return []catalog.Group{{Copies: copies, Wants: wants}}
+}
+
+func (Copies) Ripped(raw json.RawMessage) (bool, bool) {
+	var d CopyDetails
+	_ = json.Unmarshal(raw, &d)
+	return d.Ripped, true
+}

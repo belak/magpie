@@ -139,24 +139,3 @@ func (*Kind) ParseWants(_ catalog.Item, form url.Values) ([]json.RawMessage, err
 	}
 	return out, nil
 }
-
-// ItemExtra shows the season table for one household.
-func (*Kind) ItemExtra(view catalog.ItemView, householdID int64) templ.Component {
-	var copies []catalog.Copy
-	for _, c := range view.Copies {
-		if c.HouseholdID == householdID {
-			copies = append(copies, c)
-		}
-	}
-	var wants []catalog.Want
-	for _, w := range view.Wants {
-		if w.HouseholdID == householdID {
-			wants = append(wants, w)
-		}
-	}
-	rows := SeasonRows(view.Item, copies, wants)
-	if len(rows) == 0 {
-		return templ.NopComponent
-	}
-	return seasonTable(rows)
-}

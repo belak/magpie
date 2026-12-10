@@ -35,10 +35,6 @@ func (Copies) ParseWants(catalog.Item, url.Values) ([]json.RawMessage, error) {
 	return []json.RawMessage{json.RawMessage(`{}`)}, nil
 }
 
-func (Copies) ItemExtra(catalog.ItemView, int64) templ.Component {
-	return templ.NopComponent
-}
-
 // NoDetails implements the details parts of catalog.Kind and the web
 // KindForm for kinds whose items carry no extra fields. Embed it in a kind.
 type NoDetails struct{}
@@ -48,6 +44,8 @@ func (NoDetails) ValidateDetails(raw json.RawMessage) (json.RawMessage, error) {
 }
 
 func (NoDetails) SearchText(json.RawMessage) []string { return nil }
+
+func (NoDetails) Byline(json.RawMessage) string { return "" }
 
 func (NoDetails) DetailsFields(_ json.RawMessage, errMsg string) templ.Component {
 	return ui.FieldError(errMsg)

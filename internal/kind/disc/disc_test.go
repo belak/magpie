@@ -40,3 +40,18 @@ func TestDiscValidateCopy(t *testing.T) {
 	_, err = disc.ValidateCopy(json.RawMessage(`{"seasons":[]}`))
 	assert.Error(t, err)
 }
+
+func TestGroupsDisc(t *testing.T) {
+	copies := []catalog.Copy{cp("DVD", false), cp("Blu-ray", true)}
+	wants := []catalog.Want{want("4K")}
+	groups := disc.Copies{}.Groups(catalog.Item{}, copies, wants)
+	assert.Equal(t, []catalog.Group{{Copies: copies, Wants: wants}}, groups)
+}
+
+func TestDiscRipped(t *testing.T) {
+	ripped, applies := disc.Copies{}.Ripped(json.RawMessage(`{"ripped":true}`))
+	assert.True(t, ripped)
+	assert.True(t, applies)
+	ripped, _ = disc.Copies{}.Ripped(json.RawMessage(`{}`))
+	assert.False(t, ripped)
+}

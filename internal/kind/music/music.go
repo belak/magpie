@@ -35,6 +35,13 @@ func (*Kind) ValidateDetails(raw json.RawMessage) (json.RawMessage, error) {
 	return json.Marshal(d)
 }
 
+// Byline is the artist.
+func (*Kind) Byline(details json.RawMessage) string {
+	var d Details
+	_ = json.Unmarshal(details, &d)
+	return d.Artist
+}
+
 func (*Kind) SearchText(details json.RawMessage) []string {
 	var d Details
 	if json.Unmarshal(details, &d) != nil || d.Artist == "" {

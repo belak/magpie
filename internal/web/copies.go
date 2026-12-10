@@ -108,13 +108,7 @@ func (s *server) updateCopy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isHTMX(r) {
-		view, err := s.cfg.Catalog.GetItem(r.Context(), c.ItemID)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		d.View = view
-		s.render(w, r, http.StatusOK, copySaved(d, c))
+		s.render(w, r, http.StatusOK, CopyRow(d, c))
 		return
 	}
 	http.Redirect(w, r, itemPath(c.ItemID, ""), http.StatusSeeOther)

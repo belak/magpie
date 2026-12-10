@@ -25,32 +25,37 @@ func downton() (catalog.Item, []catalog.Copy, []catalog.Want) {
 	return item, copies, wants
 }
 
-func TestSeasonRowsDownton(t *testing.T) {
-	rows := tv.SeasonRows(downton())
-	assert.Equal(t, 6, len(rows))
-	assert.Equal(t, tv.SeasonRow{Number: 4, Owned: true,
-		Formats: []string{"DVD"}, Ripped: true, Wanted: true}, rows[3])
-	assert.Equal(t, tv.SeasonRow{Number: 6, Owned: true,
-		Formats: []string{"Blu-ray"}}, rows[5])
-}
-
-func TestSeasonRowsGap(t *testing.T) {
-	item := catalog.Item{Details: json.RawMessage(`{"seasons":[1,2,3,4,5]}`)}
-	var copies []catalog.Copy
-	for _, n := range []int{1, 2, 3} {
-		copies = append(copies, catalog.Copy{Format: "DVD", Details: json.RawMessage(fmt.Sprintf(`{"season":%d,"ripped":true}`, n))})
+func TestGroupsTV(t *testing.T) {
+	item := catalog.Item{Details: json.RawMessage(`{"seasons":[1,2,3]}`)}
+	cp := func(season int, household int64) catalog.Copy {
+		return catalog.Copy{HouseholdID: household, Details: json.RawMessage(fmt.Sprintf(`{"season":%d}`, season))}
 	}
-	rows := tv.SeasonRows(item, copies, nil)
-	assert.Equal(t, 5, len(rows))
-	assert.Equal(t, tv.SeasonRow{Number: 5}, rows[4])
+	copies := []catalog.Copy{cp(1, 1), cp(1, 2), cp(3, 1)}
+	wants := []catalog.Want{
+		{HouseholdID: 1, Details: json.RawMessage(`{"season":4}`)},
+		{HouseholdID: 2, Details: json.RawMessage(`{}`)},
+	}
+	groups := tv.New().Groups(item, copies, wants)
+
+	var labels []string
+	for _, g := range groups {
+		labels = append(labels, g.Label)
+	}
+	assert.Equal(t, []string{"1", "2", "3", "4", "All"}, labels)
+	assert.Equal(t, []catalog.Copy{cp(1, 1), cp(1, 2)}, groups[0].Copies)
+	assert.Equal(t, 1, groups[0].Season)
+	assert.Equal(t, 0, len(groups[1].Copies))
+	assert.Equal(t, 2, groups[1].Season)
+	assert.Equal(t, 0, len(groups[3].Copies))
+	assert.Equal(t, 1, len(groups[3].Wants))
+	assert.Equal(t, int64(2), groups[4].Wants[0].HouseholdID)
+	assert.Equal(t, 0, groups[4].Season)
 }
 
-func TestSeasonRowsUnionWithUnknownSeason(t *testing.T) {
-	item := catalog.Item{Details: json.RawMessage(`{"seasons":[1]}`)}
-	wants := []catalog.Want{{Details: json.RawMessage(`{"season":2}`)}}
-	rows := tv.SeasonRows(item, nil, wants)
-	assert.Equal(t, 2, len(rows))
-	assert.True(t, rows[1].Wanted)
+func TestTVRipped(t *testing.T) {
+	ripped, applies := tv.New().Ripped(json.RawMessage(`{"season":1,"ripped":true}`))
+	assert.True(t, ripped)
+	assert.True(t, applies)
 }
 
 func TestRanges(t *testing.T) {

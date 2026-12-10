@@ -55,7 +55,6 @@ func TestItemPage(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
 	assert.Contains(t, body, "Downton Abbey")
-	assert.Contains(t, body, "<th>Season</th>")
 	assert.Contains(t, body, "DVD S4")
 }
 

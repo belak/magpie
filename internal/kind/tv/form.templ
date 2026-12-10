@@ -1,10 +1,6 @@
 package tv
 
-import (
-	"strings"
-
-	"github.com/belak/magpie/internal/ui"
-)
+import "github.com/belak/magpie/internal/ui"
 
 templ detailsFields(count, errMsg string) {
 	<p>
@@ -28,36 +24,4 @@ templ wantFields(seasons, errMsg string) {
 		<label>Seasons wanted <input type="text" name="want_seasons" placeholder="4" value={ seasons }/></label>
 		@ui.FieldError(errMsg)
 	</p>
-}
-
-templ seasonTable(rows []SeasonRow) {
-	<div class="table-scroll">
-		<table>
-			<thead>
-				<tr><th>Season</th><th>Owned</th><th>Format</th><th>Ripped</th><th>Wanted</th></tr>
-			</thead>
-			<tbody>
-				for _, r := range rows {
-					<tr>
-						<td>{ r.Number }</td>
-						if !r.Owned && !r.Wanted {
-							<td>–</td><td></td><td></td><td></td>
-						} else {
-							<td>{ check(r.Owned) }</td>
-							<td>{ strings.Join(r.Formats, ", ") }</td>
-							<td>{ check(r.Ripped) }</td>
-							<td>{ check(r.Wanted) }</td>
-						}
-					</tr>
-				}
-			</tbody>
-		</table>
-	</div>
-}
-
-func check(b bool) string {
-	if b {
-		return "✓"
-	}
-	return ""
 }

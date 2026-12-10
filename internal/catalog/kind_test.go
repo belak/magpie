@@ -48,6 +48,11 @@ func (k fakeKind) SearchText(json.RawMessage) []string                       { r
 func (k fakeKind) Summary(catalog.Item, []catalog.Copy, []catalog.Want) string {
 	return ""
 }
+func (k fakeKind) Groups(catalog.Item, []catalog.Copy, []catalog.Want) []catalog.Group {
+	return nil
+}
+func (k fakeKind) Ripped(json.RawMessage) (bool, bool) { return false, false }
+func (k fakeKind) Byline(json.RawMessage) string       { return "" }
 
 func TestRegistry(t *testing.T) {
 	r := catalog.NewRegistry(fakeKind{"movie"}, fakeKind{"tv"})

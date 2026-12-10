@@ -19,3 +19,8 @@ func TestMusicSearchTextAndValidation(t *testing.T) {
 	assert.Error(t, err)
 	assert.Equal(t, []string{"CD", "Vinyl", "Cassette", "Digital", "Other"}, k.Formats())
 }
+
+func TestMusicByline(t *testing.T) {
+	assert.Equal(t, "Jonathan Stout", music.New().Byline(json.RawMessage(`{"artist":"Jonathan Stout"}`)))
+	assert.Equal(t, "", music.New().Byline(json.RawMessage(`{}`)))
+}

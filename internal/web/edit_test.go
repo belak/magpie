@@ -172,8 +172,6 @@ func TestTVItemSeasonTable(t *testing.T) {
 		assert.Equal(t, http.StatusSeeOther, postForm(srv, "/items/1/copies", "sub-kaleb", c).Code)
 	}
 
-	body := get(srv, "/items/1", "sub-kaleb").Body.String()
-	assert.Contains(t, body, "<td>4</td><td>✓</td><td>DVD</td>")
 	assert.Contains(t, get(srv, "/?q=downton", "sub-kaleb").Body.String(),
 		"Yours: Blu-ray S1-2, S6 · DVD S4 · not ripped: S6")
 }
@@ -228,22 +226,4 @@ func TestBadFieldKeepsOtherKindFields(t *testing.T) {
 	assert.Contains(t, fieldBlock(t, body, "season_count"), `value="8"`)
 	assert.Contains(t, fieldBlock(t, body, "season"), `value="6"`)
 	assert.Contains(t, fieldBlock(t, body, "want_seasons"), "isn&#39;t a season number")
-}
-
-func TestInlineCopySaveUpdatesSeasonTable(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
-		Kind: "tv", Title: "Downton Abbey", Details: json.RawMessage(`{"seasons":[1,2]}`),
-	}, &catalog.CopyInput{HouseholdID: 1, Format: "DVD", Details: json.RawMessage(`{"season":1}`)}, nil)
-	assert.NoError(t, err)
-	view, err := svc.GetItem(t.Context(), item.ID)
-	assert.NoError(t, err)
-
-	form := url.Values{"household_id": {"1"}, "format": {"Blu-ray"}, "season": {"1"}, "ripped": {"on"}}
-	req := httptest.NewRequest("POST", fmt.Sprintf("/copies/%d", view.Copies[0].ID), strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("HX-Request", "true")
-	body := do(srv, req, "sub-kaleb").Body.String()
-	assert.Contains(t, body, `id="item-extra" hx-swap-oob="true"`)
-	assert.Contains(t, body, "<td>1</td><td>✓</td><td>Blu-ray</td><td>✓</td>")
 }
