@@ -309,6 +309,12 @@ ul {
   margin-bottom: var(--space);
 }
 
+.field:has([role="alert"]) input:not([type="checkbox"]),
+.field:has([role="alert"]) select,
+.field:has([role="alert"]) textarea {
+  border-color: var(--color-danger);
+}
+
 .field-row {
   display: flex;
   gap: var(--space);

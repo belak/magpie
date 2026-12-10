@@ -71,6 +71,14 @@ uppercase with a little letter spacing.
 - A row's actions are plain links in the last column, right aligned ("Edit",
   "Add").
 - A missing row (a TV season nobody owns) shows "—" in place of its values.
+- Editing a row in place replaces it with a form spanning the row: Save
+  (primary) and Cancel side by side, the delete link pushed to the right.
+
+## Lists of choices
+
+A set of one-tap choices (households to join) is a panel whose rows are
+full-width, link-colored buttons separated by the usual light rule. Use
+this when choosing posts a form; use plain links when it only navigates.
 
 ## Forms
 

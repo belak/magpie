@@ -364,6 +364,11 @@ there are more.
 
 ## Web and htmx
 
+The design pass (`2026-12-10-design-pass-design.md`) replaced the TV season
+table with one copies table, made each TV wishlist entry one season, and
+moved visual rules to `docs/style.md`; it takes precedence over this
+section where they differ.
+
 Every page works as plain links and forms. htmx improves a few places:
 
 - live search (`hx-get` with a short delay, swapping the results list and

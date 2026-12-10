@@ -6,12 +6,15 @@ format, and have we ripped it?
 
 Magpie tracks **items** (a movie, a show, an album, anything else) and the
 **copies** each household owns. Copies have a format and a ripped flag, and
-TV copies list the seasons they cover. Households can also mark items, or
-specific seasons, as wanted. The catalog is shared, so searching for
-something shows who in the family already has it.
+each TV copy is one season. Households keep a **wishlist** of items, or
+specific seasons, they're looking for. The catalog is shared, so searching
+for something shows who in the family already has it.
 
 The design lives in
-[docs/superpowers/specs/2026-12-09-magpie-design.md](docs/superpowers/specs/2026-12-09-magpie-design.md).
+[docs/superpowers/specs/2026-12-09-magpie-design.md](docs/superpowers/specs/2026-12-09-magpie-design.md),
+with the visual design and later changes in
+[docs/superpowers/specs/2026-12-10-design-pass-design.md](docs/superpowers/specs/2026-12-10-design-pass-design.md).
+How Magpie looks is written down in [docs/style.md](docs/style.md).
 
 ## Development
 
