@@ -9,10 +9,12 @@ import (
 var mbid = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // ParseRef reads a MusicBrainz link (musicbrainz.org/release-group/<id> or
-// /release/<id>) or a bare ID, taken to be a release group. entity is
+// /release/<id>) or a bare or "musicbrainz:"-prefixed ID, taken to be a
+// release group. entity is
 // "release-group" or "release"; id is lowercased.
 func ParseRef(s string) (entity, id string, ok bool) {
 	s = strings.ToLower(strings.TrimSpace(s))
+	s = strings.TrimPrefix(s, "musicbrainz:")
 	if mbid.MatchString(s) {
 		return "release-group", s, true
 	}

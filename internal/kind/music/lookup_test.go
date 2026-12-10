@@ -43,6 +43,7 @@ func TestParseRefMusic(t *testing.T) {
 		assert.True(t, l.IsRef(ref), ref)
 	}
 	assert.False(t, l.IsRef("romanza"))
+	assert.True(t, l.IsRef("musicbrainz:"+groupID))
 }
 
 func TestMusicFetchRelease(t *testing.T) {

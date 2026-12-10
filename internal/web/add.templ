@@ -13,8 +13,15 @@ templ addItemForm(d itemFormData) {
 			}
 		}
 	</nav>
+	if d.Lookup.Lookup != nil {
+		@lookupPanel(d.Lookup)
+	}
 	<form method="post" action="/items">
 		<input type="hidden" name="kind" value={ d.Kind.Name() }/>
+		if d.External != nil {
+			<input type="hidden" name="provider" value={ d.External.Provider }/>
+			<input type="hidden" name="external_id" value={ d.External.ID }/>
+		}
 		@formError(d.Errors.otherThan("title", "sort_title", "year", "details"))
 		<section class="panel">
 			<header><span>{ d.Kind.Label() }</span></header>

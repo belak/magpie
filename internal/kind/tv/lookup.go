@@ -2,6 +2,7 @@ package tv
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -50,6 +51,9 @@ func (l *Lookup) Fetch(ctx context.Context, ref string) (catalog.Match, error) {
 	}
 	s, err := l.client.TV(ctx, id)
 	if err != nil {
+		if errors.Is(err, tmdb.ErrNotFound) {
+			return catalog.Match{}, catalog.ErrNotFound
+		}
 		return catalog.Match{}, fmt.Errorf("fetch show %d: %w", id, err)
 	}
 	m := showMatch(s)

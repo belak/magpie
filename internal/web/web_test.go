@@ -24,6 +24,12 @@ const userHeader = "X-Forwarded-User"
 
 func newTestServer(t *testing.T) (http.Handler, *catalog.Service) {
 	t.Helper()
+	return newTestServerWithLookups(t, nil)
+}
+
+// newTestServerWithLookups is newTestServer with provider lookups wired in.
+func newTestServerWithLookups(t *testing.T, lookups map[string]catalog.Lookup) (http.Handler, *catalog.Service) {
+	t.Helper()
 	m, tvKind, mu, o := movie.New(), tv.New(), music.New(), other.New()
 	kinds := catalog.NewRegistry(m, tvKind, mu, o)
 	svc := catalog.NewService(storetest.Open(t), kinds)
@@ -33,6 +39,7 @@ func newTestServer(t *testing.T) (http.Handler, *catalog.Service) {
 		Forms: map[string]web.KindForm{
 			"movie": m, "tv": tvKind, "music": mu, "other": o,
 		},
+		Lookups:  lookups,
 		Identity: web.IdentityConfig{UserHeader: userHeader},
 		Version:  "test",
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),

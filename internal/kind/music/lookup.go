@@ -2,6 +2,7 @@ package music
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 
@@ -55,6 +56,9 @@ func (l *Lookup) Fetch(ctx context.Context, ref string) (catalog.Match, error) {
 	}
 	g, err := fetch(ctx, id)
 	if err != nil {
+		if errors.Is(err, musicbrainz.ErrNotFound) {
+			return catalog.Match{}, catalog.ErrNotFound
+		}
 		return catalog.Match{}, fmt.Errorf("fetch %s %s: %w", entity, id, err)
 	}
 	return albumMatch(g), nil

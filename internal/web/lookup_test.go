@@ -1,0 +1,142 @@
+package web_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/alecthomas/assert/v2"
+
+	"github.com/belak/magpie/internal/catalog"
+	"github.com/belak/magpie/internal/kind/tv"
+	"github.com/belak/magpie/internal/provider/tmdb"
+)
+
+type fakeTMDB struct{ err error }
+
+var rockford = tmdb.TV{ID: 2390, Name: "The Rockford Files", FirstAirDate: "1974-09-13", NumberOfSeasons: 6}
+
+func (f fakeTMDB) SearchTV(context.Context, string) ([]tmdb.TV, error) {
+	return []tmdb.TV{rockford}, f.err
+}
+func (f fakeTMDB) TV(_ context.Context, id int) (tmdb.TV, error) {
+	if f.err != nil {
+		return tmdb.TV{}, f.err
+	}
+	if id != rockford.ID {
+		return tmdb.TV{}, tmdb.ErrNotFound
+	}
+	return rockford, nil
+}
+
+func lookupServer(t *testing.T, client fakeTMDB) (http.Handler, *catalog.Service) {
+	t.Helper()
+	srv, svc := newTestServerWithLookups(t, map[string]catalog.Lookup{"tv": tv.NewLookup(client)})
+	h, err := svc.CreateHousehold(t.Context(), "Kaleb & Sereina")
+	assert.NoError(t, err)
+	u, err := svc.EnsureUser(t.Context(), "sub-kaleb", "", "")
+	assert.NoError(t, err)
+	assert.NoError(t, svc.SetUserHousehold(t.Context(), u.ID, h.ID))
+	return srv, svc
+}
+
+func TestLookupPanelSearch(t *testing.T) {
+	srv, _ := lookupServer(t, fakeTMDB{})
+	body := get(srv, "/items/new?kind=tv&lookup=rockford", "sub-kaleb").Body.String()
+	assert.Contains(t, body, "Searches TMDB. Links work too.")
+	assert.Contains(t, body, "The Rockford Files")
+	assert.Contains(t, body, "pick=tmdb%3A2390")
+	assert.Contains(t, body, "kind=tv")
+}
+
+func TestLookupPickPrefills(t *testing.T) {
+	srv, _ := lookupServer(t, fakeTMDB{})
+	body := get(srv, "/items/new?kind=tv&pick=tmdb:2390", "sub-kaleb").Body.String()
+	assert.Contains(t, fieldBlock(t, body, "title"), `value="The Rockford Files"`)
+	assert.Contains(t, fieldBlock(t, body, "year"), `value="1974"`)
+	assert.Contains(t, fieldBlock(t, body, "season_count"), `value="6"`)
+	assert.Contains(t, body, "From TMDB")
+	assert.Contains(t, body, `name="external_id" value="2390"`)
+	assert.Contains(t, body, `name="provider" value="tmdb"`)
+}
+
+func TestLookupPastedLink(t *testing.T) {
+	srv, _ := lookupServer(t, fakeTMDB{})
+	body := get(srv, "/items/new?kind=tv&lookup="+url.QueryEscape("https://www.themoviedb.org/tv/2390-the-rockford-files"), "sub-kaleb").Body.String()
+	assert.Contains(t, body, "From TMDB")
+	assert.Contains(t, fieldBlock(t, body, "season_count"), `value="6"`)
+
+	body = get(srv, "/items/new?kind=tv&lookup="+url.QueryEscape("https://www.themoviedb.org/movie/603"), "sub-kaleb").Body.String()
+	assert.Contains(t, body, "That link isn&#39;t for a TV item.")
+	body = get(srv, "/items/new?kind=tv&lookup=tmdb:1", "sub-kaleb").Body.String()
+	assert.Contains(t, body, "TMDB has nothing for that link.")
+}
+
+func TestLookupDuplicateNotice(t *testing.T) {
+	srv, svc := lookupServer(t, fakeTMDB{})
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
+		Kind: "tv", Title: "The Rockford Files", External: &catalog.ExternalRef{Provider: "tmdb", ID: "2390"},
+	}, nil, nil)
+	assert.NoError(t, err)
+
+	body := get(srv, "/items/new?kind=tv&pick=tmdb:2390", "sub-kaleb").Body.String()
+	assert.Contains(t, body, "Already in the catalog.")
+	assert.Contains(t, body, fmt.Sprintf(`href="/items/%d">Go to it`, item.ID))
+
+	rec := postForm(srv, "/items", "sub-kaleb", url.Values{
+		"kind": {"tv"}, "title": {"The Rockford Files"}, "provider": {"tmdb"}, "external_id": {"2390"},
+	})
+	assert.Equal(t, http.StatusSeeOther, rec.Code)
+	assert.Equal(t, fmt.Sprintf("/items/%d", item.ID+1), rec.Header().Get("Location"))
+}
+
+func TestLookupProviderError(t *testing.T) {
+	srv, _ := lookupServer(t, fakeTMDB{err: errors.New("boom")})
+	rec := get(srv, "/items/new?kind=tv&lookup=rockford", "sub-kaleb")
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "TMDB didn&#39;t answer.")
+	assert.Contains(t, rec.Body.String(), ">Add item</button>")
+
+	rec = get(srv, "/items/new?kind=tv&pick=tmdb:2390", "sub-kaleb")
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "TMDB didn&#39;t answer.")
+}
+
+func TestLookupHTMXReturnsPanel(t *testing.T) {
+	srv, _ := lookupServer(t, fakeTMDB{})
+	body := htmx(srv, "GET", "/items/new?kind=tv&lookup=rockford", nil).Body.String()
+	assert.NotContains(t, body, "<html")
+	assert.True(t, strings.HasPrefix(strings.TrimSpace(body), `<section class="panel" id="lookup"`), body)
+	assert.Contains(t, body, "The Rockford Files")
+}
+
+func TestNoLookupPanelWithoutProvider(t *testing.T) {
+	srv, _ := lookupServer(t, fakeTMDB{})
+	assert.NotContains(t, get(srv, "/items/new?kind=movie", "sub-kaleb").Body.String(), `id="lookup"`)
+	assert.NotContains(t, get(srv, "/items/new?kind=other", "sub-kaleb").Body.String(), `id="lookup"`)
+	assert.Contains(t, get(srv, "/items/new?kind=tv", "sub-kaleb").Body.String(), `id="lookup"`)
+}
+
+func TestCreateStoresExternal(t *testing.T) {
+	srv, svc := lookupServer(t, fakeTMDB{})
+	rec := postForm(srv, "/items", "sub-kaleb", url.Values{
+		"kind": {"tv"}, "title": {"The Rockford Files"}, "provider": {"tmdb"}, "external_id": {"2390"},
+	})
+	assert.Equal(t, http.StatusSeeOther, rec.Code)
+	got, err := svc.ItemByExternalID(t.Context(), "tmdb", "2390")
+	assert.NoError(t, err)
+	assert.Equal(t, "The Rockford Files", got.Title)
+
+	// A provider that isn't the kind's isn't stored.
+	_, err = svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "x"}, nil, nil)
+	assert.NoError(t, err)
+	postForm(srv, "/items", "sub-kaleb", url.Values{
+		"kind": {"movie"}, "title": {"Y"}, "provider": {"musicbrainz"}, "external_id": {"abc"},
+	})
+	_, err = svc.ItemByExternalID(t.Context(), "musicbrainz", "abc")
+	assert.IsError(t, err, catalog.ErrNotFound)
+}

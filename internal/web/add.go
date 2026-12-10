@@ -19,6 +19,8 @@ type itemFormData struct {
 	Notes     string
 	Details   json.RawMessage
 	Errors    formErrors
+	External  *catalog.ExternalRef // the picked match, carried in hidden fields
+	Lookup    lookupData
 }
 
 // addForm builds the add form's data from a kind name, defaulting to the
@@ -44,6 +46,14 @@ func (s *server) newItemPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.Title = q.Get("title")
+	data.Lookup = s.lookup(r, data.Kind, data.Title)
+	if isHTMX(r) && data.Lookup.Lookup != nil {
+		s.render(w, r, http.StatusOK, lookupPanel(data.Lookup))
+		return
+	}
+	if m := data.Lookup.Picked; m != nil {
+		prefill(&data, *m)
+	}
 	s.render(w, r, http.StatusOK, s.page(r, "Add an item", addItemForm(data)))
 }
 
@@ -56,6 +66,14 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in, errs := readItemForm(r, &data)
+	// Keep the picked match only if it's from this kind's provider.
+	provider, externalID := r.PostFormValue("provider"), r.PostFormValue("external_id")
+	if l, ok := s.cfg.Lookups[data.Kind.Name()]; ok && provider == l.Provider() && externalID != "" {
+		data.External = &catalog.ExternalRef{Provider: provider, ID: externalID}
+		in.External = data.External
+		data.Lookup = lookupData{Lookup: l, Kind: data.Kind, Title: data.Title,
+			Picked: &catalog.Match{Provider: provider, ID: externalID, Title: data.Title}}
+	}
 	if len(errs) > 0 {
 		data.Errors = errs
 		s.render(w, r, http.StatusUnprocessableEntity, s.page(r, "Add an item", addItemForm(data)))

@@ -85,6 +85,14 @@ A set of one-tap choices (households to join) is a panel whose rows are
 full-width, link-colored buttons separated by the usual light rule. Use
 this when choosing posts a form; use plain links when it only navigates.
 
+## Lookup
+
+Provider lookup is a panel above the form it fills: a search row and a one
+line hint, then matches as link rows (title in the link color, a dim meta
+line). Once picked, the panel is headed "From <provider>" with "Change" on
+the right and shows the match the same way. Provider trouble is one dim
+sentence in the panel; the form below always still works.
+
 ## Forms
 
 - Labels sit above their input. Short related fields share a row (Year and

@@ -1,0 +1,49 @@
+package web
+
+templ lookupPanel(d lookupData) {
+	<section class="panel" id="lookup">
+		if d.Picked != nil {
+			<header>
+				<span>From { d.Lookup.ProviderLabel() }</span>
+				<a href={ lookupURL(d.Kind.Name(), d.Title, d.Picked.Title) }>Change</a>
+			</header>
+			<div class="result">
+				<strong>{ d.Picked.Title }</strong>
+				<div class="muted">{ d.Picked.Meta }</div>
+			</div>
+			if d.Existing != nil {
+				<div class="result">
+					Already in the catalog. <a href={ itemURL(d.Existing.ID, "") }>Go to it</a>
+				</div>
+			}
+		} else {
+			<header><span>Look up</span></header>
+			<form
+				class="body"
+				method="get"
+				action="/items/new"
+				hx-get="/items/new"
+				hx-target="#lookup"
+				hx-swap="outerHTML"
+				hx-trigger="input changed delay:500ms from:find input[name='lookup'], submit"
+			>
+				<input type="hidden" name="kind" value={ d.Kind.Name() }/>
+				<input type="hidden" name="title" value={ d.Title }/>
+				<div class="lookup-row">
+					<input type="search" name="lookup" value={ d.Query } aria-label="Look up"/>
+					<button type="submit">Search</button>
+				</div>
+				<p class="muted hint">Searches { d.Lookup.ProviderLabel() }. Links work too.</p>
+			</form>
+			if d.Message != "" {
+				<div class="result muted">{ d.Message }</div>
+			}
+			for _, m := range d.Matches {
+				<a class="result match" href={ pickURL(d.Kind.Name(), d.Title, m) }>
+					<strong>{ m.Title }</strong>
+					<div class="muted">{ m.Meta }</div>
+				</a>
+			}
+		}
+	</section>
+}

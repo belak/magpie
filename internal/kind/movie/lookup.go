@@ -2,6 +2,7 @@ package movie
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -50,6 +51,9 @@ func (l *Lookup) Fetch(ctx context.Context, ref string) (catalog.Match, error) {
 	}
 	m, err := l.client.Movie(ctx, id)
 	if err != nil {
+		if errors.Is(err, tmdb.ErrNotFound) {
+			return catalog.Match{}, catalog.ErrNotFound
+		}
 		return catalog.Match{}, fmt.Errorf("fetch movie %d: %w", id, err)
 	}
 	return match(m), nil

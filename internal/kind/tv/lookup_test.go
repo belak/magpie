@@ -71,4 +71,6 @@ func TestFetchWrongRef(t *testing.T) {
 	assert.True(t, errors.Is(err, catalog.ErrWrongRef))
 	_, err = tv.NewLookup(&fakeTMDB{}).Fetch(context.Background(), "rockford")
 	assert.True(t, errors.Is(err, catalog.ErrWrongRef))
+	_, err = tv.NewLookup(&fakeTMDB{}).Fetch(context.Background(), "tmdb:1")
+	assert.True(t, errors.Is(err, catalog.ErrNotFound))
 }
