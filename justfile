@@ -27,6 +27,6 @@ run *args:
     mkdir -p dev
     go run ./cmd/magpie --log-format pretty serve --dev-user dev --db dev/magpie.db {{ args }}
 
-# Run the server, restarting on Go changes
+# Run the server, restarting on Go and static file changes
 dev:
-    reflex -r '\.go$' -s -- just run
+    reflex -r '\.(go|css|js)$' -s -- just run

@@ -25,7 +25,7 @@ Tools come from the Nix dev shell (`direnv allow`, or `nix develop`).
 
 ```sh
 just run       # serve on 127.0.0.1:8080 with a dev user and dev/magpie.db
-just dev       # same, restarting on Go changes
+just dev       # same, restarting on Go, CSS, and JS changes
 just test
 just lint
 just generate  # after editing .sql or .templ files; generated code is committed
