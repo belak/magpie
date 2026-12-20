@@ -8,6 +8,9 @@ templ Layout(title string, v viewer, version string) {
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<title>{ title } · Magpie</title>
 			<link rel="stylesheet" href="/static/style.css"/>
+			// Without an icon the browser fetches /favicon.ico, which
+			// oauth2-proxy can bounce to its sign-in page, signing you out.
+			<link rel="icon" href="data:,"/>
 			<script src="/static/htmx.min.js" defer></script>
 		</head>
 		<body>
