@@ -412,10 +412,15 @@ func importColumns(kind catalog.Kind) string {
 	return "Titles, one per line, with the year in front if you have it"
 }
 
-// importPlaceholder is an example line for a kind.
+// importPlaceholder is a few example lines for a kind, showing that the
+// year is optional.
 func importPlaceholder(kind catalog.Kind) string {
 	if importer.HasArtist(kind.Name()) {
-		return "1997\tAndrea Bocelli\tRomanza"
+		return "1985\t\"Weird Al\" Yankovic\tDare to Be Stupid\n" +
+			"1990\tThey Might Be Giants\tFlood\n" +
+			"\tThe Muppets\tThe Muppet Movie"
 	}
-	return "1993\tThe Firm"
+	return "1987\tThe Princess Bride\n" +
+		"1999\tGalaxy Quest\n" +
+		"\tThe Hitchhiker's Guide to the Galaxy"
 }
