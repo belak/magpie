@@ -53,15 +53,10 @@ func (s *server) identity(next http.Handler) http.Handler {
 		}
 		v := viewer{User: user}
 		if user.HouseholdID != nil {
-			households, err := s.cfg.Catalog.Households(r.Context())
+			v.Household, err = s.cfg.Catalog.Household(r.Context(), *user.HouseholdID)
 			if err != nil {
 				s.fail(w, r, err)
 				return
-			}
-			for _, h := range households {
-				if h.ID == *user.HouseholdID {
-					v.Household = h
-				}
 			}
 		}
 

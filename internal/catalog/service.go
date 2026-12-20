@@ -72,6 +72,15 @@ func (s *Service) Households(ctx context.Context) ([]Household, error) {
 	return out, nil
 }
 
+// Household gets one household by ID.
+func (s *Service) Household(ctx context.Context, id int64) (Household, error) {
+	row, err := db.New(s.db).GetHousehold(ctx, id)
+	if err != nil {
+		return Household{}, notFound(err, "get household")
+	}
+	return Household{ID: row.ID, Name: row.Name}, nil
+}
+
 // CreateHousehold adds a household with a unique name.
 func (s *Service) CreateHousehold(ctx context.Context, name string) (Household, error) {
 	name = strings.TrimSpace(name)
