@@ -49,8 +49,6 @@
   --color-success: var(--modus-green);
   --color-warning: var(--modus-yellow);
 
-  --radius: 8px;
-  --radius-control: 6px;
   --space: 0.75rem;
 }
 
@@ -125,7 +123,6 @@ textarea {
   padding: 0.5rem 0.6rem;
   background: var(--color-bg);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
 }
 
 textarea {
@@ -154,7 +151,6 @@ button,
   padding: 0.5rem 0.9rem;
   background: var(--color-bg-alt);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
   text-align: center;
   cursor: pointer;
 }
@@ -271,12 +267,10 @@ ul {
   color: var(--color-danger);
 }
 
-/* The one container. It clips its children, so nothing inside sets a
-   radius. Panels never nest. */
+/* The one container. Panels never nest. */
 .panel {
   margin: 0 0 var(--space);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
   overflow: clip;
 }
 
@@ -385,7 +379,6 @@ label.check {
   display: flex;
   margin: 0 0 var(--space);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
   overflow: clip;
 }
 
@@ -433,7 +426,6 @@ label.check {
   padding: 0.6rem;
   background: none;
   border: 0;
-  border-radius: 0;
   color: var(--color-link);
   text-align: left;
 }

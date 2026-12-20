@@ -19,11 +19,11 @@ here. The CSS lives in `internal/web/static/style.css`.
 
 ## Panels
 
-The panel is the one container. It is a bordered box with an 8px radius, a
-dim header strip, and `overflow: clip`.
+The panel is the one container. It is a bordered box with square corners,
+a dim header strip, and `overflow: clip`.
 
-- Only outer boxes get rounded corners: panels, inputs, selects, buttons.
-  Nothing inside a panel sets a radius; the panel clips it.
+- Corners are square everywhere: panels, inputs, selects, buttons, and
+  the segmented control. Nothing sets a radius.
 - Tables, lists, and forms sit flush inside a panel. Panels never nest.
 - The header strip holds the panel's name on the left and at most one plain
   link on the right ("Add").
