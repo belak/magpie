@@ -208,6 +208,32 @@ td.actions {
   white-space: nowrap;
 }
 
+/* The add page's copies table holds controls, so center them in the row. */
+.copy-rows td {
+  vertical-align: middle;
+}
+
+.copy-rows select {
+  margin-top: 0;
+}
+
+.copy-rows input[type="checkbox"] {
+  display: block;
+}
+
+/* Buttons that act on the page in place, styled like the item page's
+   links. */
+button.link {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--color-link);
+}
+
+button.link:hover {
+  text-decoration: underline;
+}
+
 ul {
   margin: 0;
   padding-left: 1.2rem;
@@ -233,6 +259,11 @@ ul {
 }
 
 .ripped {
+  color: var(--color-success);
+}
+
+.notice {
+  margin: 0 0 var(--space);
   color: var(--color-success);
 }
 
@@ -262,7 +293,8 @@ ul {
   text-transform: uppercase;
 }
 
-.panel > header a {
+.panel > header a,
+.panel > header button.link {
   font-size: 0.8rem;
   letter-spacing: 0;
   text-transform: none;

@@ -7,10 +7,11 @@ format, and have we ripped it?
 Magpie tracks **items** (a movie, a show, an album, anything else) and the
 **copies** each household owns. Copies have a format and a ripped flag, and
 each TV copy is one season. Households keep a **wishlist** of items, or
-specific seasons, they're looking for. Adding something starts with the
-item itself; copies and wishlist entries are added on its page. The
-catalog is shared, so searching for something shows who in the family
-already has it.
+specific seasons, they're looking for. The add page saves an item along
+with your household's copies of it, added the same way as on the item's
+page, and "Save and add another" returns to it for the next one. Wishlist
+entries are added on the item's page. The catalog is shared, so searching
+for something shows who in the family already has it.
 
 The design lives in
 [docs/superpowers/specs/2026-12-09-magpie-design.md](docs/superpowers/specs/2026-12-09-magpie-design.md),

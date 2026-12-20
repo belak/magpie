@@ -1,9 +1,16 @@
 package web
 
-import "github.com/belak/magpie/internal/ui"
+import (
+	"strconv"
+
+	"github.com/belak/magpie/internal/ui"
+)
 
 templ addItemForm(d itemFormData) {
 	<h1>Add an item</h1>
+	if d.Added != nil {
+		<p class="notice" role="status">Added <a href={ itemURL(d.Added.ID, "") }>{ d.Added.Title }</a>.</p>
+	}
 	<nav class="segmented" aria-label="Kind">
 		for _, k := range d.Kinds {
 			if k.Name() == d.Kind.Name() {
@@ -29,8 +36,132 @@ templ addItemForm(d itemFormData) {
 				@itemFields(d)
 			</div>
 		</section>
-		@buttonStack("Add item", "primary", "/")
+		@copiesTable(d)
+		<div class="button-stack">
+			<button type="submit" class="primary">Save</button>
+			<button type="submit" name="then" value="another">Save and add another</button>
+			<a class="button" href="/">Cancel</a>
+		</div>
 	</form>
+}
+
+// copiesTable is the add page's copies for the viewer's household, laid
+// out like the item page's table. TV copies are added from the gap row of
+// each season without one; other kinds add from the header. Adding and removing reload the table with htmx,
+// as does changing the item's details. Without htmx it stays empty, and
+// copies are added on the item page.
+templ copiesTable(d itemFormData) {
+	<section
+		class="panel"
+		id="new-copies"
+		hx-get="/items/new/copies"
+		hx-trigger="change from:#kind-details"
+		hx-include="closest form"
+		hx-target="this"
+		hx-swap="outerHTML"
+	>
+		<header>
+			<span>Your copies</span>
+			if !d.Kind.Seasonal() {
+				@newCopyButton("Add", map[string]string{"add": ""})
+			}
+		</header>
+		<input type="hidden" name="default_format" value={ d.CopyDefaults.Format }/>
+		if d.CopyDefaults.Ripped {
+			<input type="hidden" name="default_ripped" value="on"/>
+		}
+		<noscript><div class="body"><p class="muted">Add copies on the item's page after saving it.</p></div></noscript>
+		<div class="table-scroll">
+			<table class="copy-rows">
+				<thead>
+					<tr>
+						if d.Kind.Seasonal() {
+							<th>S</th>
+						}
+						<th>Format</th>
+						if d.tracksRipped() {
+							<th>Ripped</th>
+						}
+						<th></th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, g := range d.copyGroups() {
+						for _, c := range g.Copies {
+							@newCopyRow(d, c)
+						}
+						if len(g.Copies) == 0 && g.Season > 0 {
+							<tr>
+								<td>{ g.Label }</td>
+								<td colspan={ strconv.Itoa(d.copyColumns() - 2) }>—</td>
+								<td class="actions">
+									@newCopyButton("Add", map[string]string{"add": g.Label})
+								</td>
+							</tr>
+						}
+					}
+					if len(d.Copies) == 0 && !d.hasSeasonRows() {
+						<tr class="empty">
+							<td colspan={ strconv.Itoa(d.copyColumns()) } class="muted">
+								if d.Kind.Seasonal() {
+									Set the number of seasons to add copies.
+								} else {
+									Not owned yet.
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	</section>
+}
+
+// newCopyButton reloads the add page's copies table with one more or one
+// fewer copy, as vals say.
+templ newCopyButton(text string, vals map[string]string) {
+	<button
+		type="button"
+		class="link"
+		hx-get="/items/new/copies"
+		hx-include="closest form"
+		hx-target="#new-copies"
+		hx-swap="outerHTML"
+		hx-vals={ templ.JSONString(vals) }
+	>{ text }</button>
+}
+
+// newCopyRow is one copy, editable in place, with Remove where the item
+// page has Edit.
+templ newCopyRow(d itemFormData, c newCopy) {
+	<tr>
+		if d.Kind.Seasonal() {
+			<td>
+				{ c.Season }
+				<input type="hidden" name={ c.name("season") } value={ c.Season }/>
+			</td>
+		}
+		<td>
+			<input type="hidden" name={ c.name("shown") } value="1"/>
+			<select name={ c.name("format") } aria-label={ c.ariaLabel("Format") }>
+				<option value="">—</option>
+				for _, f := range d.Kind.Formats() {
+					<option value={ f } selected?={ f == c.Format }>{ f }</option>
+				}
+			</select>
+		</td>
+		if d.tracksRipped() {
+			<td>
+				<input type="checkbox" name={ c.name("ripped") } aria-label={ c.ariaLabel("Ripped") } checked?={ c.Ripped }/>
+			</td>
+		}
+		<td class="actions">
+			@newCopyButton("Remove", map[string]string{"remove": strconv.Itoa(c.Index)})
+		</td>
+	</tr>
+	if c.Error != "" {
+		<tr><td colspan={ strconv.Itoa(d.copyColumns()) }><span role="alert">{ c.Error }</span></td></tr>
+	}
 }
 
 // itemFields are the fields every item has, plus the kind's own.
@@ -52,7 +183,9 @@ templ itemFields(d itemFormData) {
 	<div class="field">
 		<label>Notes <textarea name="notes">{ d.Notes }</textarea></label>
 	</div>
-	@d.Form.DetailsFields(d.Details, d.Errors["details"])
+	<div id="kind-details">
+		@d.Form.DetailsFields(d.Details, d.Errors["details"])
+	</div>
 }
 
 templ editItemForm(d itemFormData) {

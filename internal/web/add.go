@@ -3,6 +3,8 @@ package web
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
+	"strconv"
 
 	"github.com/belak/magpie/internal/catalog"
 )
@@ -21,6 +23,51 @@ type itemFormData struct {
 	Errors    formErrors
 	External  *catalog.ExternalRef // the picked match, carried in hidden fields
 	Lookup    lookupData
+	// Add page only: the copies to save with the item, what new ones
+	// start as, and the item "add another" just saved.
+	Copies       []newCopy
+	CopyDefaults copyDefaults
+	Added        *catalog.Item
+}
+
+// provisional is the item the form describes, for laying out copy rows
+// before it's saved.
+func (d itemFormData) provisional() catalog.Item {
+	return catalog.Item{Kind: d.Kind.Name(), Details: d.Details}
+}
+
+// copyGroups lays out the add page's copies table.
+func (d itemFormData) copyGroups() []newCopyGroup {
+	return groupCopies(d.Kind, d.provisional(), d.Copies)
+}
+
+// hasSeasonRows reports whether the add page's copies table lists seasons,
+// which then show their own gap rows.
+func (d itemFormData) hasSeasonRows() bool {
+	for _, g := range d.copyGroups() {
+		if g.Season > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// copyColumns is how many columns the add page's copies table has.
+func (d itemFormData) copyColumns() int {
+	n := 2 // format and actions
+	if d.Kind.Seasonal() {
+		n++
+	}
+	if d.tracksRipped() {
+		n++
+	}
+	return n
+}
+
+// tracksRipped reports whether the copies table needs a Ripped column.
+func (d itemFormData) tracksRipped() bool {
+	_, applies := d.Kind.Ripped(nil)
+	return applies
 }
 
 // addForm builds the add form's data from a kind name, defaulting to the
@@ -58,11 +105,19 @@ func (s *server) newItemPage(w http.ResponseWriter, r *http.Request) {
 	if m := data.Lookup.Picked; m != nil {
 		prefill(&data, *m)
 	}
+	if id := parseID(q.Get("added")); id != 0 {
+		// The item may have been deleted since; then there's nothing to show.
+		if view, err := s.cfg.Catalog.GetItem(r.Context(), id); err == nil {
+			data.Added = &view.Item
+		}
+	}
+	data.CopyDefaults = copyDefaults{Format: q.Get("format"), Ripped: q.Get("ripped") != ""}
 	s.render(w, r, http.StatusOK, s.page(r, "Add an item", addItemForm(data)))
 }
 
-// createItem saves just the item; copies and wishlist entries are added on
-// the item page.
+// createItem saves the item and any copies added on the page, for the
+// viewer's household. Wishlist entries are added on the item page. "Add and add
+// another" returns to a fresh add page for the same kind.
 func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 	data, ok := s.addForm(r.PostFormValue("kind"))
 	if !ok {
@@ -81,13 +136,18 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 			data.Lookup.Picked = &catalog.Match{Provider: provider, ID: externalID, Title: data.Title}
 		}
 	}
-	if len(errs) > 0 {
+	data.CopyDefaults = copyDefaults{
+		Format: r.PostFormValue("default_format"), Ripped: r.PostFormValue("default_ripped") != "",
+	}
+	data.Copies = readCopies(r.PostForm)
+	copies, copiesOK := parseCopies(data.Form, data.provisional(), viewerFrom(r.Context()).Household.ID, data.Copies)
+	if len(errs) > 0 || !copiesOK {
 		data.Errors = errs
 		s.render(w, r, http.StatusUnprocessableEntity, s.page(r, "Add an item", addItemForm(data)))
 		return
 	}
 
-	item, err := s.cfg.Catalog.CreateItem(r.Context(), in, nil, nil)
+	item, err := s.cfg.Catalog.CreateItem(r.Context(), in, copies, nil)
 	if err != nil {
 		errs, ok := formErrorsFor(err)
 		if !ok {
@@ -98,5 +158,22 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusUnprocessableEntity, s.page(r, "Add an item", addItemForm(data)))
 		return
 	}
+	if r.PostFormValue("then") == "another" {
+		http.Redirect(w, r, addAnotherURL(data.Kind.Name(), item.ID, lastDefaults(data.Copies)), http.StatusSeeOther)
+		return
+	}
 	http.Redirect(w, r, itemPath(item.ID, ""), http.StatusSeeOther)
+}
+
+// addAnotherURL is the add page after an "add another", noting what was
+// added and starting new copies like the last ones.
+func addAnotherURL(kind string, added int64, defaults copyDefaults) string {
+	q := url.Values{"kind": {kind}, "added": {strconv.FormatInt(added, 10)}}
+	if defaults.Format != "" {
+		q.Set("format", defaults.Format)
+	}
+	if defaults.Ripped {
+		q.Set("ripped", "on")
+	}
+	return "/items/new?" + q.Encode()
 }

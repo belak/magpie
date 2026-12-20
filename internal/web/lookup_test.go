@@ -99,7 +99,7 @@ func TestLookupProviderError(t *testing.T) {
 	rec := get(srv, "/items/new?kind=tv&lookup=rockford", "sub-kaleb")
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "TMDB didn&#39;t answer.")
-	assert.Contains(t, rec.Body.String(), ">Add item</button>")
+	assert.Contains(t, rec.Body.String(), ">Save</button>")
 
 	rec = get(srv, "/items/new?kind=tv&pick=tmdb:tv/2390", "sub-kaleb")
 	assert.Equal(t, http.StatusOK, rec.Code)
