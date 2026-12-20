@@ -5,6 +5,7 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -24,8 +25,7 @@ var staticFiles embed.FS
 // Config is everything the web layer needs.
 type Config struct {
 	Catalog  *catalog.Service
-	Kinds    *catalog.Registry
-	Forms    map[string]KindForm       // keyed by kind name
+	Kinds    *catalog.Registry         // every kind must implement KindForm
 	Lookups  map[string]catalog.Lookup // keyed by kind name; missing means no lookup
 	Identity IdentityConfig
 	Version  string
@@ -33,12 +33,21 @@ type Config struct {
 }
 
 type server struct {
-	cfg Config
+	cfg   Config
+	forms map[string]KindForm // keyed by kind name
 }
 
-// New builds the HTTP handler for the whole app.
-func New(cfg Config) http.Handler {
-	s := &server{cfg: cfg}
+// New builds the HTTP handler for the whole app. It fails if a registered
+// kind doesn't implement KindForm.
+func New(cfg Config) (http.Handler, error) {
+	s := &server{cfg: cfg, forms: make(map[string]KindForm)}
+	for _, k := range cfg.Kinds.All() {
+		form, ok := k.(KindForm)
+		if !ok {
+			return nil, fmt.Errorf("kind %q has no form fields", k.Name())
+		}
+		s.forms[k.Name()] = form
+	}
 
 	static, _ := fs.Sub(staticFiles, "static")
 
@@ -78,7 +87,7 @@ func New(cfg Config) http.Handler {
 		r.Handle("POST /household", s.householdSubmit)
 	})
 
-	return http.NewCrossOriginProtection().Handler(r)
+	return http.NewCrossOriginProtection().Handler(r), nil
 }
 
 // page wraps body in the layout for the current viewer.

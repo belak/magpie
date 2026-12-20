@@ -30,20 +30,17 @@ func newTestServer(t *testing.T) (http.Handler, *catalog.Service) {
 // newTestServerWithLookups is newTestServer with provider lookups wired in.
 func newTestServerWithLookups(t *testing.T, lookups map[string]catalog.Lookup) (http.Handler, *catalog.Service) {
 	t.Helper()
-	m, tvKind, mu, o := movie.New(), tv.New(), music.New(), other.New()
-	kinds := catalog.NewRegistry(m, tvKind, mu, o)
+	kinds := catalog.NewRegistry(movie.New(), tv.New(), music.New(), other.New())
 	svc := catalog.NewService(storetest.Open(t), kinds)
-	srv := web.New(web.Config{
-		Catalog: svc,
-		Kinds:   kinds,
-		Forms: map[string]web.KindForm{
-			"movie": m, "tv": tvKind, "music": mu, "other": o,
-		},
+	srv, err := web.New(web.Config{
+		Catalog:  svc,
+		Kinds:    kinds,
 		Lookups:  lookups,
 		Identity: web.IdentityConfig{UserHeader: userHeader},
 		Version:  "test",
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
+	assert.NoError(t, err)
 	return srv, svc
 }
 
@@ -139,4 +136,14 @@ func TestLayoutLinks(t *testing.T) {
 	assert.Contains(t, body, "magpie test")
 	assert.Contains(t, body, `href="/static/style.css"`)
 	assert.Contains(t, body, `<header class="site">`)
+}
+
+func TestNewRequiresKindForms(t *testing.T) {
+	// Embedding only catalog.Kind hides movie's form methods.
+	bare := struct{ catalog.Kind }{movie.New()}
+	_, err := web.New(web.Config{
+		Kinds:  catalog.NewRegistry(bare),
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	assert.Error(t, err)
 }

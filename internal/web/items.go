@@ -129,15 +129,14 @@ func (s *server) itemData(w http.ResponseWriter, r *http.Request, view catalog.I
 		return itemPageData{}, false
 	}
 	kind, ok := s.cfg.Kinds.Get(view.Item.Kind)
-	form, formOK := s.cfg.Forms[view.Item.Kind]
-	if !ok || !formOK {
+	if !ok {
 		s.fail(w, r, catalog.ErrNotFound)
 		return itemPageData{}, false
 	}
 	return itemPageData{
 		View:       view,
 		Kind:       kind,
-		Form:       form,
+		Form:       s.forms[kind.Name()],
 		Households: households,
 		ViewerID:   viewerFrom(r.Context()).Household.ID,
 		Groups:     kind.Groups(view.Item, view.Copies, view.Wants),

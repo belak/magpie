@@ -31,11 +31,10 @@ func (s *server) addForm(name string) (itemFormData, bool) {
 		name = kinds[0].Name()
 	}
 	kind, ok := s.cfg.Kinds.Get(name)
-	form, formOK := s.cfg.Forms[name]
-	if !ok || !formOK {
+	if !ok {
 		return itemFormData{}, false
 	}
-	return itemFormData{Action: "/items", Kind: kind, Kinds: kinds, Form: form}, true
+	return itemFormData{Action: "/items", Kind: kind, Kinds: kinds, Form: s.forms[name]}, true
 }
 
 func (s *server) newItemPage(w http.ResponseWriter, r *http.Request) {

@@ -19,14 +19,6 @@ import (
 	"github.com/belak/magpie/internal/web"
 )
 
-// Every kind provides form fields for the web layer.
-var (
-	_ web.KindForm = (*movie.Kind)(nil)
-	_ web.KindForm = (*tv.Kind)(nil)
-	_ web.KindForm = (*music.Kind)(nil)
-	_ web.KindForm = (*other.Kind)(nil)
-)
-
 func newServeCommand(rootFlags *ff.FlagSet, root *rootConfig) *ff.Command {
 	flags := ff.NewFlagSet("serve").SetParent(rootFlags)
 
@@ -57,8 +49,8 @@ func newServeCommand(rootFlags *ff.FlagSet, root *rootConfig) *ff.Command {
 			}
 			defer database.Close()
 
-			m, t, mu, o := movie.New(), tv.New(), music.New(), other.New()
-			kinds := catalog.NewRegistry(m, t, mu, o)
+			m, t, mu := movie.New(), tv.New(), music.New()
+			kinds := catalog.NewRegistry(m, t, mu, other.New())
 
 			ver := versionx.Get(version)
 			lookups := map[string]catalog.Lookup{
@@ -78,12 +70,9 @@ func newServeCommand(rootFlags *ff.FlagSet, root *rootConfig) *ff.Command {
 					slogx.String("dev-user", *devUser))
 			}
 
-			handler := web.New(web.Config{
+			handler, err := web.New(web.Config{
 				Catalog: catalog.NewService(database, kinds),
 				Kinds:   kinds,
-				Forms: map[string]web.KindForm{
-					m.Name(): m, t.Name(): t, mu.Name(): mu, o.Name(): o,
-				},
 				Identity: web.IdentityConfig{
 					UserHeader:  *userHeader,
 					EmailHeader: *emailHeader,
@@ -94,6 +83,9 @@ func newServeCommand(rootFlags *ff.FlagSet, root *rootConfig) *ff.Command {
 				Version: ver,
 				Logger:  logger,
 			})
+			if err != nil {
+				return err
+			}
 
 			logger.Info("listening", slogx.String("addr", *listen))
 			return httpx.ListenAndServe(ctx, *listen, handler, logger)
