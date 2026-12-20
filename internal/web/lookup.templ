@@ -30,7 +30,7 @@ templ lookupPanel(d lookupData) {
 			>
 				<input type="hidden" name="kind" value={ d.Kind.Name() }/>
 				<div class="lookup-row">
-					<input type="search" name="lookup" value={ d.Query } aria-label="Look up"/>
+					<input type="search" name="lookup" value={ d.Query } aria-label="Look up" autocomplete="off"/>
 					<button type="submit">Search</button>
 				</div>
 				<p class="muted hint">Searches { d.Lookup.ProviderLabel() }. Links work too.</p>
