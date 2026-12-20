@@ -95,3 +95,102 @@ func TestSearchSortsCaseInsensitively(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, []int64{icarly, zoo}, ids)
 }
+
+func TestSearchShow(t *testing.T) {
+	database := storetest.Open(t)
+	q := db.New(database)
+	a, err := q.CreateHousehold(t.Context(), "A")
+	assert.NoError(t, err)
+	b, err := q.CreateHousehold(t.Context(), "B")
+	assert.NoError(t, err)
+
+	ripped := addItem(t, database, "movie", "Alien", "Alien")
+	unripped := addItem(t, database, "movie", "Brazil", "Brazil")
+	tvShow := addItem(t, database, "tv", "Columbo", "Columbo")
+	wanted := addItem(t, database, "movie", "Dune", "Dune")
+	theirs := addItem(t, database, "movie", "Eraserhead", "Eraserhead")
+
+	copyOf := func(item, household int64, details string) {
+		t.Helper()
+		_, err := q.CreateCopy(t.Context(), db.CreateCopyParams{ItemID: item, HouseholdID: household, Details: details})
+		assert.NoError(t, err)
+	}
+	copyOf(ripped, a.ID, `{"ripped":true}`)
+	copyOf(unripped, a.ID, `{"ripped":false}`)
+	// One season of a show ripped, one not: it still needs ripping.
+	copyOf(tvShow, a.ID, `{"season":1,"ripped":true}`)
+	copyOf(tvShow, a.ID, `{"season":2,"ripped":false}`)
+	copyOf(theirs, b.ID, `{}`)
+	_, err = database.ExecContext(t.Context(),
+		"INSERT INTO wants (item_id, household_id) VALUES (?, ?)", wanted, a.ID)
+	assert.NoError(t, err)
+
+	search := func(f store.SearchFilter) []int64 {
+		t.Helper()
+		f.Limit = 10
+		ids, err := store.SearchItemIDs(t.Context(), database, f)
+		assert.NoError(t, err)
+		return ids
+	}
+	assert.Equal(t, []int64{wanted}, search(store.SearchFilter{HouseholdID: a.ID, Show: store.ShowWishlist}))
+	assert.Equal(t, []int64(nil), search(store.SearchFilter{HouseholdID: b.ID, Show: store.ShowWishlist}))
+	assert.Equal(t, []int64{unripped, tvShow}, search(store.SearchFilter{HouseholdID: a.ID, Show: store.ShowUnripped}))
+	// A copy with no ripped flag counts as not ripped.
+	assert.Equal(t, []int64{unripped, tvShow, theirs}, search(store.SearchFilter{Show: store.ShowUnripped}))
+	assert.Equal(t, []int64{wanted, theirs}, search(store.SearchFilter{HouseholdID: a.ID, Show: store.ShowUnowned}))
+	assert.Equal(t, []int64{wanted}, search(store.SearchFilter{Show: store.ShowUnowned}))
+	// Show works with text search too.
+	assert.Equal(t, []int64{unripped}, search(store.SearchFilter{Text: "braz", Show: store.ShowUnripped}))
+}
+
+func TestSearchShowUpgrade(t *testing.T) {
+	database := storetest.Open(t)
+	q := db.New(database)
+	a, err := q.CreateHousehold(t.Context(), "A")
+	assert.NoError(t, err)
+	b, err := q.CreateHousehold(t.Context(), "B")
+	assert.NoError(t, err)
+
+	dvdOnly := addItem(t, database, "movie", "Alien", "Alien")
+	both := addItem(t, database, "movie", "Brazil", "Brazil")
+	dvdDigital := addItem(t, database, "movie", "Casablanca", "Casablanca")
+	show := addItem(t, database, "tv", "Columbo", "Columbo")
+	upgraded := addItem(t, database, "tv", "Dragnet", "Dragnet")
+	tape := addItem(t, database, "music", "Romanza", "Romanza")
+	theirs := addItem(t, database, "movie", "Eraserhead", "Eraserhead")
+
+	copyOf := func(item, household int64, format, details string) {
+		t.Helper()
+		f := format
+		_, err := q.CreateCopy(t.Context(), db.CreateCopyParams{ItemID: item, HouseholdID: household, Format: &f, Details: details})
+		assert.NoError(t, err)
+	}
+	copyOf(dvdOnly, a.ID, "DVD", `{}`)
+	copyOf(both, a.ID, "DVD", `{}`)
+	copyOf(both, a.ID, "Blu-ray", `{}`)
+	// Digital isn't better than a DVD.
+	copyOf(dvdDigital, a.ID, "DVD", `{}`)
+	copyOf(dvdDigital, a.ID, "Digital", `{}`)
+	// Season 2 is only on DVD, so the show is still worth upgrading.
+	copyOf(show, a.ID, "Blu-ray", `{"season":1}`)
+	copyOf(show, a.ID, "DVD", `{"season":2}`)
+	copyOf(upgraded, a.ID, "DVD", `{"season":1}`)
+	copyOf(upgraded, a.ID, "Blu-ray", `{"season":1}`)
+	copyOf(tape, a.ID, "Cassette", `{}`)
+	// B's DVD doesn't count against A's Blu-ray, or the other way round.
+	copyOf(theirs, b.ID, "DVD", `{}`)
+	copyOf(both, b.ID, "DVD", `{}`)
+
+	upgrades := map[string][]string{"movie": {"DVD", "VHS"}, "tv": {"DVD", "VHS"}, "music": {"Cassette", "Digital"}}
+	search := func(household int64) []int64 {
+		t.Helper()
+		ids, err := store.SearchItemIDs(t.Context(), database, store.SearchFilter{
+			HouseholdID: household, Show: store.ShowUpgrade, Upgrades: upgrades, Limit: 10,
+		})
+		assert.NoError(t, err)
+		return ids
+	}
+	assert.Equal(t, []int64{dvdOnly, dvdDigital, show, tape}, search(a.ID))
+	assert.Equal(t, []int64{both, theirs}, search(b.ID))
+	assert.Equal(t, []int64{dvdOnly, both, dvdDigital, show, theirs, tape}, search(0))
+}
