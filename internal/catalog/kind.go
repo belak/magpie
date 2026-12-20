@@ -19,6 +19,8 @@ type Kind interface {
 	SearchText(details json.RawMessage) []string
 	// Summary describes one household's copies and wants in one line.
 	Summary(item Item, copies []Copy, wants []Want) string
+	// Seasonal reports whether each copy is one season, as for TV.
+	Seasonal() bool
 	// Groups splits copies and wishlist entries into table rows: one group
 	// per season for TV, a single unlabeled group otherwise.
 	Groups(item Item, copies []Copy, wants []Want) []Group

@@ -92,6 +92,8 @@ func (Copies) Summary(_ catalog.Item, copies []catalog.Copy, wants []catalog.Wan
 }
 
 // Groups puts everything in one unlabeled group.
+func (Copies) Seasonal() bool { return false }
+
 func (Copies) Groups(_ catalog.Item, copies []catalog.Copy, wants []catalog.Want) []catalog.Group {
 	return []catalog.Group{{Copies: copies, Wants: wants}}
 }

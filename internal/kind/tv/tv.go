@@ -36,6 +36,7 @@ var _ catalog.Kind = (*Kind)(nil)
 func New() *Kind { return &Kind{} }
 
 func (*Kind) Name() string      { return "tv" }
+func (*Kind) Seasonal() bool    { return true }
 func (*Kind) Label() string     { return "TV" }
 func (*Kind) Formats() []string { return disc.VideoFormats }
 

@@ -48,6 +48,7 @@ func (k fakeKind) SearchText(json.RawMessage) []string                       { r
 func (k fakeKind) Summary(catalog.Item, []catalog.Copy, []catalog.Want) string {
 	return ""
 }
+func (k fakeKind) Seasonal() bool { return false }
 func (k fakeKind) Groups(catalog.Item, []catalog.Copy, []catalog.Want) []catalog.Group {
 	return nil
 }
