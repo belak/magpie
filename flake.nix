@@ -35,13 +35,14 @@
             pname = "magpie";
             inherit version;
             src = ./.;
-            vendorHash = "sha256-9HB3CJKeRGDelDNtrH86q0zberIM1/yivDEN4ZfNXLs=";
+            vendorHash = "sha256-oz3NMENI3CWPvDKtjIb/GUEb/qPVgvQf5S54eKQSJ3M=";
             subPackages = [ "cmd/magpie" ];
             ldflags = [
               "-s"
               "-w"
               "-X main.version=v${version}"
             ];
+            meta.mainProgram = "magpie";
           };
         in
         {
