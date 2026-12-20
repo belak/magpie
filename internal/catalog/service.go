@@ -122,9 +122,9 @@ func (s *Service) SetUserHousehold(ctx context.Context, userID, householdID int6
 	return nil
 }
 
-// CreateItem adds an item, optionally with a first copy and wishlist
-// entries, in one transaction.
-func (s *Service) CreateItem(ctx context.Context, in ItemInput, first *CopyInput, wants []WantInput) (Item, error) {
+// CreateItem adds an item, optionally with copies and wishlist entries, in
+// one transaction.
+func (s *Service) CreateItem(ctx context.Context, in ItemInput, copies []CopyInput, wants []WantInput) (Item, error) {
 	kind, err := s.kind(in.Kind)
 	if err != nil {
 		return Item{}, err
@@ -155,8 +155,8 @@ func (s *Service) CreateItem(ctx context.Context, in ItemInput, first *CopyInput
 			}
 		}
 
-		if first != nil {
-			if _, err := s.addCopy(ctx, q, kind, item.ID, *first); err != nil {
+		for _, c := range copies {
+			if _, err := s.addCopy(ctx, q, kind, item.ID, c); err != nil {
 				return err
 			}
 		}

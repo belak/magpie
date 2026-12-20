@@ -54,7 +54,7 @@ func TestCreateAndGetItem(t *testing.T) {
 	year := int64(2012)
 	item, err := svc.CreateItem(t.Context(),
 		catalog.ItemInput{Kind: "movie", Title: " 007: Skyfall ", Year: &year},
-		&catalog.CopyInput{HouseholdID: h.ID, Format: "Blu-ray", Details: json.RawMessage(`{"ripped":true}`)},
+		[]catalog.CopyInput{{HouseholdID: h.ID, Format: "Blu-ray", Details: json.RawMessage(`{"ripped":true}`)}},
 		nil)
 	assert.NoError(t, err)
 
@@ -83,19 +83,19 @@ func TestCreateItemValidation(t *testing.T) {
 	svc, h := newService(t)
 	year := int64(99)
 	cases := []struct {
-		field string
-		in    catalog.ItemInput
-		copy  *catalog.CopyInput
+		field  string
+		in     catalog.ItemInput
+		copies []catalog.CopyInput
 	}{
 		{"title", catalog.ItemInput{Kind: "movie", Title: "  "}, nil},
 		{"kind", catalog.ItemInput{Kind: "book", Title: "x"}, nil},
 		{"year", catalog.ItemInput{Kind: "movie", Title: "x", Year: &year}, nil},
 		{"format", catalog.ItemInput{Kind: "movie", Title: "x"},
-			&catalog.CopyInput{HouseholdID: h.ID, Format: "Laserdisc"}},
+			[]catalog.CopyInput{{HouseholdID: h.ID, Format: "Laserdisc"}}},
 		{"details", catalog.ItemInput{Kind: "movie", Title: "x", Details: json.RawMessage(`{"x":1}`)}, nil},
 	}
 	for _, c := range cases {
-		_, err := svc.CreateItem(t.Context(), c.in, c.copy, nil)
+		_, err := svc.CreateItem(t.Context(), c.in, c.copies, nil)
 		assert.Equal(t, c.field, fieldOf(t, err))
 	}
 	assert.Equal(t, []string{}, search(t, svc, ""))
@@ -111,7 +111,7 @@ func TestUpdateItemRejectsKindChange(t *testing.T) {
 func TestDeleteItemCascades(t *testing.T) {
 	svc, h := newService(t)
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Rocky IV"},
-		&catalog.CopyInput{HouseholdID: h.ID, Format: "DVD"},
+		[]catalog.CopyInput{{HouseholdID: h.ID, Format: "DVD"}},
 		[]catalog.WantInput{{HouseholdID: h.ID, Note: "Blu-ray"}})
 	assert.NoError(t, err)
 
@@ -235,10 +235,10 @@ func TestSearchFilters(t *testing.T) {
 	dan, err := svc.CreateHousehold(t.Context(), "Dan")
 	assert.NoError(t, err)
 	_, err = svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Rocky IV"},
-		&catalog.CopyInput{HouseholdID: dan.ID, Format: "DVD"}, nil)
+		[]catalog.CopyInput{{HouseholdID: dan.ID, Format: "DVD"}}, nil)
 	assert.NoError(t, err)
 	_, err = svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "music", Title: "Romanza"},
-		&catalog.CopyInput{HouseholdID: h.ID, Format: "CD"}, nil)
+		[]catalog.CopyInput{{HouseholdID: h.ID, Format: "CD"}}, nil)
 	assert.NoError(t, err)
 
 	views, err := svc.Search(t.Context(), catalog.SearchQuery{HouseholdID: dan.ID})

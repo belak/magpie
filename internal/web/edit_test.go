@@ -68,7 +68,7 @@ func TestDeleteItemNeedsConfirm(t *testing.T) {
 func TestEditCopyHTMXReturnsRow(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Falling Down"},
-		&catalog.CopyInput{HouseholdID: 1, Format: "VHS"}, nil)
+		[]catalog.CopyInput{{HouseholdID: 1, Format: "VHS"}}, nil)
 	assert.NoError(t, err)
 	view, err := svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
@@ -129,7 +129,7 @@ func TestInlineCopySaveReturnsRow(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
 		Kind: "tv", Title: "Downton Abbey", Details: json.RawMessage(`{"seasons":[1,2]}`),
-	}, &catalog.CopyInput{HouseholdID: 1, Format: "DVD", Details: json.RawMessage(`{"season":1}`)}, nil)
+	}, []catalog.CopyInput{{HouseholdID: 1, Format: "DVD", Details: json.RawMessage(`{"season":1}`)}}, nil)
 	assert.NoError(t, err)
 	view, err := svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
@@ -149,7 +149,7 @@ func TestDeletePageListsWhatGoes(t *testing.T) {
 	assert.NoError(t, err)
 	year := int64(1985)
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Rocky IV", Year: &year},
-		&catalog.CopyInput{HouseholdID: 1, Format: "Blu-ray"}, []catalog.WantInput{{HouseholdID: dan.ID, Note: "4K"}})
+		[]catalog.CopyInput{{HouseholdID: 1, Format: "Blu-ray"}}, []catalog.WantInput{{HouseholdID: dan.ID, Note: "4K"}})
 	assert.NoError(t, err)
 	_, err = svc.AddCopy(t.Context(), item.ID, catalog.CopyInput{HouseholdID: dan.ID, Format: "DVD"})
 	assert.NoError(t, err)
@@ -170,7 +170,7 @@ func TestDeleteCopyPage(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
 		Kind: "tv", Title: "Downton Abbey", Details: json.RawMessage(`{"seasons":[4]}`),
-	}, &catalog.CopyInput{HouseholdID: 1, Format: "DVD", Details: json.RawMessage(`{"season":4}`)}, nil)
+	}, []catalog.CopyInput{{HouseholdID: 1, Format: "DVD", Details: json.RawMessage(`{"season":4}`)}}, nil)
 	assert.NoError(t, err)
 	view, err := svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)

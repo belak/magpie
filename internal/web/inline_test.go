@@ -32,7 +32,7 @@ func downtonWithGap(t *testing.T, svc *catalog.Service) {
 	t.Helper()
 	_, err := svc.CreateItem(t.Context(), catalog.ItemInput{
 		Kind: "tv", Title: "Downton Abbey", Details: json.RawMessage(`{"seasons":[1,2]}`),
-	}, &catalog.CopyInput{HouseholdID: 1, Format: "DVD", Details: json.RawMessage(`{"season":1}`)}, nil)
+	}, []catalog.CopyInput{{HouseholdID: 1, Format: "DVD", Details: json.RawMessage(`{"season":1}`)}}, nil)
 	assert.NoError(t, err)
 }
 

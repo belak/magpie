@@ -16,7 +16,7 @@ import (
 func TestInlineCopyEditCanDelete(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "The Firm"},
-		&catalog.CopyInput{HouseholdID: 1, Format: "DVD"}, nil)
+		[]catalog.CopyInput{{HouseholdID: 1, Format: "DVD"}}, nil)
 	assert.NoError(t, err)
 	view, err := svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
@@ -29,7 +29,7 @@ func TestFilteredListIsNotCappedAt50(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	for i := range 55 {
 		_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: fmt.Sprintf("Movie %02d", i)},
-			&catalog.CopyInput{HouseholdID: 1}, nil)
+			[]catalog.CopyInput{{HouseholdID: 1}}, nil)
 		assert.NoError(t, err)
 	}
 	body := get(srv, "/?household=1", "sub-kaleb").Body.String()
@@ -74,7 +74,7 @@ func TestInlineCopySaveRefreshesTable(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
 		Kind: "tv", Title: "Downton Abbey", Details: json.RawMessage(`{"seasons":[1,2,3]}`),
-	}, &catalog.CopyInput{HouseholdID: 1, Format: "DVD", Details: json.RawMessage(`{"season":1}`)}, nil)
+	}, []catalog.CopyInput{{HouseholdID: 1, Format: "DVD", Details: json.RawMessage(`{"season":1}`)}}, nil)
 	assert.NoError(t, err)
 	view, err := svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
@@ -93,7 +93,7 @@ func TestInlineCopySaveRefreshesTable(t *testing.T) {
 func TestInlineCopySaveErrorStaysInRow(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "The Firm"},
-		&catalog.CopyInput{HouseholdID: 1, Format: "DVD"}, nil)
+		[]catalog.CopyInput{{HouseholdID: 1, Format: "DVD"}}, nil)
 	assert.NoError(t, err)
 	view, err := svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
