@@ -25,6 +25,28 @@ type Household struct {
 	CreatedAt time.Time
 }
 
+type ImportLine struct {
+	ID            int64
+	HouseholdID   int64
+	Kind          string
+	Year          *int64
+	Artist        string
+	Title         string
+	DedupKey      string
+	Format        string
+	Ripped        bool
+	State         string
+	Reason        string
+	MatchProvider string
+	MatchID       string
+	MatchValues   string
+	Attempts      int64
+	DueAt         int64
+	ItemID        *int64
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
 type Item struct {
 	ID        int64
 	Kind      string
