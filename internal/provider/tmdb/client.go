@@ -11,16 +11,20 @@ import (
 	"net/url"
 	"strconv"
 	"time"
+
+	"github.com/belak/magpie/internal/provider"
 )
 
 // ErrNotFound is returned when TMDB has no record for an ID.
 var ErrNotFound = errors.New("tmdb: not found")
 
-// Client talks to TMDB with a v4 read access token.
+// Client talks to TMDB with a v4 read access token, at most four
+// requests a second, far under TMDB's limit.
 type Client struct {
 	baseURL string
 	token   string
 	http    *http.Client
+	pacer   *provider.Pacer
 }
 
 // New returns a client for the public TMDB API.
@@ -29,7 +33,14 @@ func New(token string) *Client {
 		baseURL: "https://api.themoviedb.org/3",
 		token:   token,
 		http:    &http.Client{Timeout: 10 * time.Second},
+		pacer:   &provider.Pacer{Interval: 250 * time.Millisecond},
 	}
+}
+
+// WithInterval sets the minimum time between requests.
+func (c *Client) WithInterval(d time.Duration) *Client {
+	c.pacer = &provider.Pacer{Interval: d}
+	return c
 }
 
 // WithBaseURL points the client somewhere else, for tests.
@@ -96,6 +107,9 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, out any
 	if len(query) > 0 {
 		u += "?" + query.Encode()
 	}
+	if err := c.pacer.Wait(ctx); err != nil {
+		return err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return fmt.Errorf("tmdb: build request: %w", err)
@@ -112,6 +126,8 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, out any
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
 		return ErrNotFound
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return provider.RateLimited("tmdb", resp.Header, time.Now())
 	case resp.StatusCode != http.StatusOK:
 		return fmt.Errorf("tmdb: %s: %s", path, resp.Status)
 	}

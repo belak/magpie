@@ -10,8 +10,9 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
+
+	"github.com/belak/magpie/internal/provider"
 )
 
 // ErrNotFound is returned when MusicBrainz has no record for an ID.
@@ -23,10 +24,7 @@ type Client struct {
 	baseURL   string
 	userAgent string
 	http      *http.Client
-
-	mu       sync.Mutex
-	interval time.Duration
-	last     time.Time
+	pacer     *provider.Pacer
 }
 
 // New returns a client for the public MusicBrainz API.
@@ -35,7 +33,7 @@ func New(userAgent string) *Client {
 		baseURL:   "https://musicbrainz.org/ws/2",
 		userAgent: userAgent,
 		http:      &http.Client{Timeout: 10 * time.Second},
-		interval:  time.Second,
+		pacer:     &provider.Pacer{Interval: time.Second},
 	}
 }
 
@@ -47,7 +45,7 @@ func (c *Client) WithBaseURL(u string) *Client {
 
 // WithInterval sets the minimum time between requests.
 func (c *Client) WithInterval(d time.Duration) *Client {
-	c.interval = d
+	c.pacer = &provider.Pacer{Interval: d}
 	return c
 }
 
@@ -138,25 +136,8 @@ func EscapeQuery(s string) string {
 	return strings.Join(words, " ")
 }
 
-// wait blocks until interval has passed since the last request.
-func (c *Client) wait(ctx context.Context) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if delay := time.Until(c.last.Add(c.interval)); delay > 0 {
-		timer := time.NewTimer(delay)
-		defer timer.Stop()
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-timer.C:
-		}
-	}
-	c.last = time.Now()
-	return nil
-}
-
 func (c *Client) get(ctx context.Context, path string, query url.Values, out any) error {
-	if err := c.wait(ctx); err != nil {
+	if err := c.pacer.Wait(ctx); err != nil {
 		return err
 	}
 	query.Set("fmt", "json")
@@ -176,6 +157,9 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, out any
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
 		return ErrNotFound
+	case resp.StatusCode == http.StatusTooManyRequests, resp.StatusCode == http.StatusServiceUnavailable:
+		// MusicBrainz answers 503 when a client goes over its rate.
+		return provider.RateLimited("musicbrainz", resp.Header, time.Now())
 	case resp.StatusCode != http.StatusOK:
 		return fmt.Errorf("musicbrainz: %s: %s", path, resp.Status)
 	}

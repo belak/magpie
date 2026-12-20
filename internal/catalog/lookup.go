@@ -28,6 +28,9 @@ type Lookup interface {
 	IsRef(s string) bool
 	Search(ctx context.Context, query string) ([]Match, error)
 	Fetch(ctx context.Context, ref string) (Match, error)
+	// PageURL is a match's page on the provider's site, for checking
+	// which of several similar results is the right one.
+	PageURL(id string) string
 }
 
 // Year is the first four characters of a provider date, or "".

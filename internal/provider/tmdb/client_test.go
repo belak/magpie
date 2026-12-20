@@ -7,9 +7,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/belak/magpie/internal/provider"
 	"github.com/belak/magpie/internal/provider/tmdb"
 )
 
@@ -28,16 +30,19 @@ func serve(t *testing.T, path, fixture, query string) *tmdb.Client {
 		_, _ = w.Write(data)
 	}))
 	t.Cleanup(srv.Close)
-	return tmdb.New("test-token").WithBaseURL(srv.URL)
+	return tmdb.New("test-token").WithBaseURL(srv.URL).WithInterval(0)
 }
 
 func status(t *testing.T, code int) *tmdb.Client {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if code == http.StatusTooManyRequests {
+			w.Header().Set("Retry-After", "7")
+		}
 		w.WriteHeader(code)
 	}))
 	t.Cleanup(srv.Close)
-	return tmdb.New("test-token").WithBaseURL(srv.URL)
+	return tmdb.New("test-token").WithBaseURL(srv.URL).WithInterval(0)
 }
 
 func TestSearchTV(t *testing.T) {
@@ -82,4 +87,20 @@ func TestServerError(t *testing.T) {
 	_, err := status(t, http.StatusInternalServerError).SearchTV(context.Background(), "x")
 	assert.Error(t, err)
 	assert.False(t, errors.Is(err, tmdb.ErrNotFound))
+}
+
+func TestRateLimited(t *testing.T) {
+	_, err := status(t, http.StatusTooManyRequests).SearchMovies(context.Background(), "x")
+	var limited *provider.RateLimitedError
+	assert.True(t, errors.As(err, &limited))
+	assert.Equal(t, 7*time.Second, limited.RetryAfter)
+}
+
+func TestPacing(t *testing.T) {
+	c := status(t, http.StatusNotFound).WithInterval(50 * time.Millisecond)
+	start := time.Now()
+	for range 3 {
+		_, _ = c.Movie(context.Background(), 1)
+	}
+	assert.True(t, time.Since(start) >= 100*time.Millisecond, time.Since(start).String())
 }

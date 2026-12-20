@@ -11,6 +11,7 @@ import (
 
 	"github.com/alecthomas/assert/v2"
 
+	"github.com/belak/magpie/internal/provider"
 	"github.com/belak/magpie/internal/provider/musicbrainz"
 )
 
@@ -125,4 +126,18 @@ func TestNotFound(t *testing.T) {
 	c := serve(t, map[string]string{}, nil)
 	_, err := c.ReleaseGroup(context.Background(), "nope")
 	assert.True(t, errors.Is(err, musicbrainz.ErrNotFound))
+}
+
+func TestRateLimited(t *testing.T) {
+	for _, code := range []int{http.StatusServiceUnavailable, http.StatusTooManyRequests} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Retry-After", "3")
+			w.WriteHeader(code)
+		}))
+		t.Cleanup(srv.Close)
+		_, err := musicbrainz.New("test").WithBaseURL(srv.URL).WithInterval(0).SearchReleaseGroups(context.Background(), "x")
+		var limited *provider.RateLimitedError
+		assert.True(t, errors.As(err, &limited), "status %d", code)
+		assert.Equal(t, 3*time.Second, limited.RetryAfter)
+	}
 }

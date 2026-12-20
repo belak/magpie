@@ -27,6 +27,9 @@ func NewLookup(c TMDB) *Lookup { return &Lookup{client: c} }
 func (*Lookup) Provider() string      { return "tmdb" }
 func (*Lookup) ProviderLabel() string { return "TMDB" }
 
+// PageURL is the match's page on TMDB; IDs are like "movie/603".
+func (*Lookup) PageURL(id string) string { return "https://www.themoviedb.org/" + id }
+
 func (*Lookup) IsRef(s string) bool {
 	_, _, ok := tmdb.ParseRef(s)
 	return ok

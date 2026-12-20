@@ -28,6 +28,11 @@ func NewLookup(c MusicBrainz) *Lookup { return &Lookup{client: c} }
 func (*Lookup) Provider() string      { return "musicbrainz" }
 func (*Lookup) ProviderLabel() string { return "MusicBrainz" }
 
+// PageURL is the release group's page on MusicBrainz.
+func (*Lookup) PageURL(id string) string {
+	return "https://musicbrainz.org/release-group/" + url.PathEscape(id)
+}
+
 func (*Lookup) IsRef(s string) bool {
 	_, _, ok := musicbrainz.ParseRef(s)
 	return ok
