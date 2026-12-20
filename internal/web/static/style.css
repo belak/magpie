@@ -138,11 +138,38 @@ select {
   background-position: right 0.7rem center;
 }
 
+/* Checkboxes are drawn here, not by the browser, so they're square like
+   everything else: blue with a check in the background color when
+   checked. */
 input[type="checkbox"] {
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  flex: none;
   width: 1.1rem;
   height: 1.1rem;
   margin: 0;
-  accent-color: var(--color-link);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  cursor: pointer;
+}
+
+input[type="checkbox"]::before {
+  content: "";
+  width: 0.65rem;
+  height: 0.65rem;
+  background: var(--color-bg);
+  clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+  visibility: hidden;
+}
+
+input[type="checkbox"]:checked {
+  background: var(--color-link);
+  border-color: var(--color-link);
+}
+
+input[type="checkbox"]:checked::before {
+  visibility: visible;
 }
 
 button,
@@ -231,7 +258,7 @@ td.actions {
 }
 
 .copy-rows input[type="checkbox"] {
-  display: block;
+  display: grid;
 }
 
 /* Buttons that act on the page in place, styled like the item page's
@@ -660,7 +687,7 @@ footer.site {
 }
 
 .import-confirm input[type="checkbox"] {
-  display: block;
+  display: grid;
 }
 
 form.inline {
