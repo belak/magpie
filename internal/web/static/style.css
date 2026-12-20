@@ -467,6 +467,36 @@ a.result strong {
   color: var(--color-link);
 }
 
+/* A lookup match: the link that picks it, and a link to its page at the
+   provider. */
+.result.match {
+  display: flex;
+  gap: 0.8rem;
+  align-items: center;
+}
+
+.result.match > .pick {
+  flex: 1;
+  color: var(--color-text);
+}
+
+.result.match > a.pick:hover {
+  text-decoration: none;
+}
+
+.result.match > a.pick strong {
+  color: var(--color-link);
+}
+
+.result.match:has(> a.pick:hover) {
+  background: var(--color-bg-alt);
+}
+
+.result.match > .provider {
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
 /* An empty-table row hides once an inline editor is added beneath it. */
 tbody:has(form) > tr.empty {
   display: none;
@@ -503,6 +533,11 @@ header.site .home {
   font-weight: 700;
 }
 
+header.site .links {
+  display: flex;
+  gap: 1rem;
+}
+
 main {
   flex: 1;
   padding-top: 0.9rem;
@@ -512,4 +547,55 @@ footer.site {
   border-top: 1px solid var(--color-rule);
   color: var(--color-text-muted);
   font-size: 0.8rem;
+}
+
+/* ---- Import ---- */
+
+/* A line's note: a year that differs, or a match already in the
+   catalog. */
+.note {
+  color: var(--color-warning);
+  font-size: 0.85rem;
+}
+
+.import-confirm td {
+  vertical-align: middle;
+}
+
+.import-confirm .provider {
+  margin-left: 0.4rem;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.import-confirm input[type="checkbox"] {
+  display: block;
+}
+
+form.inline {
+  display: inline;
+}
+
+.import-actions {
+  display: flex;
+  gap: 1rem;
+  font-size: 0.85rem;
+}
+
+td.actions > * + * {
+  margin-left: 0.6rem;
+}
+
+.import-list > summary {
+  padding: 0.35rem 0.6rem;
+  background: var(--color-bg-alt);
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.import-list[open] > summary {
+  border-bottom: 1px solid var(--color-border);
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/belak/x/slogx"
 
 	"github.com/belak/magpie/internal/catalog"
+	"github.com/belak/magpie/internal/importer"
 )
 
 //go:embed static
@@ -27,6 +28,7 @@ type Config struct {
 	Catalog  *catalog.Service
 	Kinds    *catalog.Registry         // every kind must implement KindForm
 	Lookups  map[string]catalog.Lookup // keyed by kind name; missing means no lookup
+	Import   *importer.Importer        // nil turns the import pages off
 	Identity IdentityConfig
 	Version  string
 	Logger   *slog.Logger
@@ -84,6 +86,15 @@ func New(cfg Config) (http.Handler, error) {
 		r.Handle("POST /copies/{id}", s.updateCopy)
 		r.Handle("GET /copies/{id}/delete", s.deleteCopy)
 		r.Handle("POST /copies/{id}/delete", s.deleteCopy)
+		r.Handle("GET /import", s.importPage)
+		r.Handle("POST /import", s.importPaste)
+		r.Handle("GET /import/status", s.importStatus)
+		r.Handle("POST /import/confirm", s.importConfirm)
+		r.Handle("POST /import/clear-finished", s.importClearFinished)
+		r.Handle("GET /import/clear", s.importClear)
+		r.Handle("POST /import/clear", s.importClear)
+		r.Handle("POST /import/{id}/confirm", s.importConfirmOne)
+		r.Handle("POST /import/{id}/skip", s.importSkip)
 		r.Handle("GET /household", s.householdPage)
 		r.Handle("POST /household", s.householdSubmit)
 	})
@@ -94,7 +105,7 @@ func New(cfg Config) (http.Handler, error) {
 // page wraps body in the layout for the current viewer.
 func (s *server) page(r *http.Request, title string, body templ.Component) templ.Component {
 	return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
-		return Layout(title, viewerFrom(r.Context()), s.cfg.Version).Render(templ.WithChildren(ctx, body), w)
+		return Layout(title, viewerFrom(r.Context()), s.cfg.Version, len(s.importKinds()) > 0).Render(templ.WithChildren(ctx, body), w)
 	})
 }
 

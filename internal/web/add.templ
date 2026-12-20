@@ -20,6 +20,9 @@ templ addItemForm(d itemFormData) {
 			}
 		}
 	</nav>
+	if d.Import != nil {
+		@importSheetPanel(d)
+	}
 	if d.Lookup.Lookup != nil {
 		@lookupPanel(d.Lookup)
 	}
@@ -28,6 +31,9 @@ templ addItemForm(d itemFormData) {
 		if d.External != nil {
 			<input type="hidden" name="provider" value={ d.External.Provider }/>
 			<input type="hidden" name="external_id" value={ d.External.ID }/>
+		}
+		if d.Import != nil {
+			<input type="hidden" name="import" value={ strconv.FormatInt(d.Import.ID, 10) }/>
 		}
 		@formError(d.Errors.otherThan("title", "sort_title", "year", "details"))
 		<section class="panel">
@@ -39,8 +45,13 @@ templ addItemForm(d itemFormData) {
 		@copiesTable(d)
 		<div class="button-stack">
 			<button type="submit" class="primary">Save</button>
-			<button type="submit" name="then" value="another">Save and add another</button>
-			<a class="button" href="/">Cancel</a>
+			if d.Import != nil {
+				<button type="submit" formaction={ templ.SafeURL(importPath(d.Import.ID) + "/skip") } formnovalidate>Skip</button>
+				<a class="button" href="/import">Cancel</a>
+			} else {
+				<button type="submit" name="then" value="another">Save and add another</button>
+				<a class="button" href="/">Cancel</a>
+			}
 		</div>
 	</form>
 }
@@ -201,4 +212,30 @@ templ editItemForm(d itemFormData) {
 		@buttonStack("Save changes", "primary", templ.SafeURL(d.Action))
 	</form>
 	<p><a class="danger-link" href={ templ.SafeURL(d.Action + "/delete") }>Delete this item</a></p>
+}
+
+// importSheetPanel shows the import line being added, as pasted. When the
+// picked match is already in the catalog, it offers to use that item
+// instead of making another.
+templ importSheetPanel(d itemFormData) {
+	<section class="panel">
+		<header><span>From the sheet</span></header>
+		<div class="body">
+			<p><strong>{ lineText(*d.Import) }</strong> · { entryCopyText(*d.Import) }</p>
+			if d.Import.Reason != "" {
+				<p class="note">{ d.Import.Reason }</p>
+			}
+			if m := d.Lookup.Picked; m != nil && d.Lookup.Existing != nil {
+				<form method="post" action={ templ.SafeURL(importPath(d.Import.ID) + "/confirm") }>
+					<input type="hidden" name="provider" value={ m.Provider }/>
+					<input type="hidden" name="external_id" value={ m.ID }/>
+					<p>
+						{ d.Lookup.Existing.Title } is already in the catalog.
+						<button type="submit" class="link">Use it</button>
+						to add your copy there instead of a second item.
+					</p>
+				</form>
+			}
+		</div>
+	</section>
 }

@@ -51,11 +51,14 @@ func TestLookupPanelSearch(t *testing.T) {
 	assert.Contains(t, body, "The Rockford Files")
 	assert.Contains(t, body, "pick=tmdb%3Atv%2F2390")
 	assert.Contains(t, body, "kind=tv")
+	// Each match links to its page on TMDB, to tell similar ones apart.
+	assert.Contains(t, body, `<a class="provider" href="https://www.themoviedb.org/tv/2390" target="_blank" rel="noopener noreferrer">TMDB ↗</a>`)
 }
 
 func TestLookupPickPrefills(t *testing.T) {
 	srv, _ := lookupServer(t, fakeTMDB{})
 	body := get(srv, "/items/new?kind=tv&pick=tmdb:tv/2390", "sub-kaleb").Body.String()
+	assert.Contains(t, body, `<a class="provider" href="https://www.themoviedb.org/tv/2390" target="_blank" rel="noopener noreferrer">TMDB ↗</a>`)
 	assert.Contains(t, fieldBlock(t, body, "title"), `value="The Rockford Files"`)
 	assert.Contains(t, fieldBlock(t, body, "year"), `value="1974"`)
 	assert.Contains(t, fieldBlock(t, body, "season_count"), `value="6"`)

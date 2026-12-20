@@ -1,6 +1,7 @@
 package web
 
-templ Layout(title string, v viewer, version string) {
+// Layout is every page's frame. canImport shows the Import link.
+templ Layout(title string, v viewer, version string, canImport bool) {
 	<!DOCTYPE html>
 	<html lang="en">
 		<head>
@@ -18,7 +19,12 @@ templ Layout(title string, v viewer, version string) {
 				<nav>
 					<a class="home" href="/">Magpie</a>
 					if v.Household.ID != 0 {
-						<a href="/items/new">Add</a>
+						<div class="links">
+							<a href="/items/new">Add</a>
+							if canImport {
+								<a href="/import">Import</a>
+							}
+						</div>
 					}
 				</nav>
 			</header>

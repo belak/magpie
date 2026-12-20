@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/belak/magpie/internal/catalog"
+	"github.com/belak/magpie/internal/importer"
 )
 
 // itemFormData backs the add form and the edit item form.
@@ -28,6 +29,7 @@ type itemFormData struct {
 	Copies       []newCopy
 	CopyDefaults copyDefaults
 	Added        *catalog.Item
+	Import       *importer.Entry // the import line being added, if any
 }
 
 // provisional is the item the form describes, for laying out copy rows
@@ -92,11 +94,22 @@ func (s *server) newItemPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.Title = q.Get("title")
-	data.Lookup = s.lookup(r, data.Kind, data.Title)
+	// Adding an import line: keep it, and its copy, through lookups.
+	keep := url.Values{}
+	if e, ok := s.importLine(r, parseID(q.Get("import"))); ok {
+		data.Import = &e
+		keep.Set("import", strconv.FormatInt(e.ID, 10))
+		for _, k := range []string{"format", "ripped"} {
+			if q.Has(k) {
+				keep.Set(k, q.Get(k))
+			}
+		}
+	}
+	data.Lookup = s.lookup(r, data.Kind, data.Title, keep)
 	if isHTMX(r) && data.Lookup.Lookup != nil {
 		// A pasted link was fetched: load the page filled in from it.
 		if m := data.Lookup.Picked; m != nil {
-			w.Header().Set("HX-Redirect", string(pickURL(data.Kind.Name(), *m)))
+			w.Header().Set("HX-Redirect", string(data.Lookup.pickURL(*m)))
 			return
 		}
 		s.render(w, r, http.StatusOK, lookupResults(data.Lookup))
@@ -104,6 +117,8 @@ func (s *server) newItemPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if m := data.Lookup.Picked; m != nil {
 		prefill(&data, *m)
+	} else if data.Import != nil {
+		data.Year = q.Get("year")
 	}
 	if id := parseID(q.Get("added")); id != 0 {
 		// The item may have been deleted since; then there's nothing to show.
@@ -112,6 +127,10 @@ func (s *server) newItemPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	data.CopyDefaults = copyDefaults{Format: q.Get("format"), Ripped: q.Get("ripped") != ""}
+	// An import line starts with its copy.
+	if data.Import != nil && !data.Kind.Seasonal() {
+		data.Copies = addCopy(nil, "", data.CopyDefaults)
+	}
 	s.render(w, r, http.StatusOK, s.page(r, "Add an item", addItemForm(data)))
 }
 
@@ -125,11 +144,16 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in, errs := readItemForm(r, &data)
+	keep := url.Values{}
+	if e, ok := s.importLine(r, parseID(r.PostFormValue("import"))); ok {
+		data.Import = &e
+		keep.Set("import", strconv.FormatInt(e.ID, 10))
+	}
 	// Keep the picked match only if it's a well-formed ref for this kind's
 	// provider.
 	provider, externalID := r.PostFormValue("provider"), r.PostFormValue("external_id")
 	if l, ok := s.cfg.Lookups[data.Kind.Name()]; ok {
-		data.Lookup = lookupData{Lookup: l, Kind: data.Kind, Title: data.Title, Query: data.Title}
+		data.Lookup = lookupData{Lookup: l, Kind: data.Kind, Title: data.Title, Query: data.Title, Keep: keep}
 		if provider == l.Provider() && externalID != "" && l.IsRef(provider+":"+externalID) {
 			data.External = &catalog.ExternalRef{Provider: provider, ID: externalID}
 			in.External = data.External
@@ -156,6 +180,15 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 		}
 		data.Errors = errs
 		s.render(w, r, http.StatusUnprocessableEntity, s.page(r, "Add an item", addItemForm(data)))
+		return
+	}
+	if data.Import != nil {
+		// Added from the import: record it and go back to the list.
+		if err := s.cfg.Import.MarkAdded(r.Context(), *data.Import, item.ID); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		http.Redirect(w, r, "/import", http.StatusSeeOther)
 		return
 	}
 	if r.PostFormValue("then") == "another" {

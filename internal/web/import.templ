@@ -1,0 +1,194 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/belak/magpie/internal/importer"
+)
+
+templ importPage(d importPageData) {
+	<h1>Import</h1>
+	if d.Notice != "" {
+		<p class="notice" role="status">{ d.Notice }</p>
+	}
+	<nav class="segmented" aria-label="Kind">
+		for _, k := range d.Kinds {
+			if k.Name() == d.Kind.Name() {
+				<a href={ templ.SafeURL("/import?kind=" + k.Name()) } aria-current="page">{ k.Label() }</a>
+			} else {
+				<a href={ templ.SafeURL("/import?kind=" + k.Name()) }>{ k.Label() }</a>
+			}
+		}
+	</nav>
+	<form method="post" action="/import">
+		<input type="hidden" name="kind" value={ d.Kind.Name() }/>
+		<section class="panel">
+			<header><span>Paste { d.Kind.Label() } lines</span></header>
+			<div class="body">
+				<div class="field">
+					<label>
+						{ importColumns(d.Kind) }
+						<textarea name="lines" rows="10" placeholder={ importPlaceholder(d.Kind) }></textarea>
+					</label>
+					<p class="muted hint">Copy the columns straight from the spreadsheet. A header row is fine; lines already queued are skipped. Without a year, a title is only matched when one result has it.</p>
+				</div>
+				<p class="muted hint">Every pasted line becomes a copy with this format:</p>
+				@formatSelect(d.Kind, d.Format, "")
+				<div class="field">
+					<label class="check"><input type="checkbox" name="ripped" checked?={ d.Ripped }/> Ripped</label>
+				</div>
+			</div>
+		</section>
+		<div class="button-stack">
+			<button type="submit" class="primary">Queue lines</button>
+		</div>
+	</form>
+	@importStatus(d)
+}
+
+// importStatus is the queue: proposals to confirm, lines without a match,
+// and what's done. While lines are being matched it reloads itself every
+// few seconds.
+templ importStatus(d importPageData) {
+	<div
+		id="import-status"
+		if d.count(importer.StatePending) > 0 {
+			hx-get="/import/status"
+			hx-trigger="every 5s"
+			hx-swap="outerHTML"
+		}
+	>
+		<section class="panel">
+			<header><span>Queue</span></header>
+			<div class="body">
+				<p>
+					if n := d.count(importer.StatePending); n > 0 {
+						Matching { plural(n, "line", "lines") }…
+					} else {
+						Nothing waiting to be matched.
+					}
+				</p>
+				<p class="muted">
+					{ strconv.Itoa(d.count(importer.StateProposed)) } to confirm ·
+					{ strconv.Itoa(d.count(importer.StateNoMatch)) } without a match ·
+					{ strconv.Itoa(d.count(importer.StateAdded)) } added ·
+					{ strconv.Itoa(d.count(importer.StateHad)) } already had ·
+					{ strconv.Itoa(d.count(importer.StateSkipped)) } skipped
+				</p>
+				if d.total() > 0 {
+					<div class="import-actions">
+						if n := d.count(importer.StateAdded) + d.count(importer.StateHad); n > 0 {
+							<form class="inline" method="post" action="/import/clear-finished">
+								<button type="submit" class="link">Clear { plural(n, "finished line", "finished lines") }</button>
+							</form>
+						}
+						<a class="danger-link" href="/import/clear">Clear the queue</a>
+					</div>
+				}
+			</div>
+		</section>
+		if len(d.Confirm) > 0 {
+			@importConfirmList(d)
+		}
+		@importList("No match", d.Entries[importer.StateNoMatch], true, true)
+		@importList("Skipped", d.Entries[importer.StateSkipped], false, true)
+		@importList("Added", d.Entries[importer.StateAdded], false, false)
+		@importList("Already had", d.Entries[importer.StateHad], false, false)
+	</div>
+}
+
+// importConfirmList is the proposals to confirm: each line as pasted
+// beside its match, checked to start. Skip is a button of the same form
+// that posts somewhere else.
+templ importConfirmList(d importPageData) {
+	<form method="post" action="/import/confirm">
+		<section class="panel">
+			<header>
+				<span>To confirm ({ strconv.Itoa(d.count(importer.StateProposed)) })</span>
+			</header>
+			<div class="table-scroll">
+				<table class="import-confirm">
+					<tbody>
+						for _, row := range d.Confirm {
+							<tr>
+								<td>
+									<input type="checkbox" name="line" value={ strconv.FormatInt(row.Entry.ID, 10) } checked aria-label={ "Confirm " + row.Entry.Title }/>
+								</td>
+								<td>
+									<div class="muted">{ lineText(row.Entry) } · { entryCopyText(row.Entry) }</div>
+									<div>
+										→ { matchText(*row.Entry.Match) }
+										<a class="provider" href={ templ.SafeURL(row.PageURL) } target="_blank" rel="noopener noreferrer">{ row.ProviderLabel } ↗</a>
+									</div>
+									if row.Entry.Reason != "" {
+										<div class="note">{ row.Entry.Reason }</div>
+									}
+									if row.Existing != nil {
+										<div class="note">
+											if row.HasCopy {
+												You already have <a href={ itemURL(row.Existing.ID, "") }>this</a>; confirming adds nothing.
+											} else {
+												<a href={ itemURL(row.Existing.ID, "") }>Already in the catalog</a>; confirming adds your copy.
+											}
+										</div>
+									}
+								</td>
+								<td class="actions">
+									<a href={ editURL(row.Entry) }>Edit</a>
+									<button type="submit" class="link" formaction={ templ.SafeURL(importPath(row.Entry.ID) + "/skip") }>Skip</button>
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</section>
+		<div class="button-stack">
+			<button type="submit" class="primary">Confirm checked</button>
+		</div>
+		if n := d.count(importer.StateProposed); n > len(d.Confirm) {
+			<p class="muted hint">Showing the first { strconv.Itoa(len(d.Confirm)) } of { strconv.Itoa(n) }.</p>
+		}
+	</form>
+}
+
+// importList is one state's lines. Lines still to settle link to the add
+// page and can be skipped; done ones link to their item. Lists other than
+// the first start closed.
+templ importList(title string, entries []importer.Entry, open, settle bool) {
+	if len(entries) > 0 {
+		<details class="panel import-list" open?={ open }>
+			<summary>{ title } ({ strconv.Itoa(len(entries)) })</summary>
+			<div class="table-scroll">
+				<table>
+					<tbody>
+						for _, e := range entries {
+							<tr>
+								<td>
+									if !settle && e.ItemID != nil {
+										<a href={ itemURL(*e.ItemID, "") }>{ lineText(e) }</a>
+									} else {
+										{ lineText(e) }
+									}
+									if e.Reason != "" {
+										<div class="note">{ e.Reason }</div>
+									}
+								</td>
+								if settle {
+									<td class="actions">
+										<a href={ editURL(e) }>Add by hand</a>
+										if e.State != importer.StateSkipped {
+											<form class="inline" method="post" action={ templ.SafeURL(importPath(e.ID) + "/skip") }>
+												<button type="submit" class="link">Skip</button>
+											</form>
+										}
+									</td>
+								}
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</details>
+	}
+}

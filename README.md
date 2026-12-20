@@ -31,6 +31,20 @@ just lint
 just generate  # after editing .sql or .templ files; generated code is committed
 ```
 
+## Importing a list
+
+`/import` takes lines pasted from a spreadsheet, `year, title` for movies
+or `year, artist, title` for music, with one format and ripped setting for
+the whole paste. The year is optional, though lines without one match far
+less often. Magpie looks each line up in the background and proposes a
+match when exactly one result has the same title within a year. Nothing
+is added until it's confirmed: proposals are listed beside the lines as
+pasted to confirm in bulk, and anything needing changes, or without a
+match, opens on the add page. Lookups are spaced out, and back off when a
+provider fails or asks Magpie to slow down. It's meant for loading an
+existing collection once; the design is in
+[docs/superpowers/specs/2026-12-20-guided-import-design.md](docs/superpowers/specs/2026-12-20-guided-import-design.md).
+
 ## Running
 
 Magpie has no login of its own. It expects to sit behind

@@ -1,15 +1,20 @@
 package web
 
+import "github.com/belak/magpie/internal/catalog"
+
 templ lookupPanel(d lookupData) {
 	<section class="panel" id="lookup">
 		if d.Picked != nil {
 			<header>
 				<span>From { d.Lookup.ProviderLabel() }</span>
-				<a href={ lookupURL(d.Kind.Name(), d.Picked.Title) }>Change</a>
+				<a href={ d.searchURL(d.Picked.Title) }>Change</a>
 			</header>
-			<div class="result">
-				<strong>{ d.Picked.Title }</strong>
-				<div class="muted">{ d.Picked.Meta }</div>
+			<div class="result match">
+				<div class="pick">
+					<strong>{ d.Picked.Title }</strong>
+					<div class="muted">{ d.Picked.Meta }</div>
+				</div>
+				@providerLink(d.Lookup, *d.Picked)
 			</div>
 			if d.Existing != nil {
 				<div class="result">
@@ -29,6 +34,11 @@ templ lookupPanel(d lookupData) {
 				hx-trigger="input changed delay:500ms from:find input[name='lookup'], submit"
 			>
 				<input type="hidden" name="kind" value={ d.Kind.Name() }/>
+				for k, vs := range d.Keep {
+					for _, v := range vs {
+						<input type="hidden" name={ k } value={ v }/>
+					}
+				}
 				<div class="lookup-row">
 					<input type="search" name="lookup" value={ d.Query } aria-label="Look up" autocomplete="off"/>
 					<button type="submit">Search</button>
@@ -48,10 +58,19 @@ templ lookupResults(d lookupData) {
 			<div class="result muted">{ d.Message }</div>
 		}
 		for _, m := range d.Matches {
-			<a class="result match" href={ pickURL(d.Kind.Name(), m) }>
-				<strong>{ m.Title }</strong>
-				<div class="muted">{ m.Meta }</div>
-			</a>
+			<div class="result match">
+				<a class="pick" href={ d.pickURL(m) }>
+					<strong>{ m.Title }</strong>
+					<div class="muted">{ m.Meta }</div>
+				</a>
+				@providerLink(d.Lookup, m)
+			</div>
 		}
 	</div>
+}
+
+// providerLink opens a match's page at its provider in a new tab, to tell
+// similar results apart.
+templ providerLink(l catalog.Lookup, m catalog.Match) {
+	<a class="provider" href={ templ.SafeURL(l.PageURL(m.ID)) } target="_blank" rel="noopener noreferrer">{ l.ProviderLabel() } ↗</a>
 }

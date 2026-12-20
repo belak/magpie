@@ -25,16 +25,28 @@ type lookupData struct {
 	Picked   *catalog.Match
 	Existing *catalog.Item
 	Message  string
+	// Keep is carried on every lookup link and search, so the add page
+	// stays what it was: adding an import line, say.
+	Keep url.Values
 }
 
-// lookupURL is the add page searching for query.
-func lookupURL(kind, query string) templ.SafeURL {
-	return templ.SafeURL("/items/new?" + url.Values{"kind": {kind}, "lookup": {query}}.Encode())
+// addURL is the add page with q, plus the parameters d keeps.
+func (d lookupData) addURL(q url.Values) templ.SafeURL {
+	q.Set("kind", d.Kind.Name())
+	for k, v := range d.Keep {
+		q[k] = v
+	}
+	return templ.SafeURL("/items/new?" + q.Encode())
+}
+
+// searchURL is the add page searching for query.
+func (d lookupData) searchURL(query string) templ.SafeURL {
+	return d.addURL(url.Values{"lookup": {query}})
 }
 
 // pickURL is the add page filled in from a match.
-func pickURL(kind string, m catalog.Match) templ.SafeURL {
-	return templ.SafeURL("/items/new?" + url.Values{"kind": {kind}, "pick": {m.Provider + ":" + m.ID}}.Encode())
+func (d lookupData) pickURL(m catalog.Match) templ.SafeURL {
+	return d.addURL(url.Values{"pick": {m.Provider + ":" + m.ID}})
 }
 
 // looksLikeLink reports whether search text is a link or path rather than
@@ -45,12 +57,12 @@ func looksLikeLink(s string) bool {
 
 // lookup runs the search or fetch the add page asked for. Provider trouble
 // becomes a message in the panel, never an error page.
-func (s *server) lookup(r *http.Request, kind catalog.Kind, title string) lookupData {
+func (s *server) lookup(r *http.Request, kind catalog.Kind, title string, keep url.Values) lookupData {
 	l, ok := s.cfg.Lookups[kind.Name()]
 	if !ok {
 		return lookupData{}
 	}
-	d := lookupData{Lookup: l, Kind: kind, Title: title, Query: title}
+	d := lookupData{Lookup: l, Kind: kind, Title: title, Query: title, Keep: keep}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
