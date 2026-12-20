@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -24,7 +25,12 @@ func TestSearchShowsSummary(t *testing.T) {
 
 	body := get(srv, "/?q=skyfall", "sub-kaleb").Body.String()
 	assert.Contains(t, body, "007: Skyfall")
-	assert.Contains(t, body, "Yours: Blu-ray · ripped")
+	// Yours beside the title as a format tag; ripped, so nothing else.
+	assert.Contains(t, body, `<span class="tag" title="Blu-ray, ripped">Blu-ray</span>`)
+	assert.NotContains(t, body, `class="not-ripped"`)
+	assert.NotContains(t, body, "Yours")
+	// The whole row links to the item.
+	assert.Contains(t, body, `<a class="result item-row" href="/items/1">`)
 	assert.NotContains(t, body, "Rocky IV")
 	assert.Contains(t, body, "<html")
 
@@ -32,7 +38,13 @@ func TestSearchShowsSummary(t *testing.T) {
 	assert.NotContains(t, rec.Body.String(), "<html")
 	assert.Contains(t, rec.Body.String(), "007: Skyfall")
 
-	assert.Contains(t, get(srv, "/?q=rocky", "sub-kaleb").Body.String(), "Dan: DVD")
+	// Dan's DVD isn't ripped and is worth upgrading.
+	rocky := get(srv, "/?q=rocky", "sub-kaleb").Body.String()
+	assert.Contains(t, rocky, "Dan:")
+	assert.Contains(t, rocky, `<span class="tag upgrade" title="DVD, not ripped, worth upgrading">DVD</span>`)
+	assert.Contains(t, rocky, `<span class="sr-only">worth upgrading</span>`)
+	// The note comes first, so the tag ends the line.
+	assert.True(t, strings.Index(rocky, `class="not-ripped"`) < strings.Index(rocky, `class="tag upgrade"`))
 	assert.Contains(t, get(srv, fmt.Sprintf("/?household=%d", dan.ID), "sub-kaleb").Body.String(), "Rocky IV")
 }
 
@@ -78,7 +90,8 @@ func TestSearchShowsByline(t *testing.T) {
 		Kind: "music", Title: "Romanza", Year: &year, Details: json.RawMessage(`{"artist":"Andrea Bocelli"}`),
 	}, nil, nil)
 	assert.NoError(t, err)
-	assert.Contains(t, get(srv, "/", "sub-kaleb").Body.String(), "1997 · Music · Andrea Bocelli")
+	// The artist leads, standing in for the kind.
+	assert.Contains(t, get(srv, "/", "sub-kaleb").Body.String(), "Andrea Bocelli · 1997")
 }
 
 func TestSearchCount(t *testing.T) {
@@ -158,4 +171,47 @@ func TestSearchNothingFoundOneButton(t *testing.T) {
 	assert.Contains(t, body, `href="/items/new?title=the+rockford+files"`)
 	assert.Contains(t, body, "Add “the rockford files”")
 	assert.NotContains(t, body, "Add to wishlist")
+}
+
+func TestSearchShow(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	add := func(title string, copies []catalog.CopyInput, wants []catalog.WantInput) {
+		t.Helper()
+		_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: title}, copies, wants)
+		assert.NoError(t, err)
+	}
+	add("Alien", []catalog.CopyInput{{HouseholdID: 1, Format: "DVD", Details: json.RawMessage(`{"ripped":true}`)}}, nil)
+	add("Brazil", []catalog.CopyInput{{HouseholdID: 1, Format: "DVD"}}, nil)
+	add("Dune", nil, []catalog.WantInput{{HouseholdID: 1}})
+
+	titles := func(path string) []string {
+		t.Helper()
+		body := get(srv, path, "sub-kaleb").Body.String()
+		var out []string
+		for _, title := range []string{"Alien", "Brazil", "Dune"} {
+			if strings.Contains(body, `<strong class="row-main">`+title+`</strong>`) {
+				out = append(out, title)
+			}
+		}
+		return out
+	}
+	assert.Equal(t, []string{"Alien", "Brazil", "Dune"}, titles("/"))
+	assert.Equal(t, []string{"Dune"}, titles("/?show=wishlist"))
+	assert.Equal(t, []string{"Brazil"}, titles("/?show=unripped&household=1"))
+	assert.Equal(t, []string{"Dune"}, titles("/?show=unowned"))
+	assert.Equal(t, []string{"Alien", "Brazil"}, titles("/?show=upgrade"))
+	// An unknown value shows everything.
+	assert.Equal(t, []string{"Alien", "Brazil", "Dune"}, titles("/?show=bogus"))
+	assert.Contains(t, get(srv, "/?show=unripped", "sub-kaleb").Body.String(), `<option value="unripped" selected>Not ripped</option>`)
+}
+
+func TestSearchWishlistBeforeTags(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Hitch"},
+		[]catalog.CopyInput{{HouseholdID: 1, Format: "DVD"}}, []catalog.WantInput{{HouseholdID: 1, Note: "Blu-ray"}})
+	assert.NoError(t, err)
+	body := get(srv, "/", "sub-kaleb").Body.String()
+	wish := strings.Index(body, `<span class="wish">wishlist: Blu-ray</span>`)
+	assert.True(t, wish >= 0)
+	assert.True(t, wish < strings.Index(body, `class="tag upgrade"`))
 }

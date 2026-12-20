@@ -3,6 +3,7 @@ package tv_test
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -64,11 +65,34 @@ func TestRanges(t *testing.T) {
 	assert.Equal(t, "S1-3, S5-6", tv.Ranges([]int{5, 1, 2, 6, 3}))
 }
 
+// texts joins a summary's phrases for comparing.
+func texts(parts []catalog.SummaryPart) string {
+	out := make([]string, len(parts))
+	for i, p := range parts {
+		out[i] = p.Text
+	}
+	return strings.Join(out, " · ")
+}
+
 func TestSummary(t *testing.T) {
 	item, copies, wants := downton()
-	assert.Equal(t, "Blu-ray S1-3, S5-6 · DVD S4 · not ripped: S6 · wishlist: S4",
-		tv.New().Summary(item, copies, wants))
-	assert.Equal(t, "", tv.New().Summary(item, nil, nil))
+	assert.Equal(t, "Blu-ray S1-3, S5-6 · DVD S4 · wishlist: S4",
+		texts(tv.New().Summary(item, copies, wants)))
+	assert.Zero(t, tv.New().Summary(item, nil, nil))
+}
+
+func TestSummaryRipped(t *testing.T) {
+	cp := func(format string, season int, ripped bool) catalog.Copy {
+		return catalog.Copy{Format: format, Details: json.RawMessage(fmt.Sprintf(`{"season":%d,"ripped":%t}`, season, ripped))}
+	}
+	k, item := tv.New(), catalog.Item{Kind: "tv"}
+	assert.Equal(t, []catalog.SummaryPart{{Text: "Blu-ray S1-2", Format: true}},
+		k.Summary(item, []catalog.Copy{cp("Blu-ray", 1, true), cp("Blu-ray", 2, true)}, nil))
+	// Ripping is per format: the DVDs are all unripped, one Blu-ray is.
+	assert.Equal(t, []catalog.SummaryPart{
+		{Text: "DVD S1-2", Format: true, Upgrade: true, NotRipped: "not ripped"},
+		{Text: "Blu-ray S3-4", Format: true, NotRipped: "not ripped: S4"},
+	}, k.Summary(item, []catalog.Copy{cp("DVD", 1, false), cp("DVD", 2, false), cp("Blu-ray", 3, true), cp("Blu-ray", 4, false)}, nil))
 }
 
 func TestValidateCopy(t *testing.T) {
@@ -112,7 +136,7 @@ func TestValidateWant(t *testing.T) {
 func TestSummaryWishlist(t *testing.T) {
 	item, copies, _ := downton()
 	wants := []catalog.Want{{Details: json.RawMessage(`{"season":5}`)}, {Details: json.RawMessage(`{"season":4}`)}}
-	assert.Equal(t, "Blu-ray S1-3, S5-6 · DVD S4 · not ripped: S6 · wishlist: S4-5",
-		tv.New().Summary(item, copies, wants))
-	assert.Equal(t, "wishlist", tv.New().Summary(item, nil, []catalog.Want{{Details: json.RawMessage(`{}`)}}))
+	assert.Equal(t, "Blu-ray S1-3, S5-6 · DVD S4 · wishlist: S4-5",
+		texts(tv.New().Summary(item, copies, wants)))
+	assert.Equal(t, "wishlist", texts(tv.New().Summary(item, nil, []catalog.Want{{Details: json.RawMessage(`{}`)}})))
 }

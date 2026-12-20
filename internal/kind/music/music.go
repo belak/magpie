@@ -20,7 +20,7 @@ type Kind struct {
 
 var _ catalog.Kind = (*Kind)(nil)
 
-func New() *Kind { return &Kind{} }
+func New() *Kind { return &Kind{Copies: disc.Copies{Upgrades: disc.AudioUpgrades}} }
 
 func (*Kind) Name() string      { return "music" }
 func (*Kind) Label() string     { return "Music" }

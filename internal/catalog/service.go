@@ -56,8 +56,19 @@ type SearchQuery struct {
 	Text        string
 	Kind        string
 	HouseholdID int64
-	Limit       int // 0 means no limit
+	Show        string // "", ShowWishlist, ShowUnripped, ShowUnowned, or ShowUpgrade
+	Limit       int    // 0 means no limit
 }
+
+// SearchQuery.Show values: what about the household (any household when
+// HouseholdID is 0) an item must have. "" is a copy, or anything when
+// there's no household.
+const (
+	ShowWishlist = store.ShowWishlist // a wishlist entry
+	ShowUnripped = store.ShowUnripped // a copy that isn't ripped
+	ShowUnowned  = store.ShowUnowned  // no copy
+	ShowUpgrade  = store.ShowUpgrade  // only copies worth upgrading
+)
 
 // Households lists every household by name.
 func (s *Service) Households(ctx context.Context) ([]Household, error) {
@@ -398,12 +409,26 @@ func (s *Service) Search(ctx context.Context, sq SearchQuery) ([]ItemView, error
 		sq.Limit = -1 // SQLite: no limit
 	}
 	ids, err := store.SearchItemIDs(ctx, s.db, store.SearchFilter{
-		Text: sq.Text, Kind: sq.Kind, HouseholdID: sq.HouseholdID, Limit: sq.Limit,
+		Text: sq.Text, Kind: sq.Kind, HouseholdID: sq.HouseholdID, Show: sq.Show, Limit: sq.Limit,
+		Upgrades: s.upgrades(),
 	})
 	if err != nil {
 		return nil, err
 	}
 	return s.views(ctx, ids)
+}
+
+// upgrades lists each kind's formats worth upgrading.
+func (s *Service) upgrades() map[string][]string {
+	out := map[string][]string{}
+	for _, k := range s.kinds.All() {
+		for _, f := range k.Formats() {
+			if k.WorthUpgrading(f) {
+				out[k.Name()] = append(out[k.Name()], f)
+			}
+		}
+	}
+	return out
 }
 
 func (s *Service) kind(name string) (Kind, error) {

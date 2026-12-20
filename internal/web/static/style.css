@@ -159,6 +159,23 @@ button,
   text-decoration: none;
 }
 
+/* Hover moves a button's fill a little toward the text color: darker in
+   light mode, lighter in dark mode. */
+button:not(.link):hover,
+.button:hover {
+  background: color-mix(in srgb, var(--color-bg-alt), var(--color-text) 10%);
+}
+
+button.primary:hover,
+.button.primary:hover {
+  background: color-mix(in srgb, var(--color-link), var(--color-text) 15%);
+}
+
+button.danger:hover,
+.button.danger:hover {
+  background: color-mix(in srgb, var(--color-danger), var(--color-text) 15%);
+}
+
 button.primary,
 .button.primary {
   background: var(--color-link);
@@ -394,6 +411,11 @@ label.check {
   border-left: 0;
 }
 
+.segmented a:not([aria-current]):hover {
+  background: var(--color-bg-alt);
+  text-decoration: none;
+}
+
 .segmented a[aria-current] {
   background: var(--color-bg-alt);
   color: var(--color-text);
@@ -430,6 +452,10 @@ label.check {
   text-align: left;
 }
 
+.choice button:hover {
+  background: var(--color-bg-alt);
+}
+
 /* The add page's lookup: a search row, then matches as panel rows. */
 .lookup-row {
   display: flex;
@@ -457,6 +483,79 @@ a.result:hover {
 
 a.result strong {
   color: var(--color-link);
+}
+
+/* A search result: two lines, each with its main text on the left and
+   copies on the right. The main text gives way first, cut off with an
+   ellipsis; the copies wrap if they must. */
+.row-line {
+  display: flex;
+  gap: 0.8rem;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.row-line + .row-line {
+  font-size: 0.85rem;
+}
+
+.row-main {
+  flex: 1 1 0;
+  min-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-status {
+  flex: 0 1 auto;
+  font-size: 0.85rem;
+  text-align: right;
+}
+
+/* A format a household owns. Yellow when it's worth upgrading; a red
+   note after it when it isn't ripped. Fine copies stay plain, so color
+   marks only what needs doing. */
+.tag {
+  display: inline-block;
+  padding: 0 0.3rem;
+  border: 1px solid var(--color-border);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.tag.upgrade {
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+}
+
+.not-ripped {
+  color: var(--color-danger);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.wish {
+  color: var(--color-text-muted);
+}
+
+.row-status > * + * {
+  margin-left: 0.35rem;
+}
+
+/* Text only screen readers get. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Table rows with an action highlight under the pointer. */
+tr:has(> td.actions :is(a, button)):hover {
+  background: var(--color-bg-alt);
 }
 
 /* A lookup match: the link that picks it, and a link to its page at the

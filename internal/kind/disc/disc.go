@@ -4,7 +4,7 @@ package disc
 
 import (
 	"encoding/json"
-	"strings"
+	"slices"
 
 	"github.com/belak/magpie/internal/catalog"
 )
@@ -12,6 +12,13 @@ import (
 var (
 	VideoFormats = []string{"Blu-ray", "4K", "DVD", "VHS", "Digital", "Other"}
 	AudioFormats = []string{"CD", "Vinyl", "Cassette", "Digital", "Other"}
+
+	// VideoUpgrades are the video formats worth replacing with Blu-ray.
+	// Digital isn't one: it's often the only option, and a wishlist entry
+	// says when it's worth replacing.
+	VideoUpgrades = []string{"DVD", "VHS"}
+	// AudioUpgrades are the audio formats worth replacing with a CD.
+	AudioUpgrades = []string{"Cassette", "Digital"}
 )
 
 // CopyDetails is the kind JSON of a disc copy.
@@ -38,46 +45,44 @@ func ValidateEmpty(raw json.RawMessage) (json.RawMessage, error) {
 	return json.RawMessage(`{}`), nil
 }
 
-// Summary describes copies and wishlist entries, like "DVD · ripped ·
-// wishlist: Blu-ray".
-func Summary(copies []catalog.Copy, wants []catalog.Want) string {
-	var parts []string
-
-	if len(copies) > 0 {
-		formats := make([]string, 0, len(copies))
-		ripped := false
-		for _, c := range copies {
-			format := c.Format
-			if format == "" {
-				format = "owned"
-			}
-			formats = append(formats, format)
-
-			var d CopyDetails
-			if json.Unmarshal(c.Details, &d) == nil && d.Ripped {
-				ripped = true
-			}
+// Summary describes copies and wishlist entries: a part per copy, then
+// a part per wishlist note. upgrade says which formats are worth
+// upgrading.
+func Summary(copies []catalog.Copy, wants []catalog.Want, upgrade func(string) bool) []catalog.SummaryPart {
+	var parts []catalog.SummaryPart
+	for _, c := range copies {
+		format := c.Format
+		if format == "" {
+			format = "Owned"
 		}
-		parts = append(parts, strings.Join(formats, ", "))
-		if ripped {
-			parts = append(parts, "ripped")
+		part := catalog.SummaryPart{Text: format, Format: true, Upgrade: upgrade(c.Format)}
+		var d CopyDetails
+		if json.Unmarshal(c.Details, &d) != nil || !d.Ripped {
+			part.NotRipped = "not ripped"
 		}
+		parts = append(parts, part)
 	}
-
 	for _, w := range wants {
-		if w.Note == "" {
-			parts = append(parts, "wishlist")
-		} else {
-			parts = append(parts, "wishlist: "+w.Note)
+		text := "wishlist"
+		if w.Note != "" {
+			text += ": " + w.Note
 		}
+		parts = append(parts, catalog.SummaryPart{Text: text})
 	}
-
-	return strings.Join(parts, " · ")
+	return parts
 }
 
 // Copies implements the copy, want, and summary parts of catalog.Kind for
 // disc kinds. Embed it in a kind.
-type Copies struct{}
+type Copies struct {
+	// Upgrades are the kind's formats worth upgrading.
+	Upgrades []string
+}
+
+// WorthUpgrading reports whether format is one of c.Upgrades.
+func (c Copies) WorthUpgrading(format string) bool {
+	return slices.Contains(c.Upgrades, format)
+}
 
 func (Copies) ValidateCopy(raw json.RawMessage) (json.RawMessage, error) {
 	return ValidateCopy(raw)
@@ -87,8 +92,8 @@ func (Copies) ValidateWant(raw json.RawMessage) (json.RawMessage, error) {
 	return ValidateEmpty(raw)
 }
 
-func (Copies) Summary(_ catalog.Item, copies []catalog.Copy, wants []catalog.Want) string {
-	return Summary(copies, wants)
+func (c Copies) Summary(_ catalog.Item, copies []catalog.Copy, wants []catalog.Want) []catalog.SummaryPart {
+	return Summary(copies, wants, c.WorthUpgrading)
 }
 
 // Groups puts everything in one unlabeled group.

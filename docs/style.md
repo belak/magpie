@@ -49,10 +49,15 @@ point at it.
 Color always means something:
 
 - Blue: links, the primary button, focus.
-- Red: errors and destructive actions.
-- Green: "ripped".
-- Yellow and the remaining Modus accents are unassigned. Claim one here
-  before using it.
+- Red: errors, destructive actions, and copies not yet ripped.
+- Yellow: formats worth upgrading (DVD and VHS for video, cassette and
+  digital for music).
+- Green: "ripped" in the item page's copies table.
+- The remaining Modus accents are unassigned. Claim one here before using
+  it.
+
+On the results list, color marks only what needs doing: a row with no
+color needs nothing.
 
 Text on a blue or red button uses the page background color, so it's white
 in light mode and black in dark mode.
@@ -78,6 +83,37 @@ uppercase with a little letter spacing.
   Cancel puts the panel back as it was, and saving redraws the whole panel.
 - Without JavaScript, every in-place editor is a link to a full page with
   the same fields.
+
+## Results
+
+The item list on the home page is a panel of rows, each two lines and
+each a link as a whole:
+
+- The title, with the viewer's household's copies on the right as format
+  tags: a bordered tag per format, yellow when the format is worth
+  upgrading, after "not ripped" in red when it isn't. Wishlist notes come
+  first, dim, so every row ends with its tags, flush right. A copy that's
+  ripped and good shows just its plain tag. Each tag's tooltip, and text
+  for screen readers, says it all in words.
+- A dim meta line: the artist then the year for music ("Andrea Bocelli ·
+  1997"), else the year and kind ("1997 · Movie"). Other households'
+  copies sit on its right the same way, after their name.
+- An item nobody owns says "Not owned" where the copies would be.
+- Titles and meta lines stay on one line, cut off with an ellipsis; the
+  copies wrap if they must.
+
+The filters above the list are Kind, Household, and Show. Show narrows to
+what needs doing for the household chosen (or any): its wishlist, copies
+not yet ripped, copies worth upgrading with no better copy (for TV, per
+season; digital doesn't count as better), or items it doesn't own.
+
+## Hover
+
+Anything that responds to a click responds to hover: links underline,
+link rows (results, lookup matches, choices) and rows with an action get
+the alternate background, buttons move their fill a little toward the
+text color, and unselected segments of the segmented control get the
+alternate background. No motion.
 
 ## Lists of choices
 
@@ -113,5 +149,7 @@ sentence in the panel; the form below always still works.
 - Buttons say what they do: "Add to collection", "Add to wishlist",
   "Delete Rocky IV", never just "Submit" or "OK".
 - The wanted list is the **wishlist** everywhere a person can see it.
-- The viewer's household is "Yours"; other households go by name.
+- The viewer's household goes unnamed where its place is fixed, like the
+  right of a result's title, and is "Yours" elsewhere; other households
+  go by name.
 - Empty states are one short sentence in the dim color: "Nothing matches."

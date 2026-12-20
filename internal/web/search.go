@@ -11,17 +11,17 @@ import (
 	"github.com/belak/magpie/internal/catalog"
 )
 
-// summaryLine is one household's copies and wants of an item.
-type summaryLine struct {
-	Household string
-	Text      string
+// householdSummary is another household's copies and wishlist of an
+// item, as phrases.
+type householdSummary struct {
+	Name  string
+	Parts []catalog.SummaryPart
 }
 
-// summaryLines describes an item per household, viewer's household first
-// (labeled "Yours"), skipping households with nothing to say.
-func summaryLines(view catalog.ItemView, kind catalog.Kind, households []catalog.Household, viewerID int64) []summaryLine {
-	var lines []summaryLine
-	add := func(h catalog.Household, label string) {
+// rowSummaries describes an item for the viewer's household, and for every
+// other household with something to say.
+func rowSummaries(view catalog.ItemView, kind catalog.Kind, households []catalog.Household, viewerID int64) (yours []catalog.SummaryPart, others []householdSummary) {
+	for _, h := range households {
 		var copies []catalog.Copy
 		for _, c := range view.Copies {
 			if c.HouseholdID == h.ID {
@@ -34,28 +34,25 @@ func summaryLines(view catalog.ItemView, kind catalog.Kind, households []catalog
 				wants = append(wants, w)
 			}
 		}
-		if text := kind.Summary(view.Item, copies, wants); text != "" {
-			lines = append(lines, summaryLine{Household: label, Text: text})
+		parts := kind.Summary(view.Item, copies, wants)
+		switch {
+		case h.ID == viewerID:
+			yours = parts
+		case len(parts) > 0:
+			others = append(others, householdSummary{Name: h.Name, Parts: parts})
 		}
 	}
-
-	for _, h := range households {
-		if h.ID == viewerID {
-			add(h, "Yours")
-		}
-	}
-	for _, h := range households {
-		if h.ID != viewerID {
-			add(h, h.Name)
-		}
-	}
-	return lines
+	return yours, others
 }
 
+// resultRow is one item in the results list: its title and meta, the
+// viewer's household's copies beside the title, and other households'
+// beside the meta.
 type resultRow struct {
-	Item  catalog.Item
-	Meta  string // "1997 · Music · Andrea Bocelli"
-	Lines []summaryLine
+	Item   catalog.Item
+	Meta   string // "1997 · Movie", or "Andrea Bocelli · 1997"
+	Yours  []catalog.SummaryPart
+	Others []householdSummary
 }
 
 // searchResult is what the results list shows.
@@ -73,8 +70,35 @@ type searchForm struct {
 	Text        string
 	Kind        string
 	HouseholdID int64
+	Show        string
 	Kinds       []catalog.Kind
 	Households  []catalog.Household
+}
+
+// showChoice is one option of the search page's Show filter.
+type showChoice struct {
+	Value string
+	Label string
+}
+
+// showChoices narrow the list to what needs doing, for the chosen
+// household or any household.
+var showChoices = []showChoice{
+	{"", "Everything"},
+	{catalog.ShowWishlist, "Wishlist"},
+	{catalog.ShowUnripped, "Not ripped"},
+	{catalog.ShowUpgrade, "Worth upgrading"},
+	{catalog.ShowUnowned, "Not owned"},
+}
+
+// parseShow keeps a Show value only if it's one of showChoices.
+func parseShow(v string) string {
+	for _, c := range showChoices {
+		if c.Value == v {
+			return v
+		}
+	}
+	return ""
 }
 
 func (s *server) home(w http.ResponseWriter, r *http.Request) {
@@ -87,6 +111,7 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 	form := searchForm{
 		Text:       strings.TrimSpace(r.URL.Query().Get("q")),
 		Kind:       r.URL.Query().Get("kind"),
+		Show:       parseShow(r.URL.Query().Get("show")),
 		Kinds:      s.cfg.Kinds.All(),
 		Households: households,
 	}
@@ -108,7 +133,7 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) search(r *http.Request, form searchForm, households []catalog.Household) (searchResult, error) {
-	q := catalog.SearchQuery{Text: form.Text, Kind: form.Kind, HouseholdID: form.HouseholdID}
+	q := catalog.SearchQuery{Text: form.Text, Kind: form.Kind, HouseholdID: form.HouseholdID, Show: form.Show}
 	if form.Text != "" {
 		q.Limit = textSearchLimit + 1
 	}
@@ -128,25 +153,27 @@ func (s *server) search(r *http.Request, form searchForm, households []catalog.H
 		if !ok {
 			continue
 		}
-		res.Rows = append(res.Rows, resultRow{
-			Item:  v.Item,
-			Meta:  metaLine(v.Item, kind),
-			Lines: summaryLines(v, kind, households, viewerID),
-		})
+		row := resultRow{Item: v.Item, Meta: metaLine(v.Item, kind)}
+		row.Yours, row.Others = rowSummaries(v, kind, households, viewerID)
+		res.Rows = append(res.Rows, row)
 	}
 	return res, nil
 }
 
-// metaLine joins an item's year, kind, and byline: "1997 · Music · Andrea
-// Bocelli".
+// metaLine describes an item under its title: its byline and year when it
+// has one, like an album's artist ("Andrea Bocelli · 1997"), else its year
+// and kind ("1997 · Movie").
 func metaLine(item catalog.Item, kind catalog.Kind) string {
 	var parts []string
+	byline := kind.Byline(item.Details)
+	if byline != "" {
+		parts = append(parts, byline)
+	}
 	if item.Year != nil {
 		parts = append(parts, strconv.FormatInt(*item.Year, 10))
 	}
-	parts = append(parts, kind.Label())
-	if byline := kind.Byline(item.Details); byline != "" {
-		parts = append(parts, byline)
+	if byline == "" {
+		parts = append(parts, kind.Label())
 	}
 	return strings.Join(parts, " · ")
 }
@@ -177,4 +204,19 @@ func addURL(to string, itemID int64, season int) templ.SafeURL {
 		path += "?season=" + strconv.Itoa(season)
 	}
 	return templ.SafeURL(path)
+}
+
+// partTitle describes a format tag in full, for its tooltip: "DVD, not
+// ripped, worth upgrading".
+func partTitle(p catalog.SummaryPart) string {
+	parts := []string{p.Text}
+	if p.NotRipped != "" {
+		parts = append(parts, p.NotRipped)
+	} else {
+		parts = append(parts, "ripped")
+	}
+	if p.Upgrade {
+		parts = append(parts, "worth upgrading")
+	}
+	return strings.Join(parts, ", ")
 }

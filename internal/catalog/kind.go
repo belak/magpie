@@ -17,8 +17,12 @@ type Kind interface {
 	ValidateCopy(raw json.RawMessage) (json.RawMessage, error)
 	ValidateWant(raw json.RawMessage) (json.RawMessage, error)
 	SearchText(details json.RawMessage) []string
-	// Summary describes one household's copies and wants in one line.
-	Summary(item Item, copies []Copy, wants []Want) string
+	// Summary describes one household's copies and wants: a part per
+	// format owned, then wishlist notes.
+	Summary(item Item, copies []Copy, wants []Want) []SummaryPart
+	// WorthUpgrading reports whether a copy in format is one to replace
+	// with a better one, like a DVD of a movie.
+	WorthUpgrading(format string) bool
 	// Seasonal reports whether each copy is one season, as for TV.
 	Seasonal() bool
 	// Groups splits copies and wishlist entries into table rows: one group
@@ -28,6 +32,15 @@ type Kind interface {
 	Ripped(copyDetails json.RawMessage) (ripped, applies bool)
 	// Byline is extra detail for an item's meta line, like a music artist.
 	Byline(details json.RawMessage) string
+}
+
+// SummaryPart is one piece of a household's summary of an item: copies
+// in one format, with what still needs doing, or a wishlist note.
+type SummaryPart struct {
+	Text      string // "DVD", "Blu-ray S1-3", "wishlist: Blu-ray"
+	Format    bool   // Text names copies in one format
+	Upgrade   bool   // the format is worth upgrading
+	NotRipped string // what of those copies isn't ripped: "not ripped", "not ripped: S3"
 }
 
 // Group is one labeled slot in an item's tables: a TV season, or the whole

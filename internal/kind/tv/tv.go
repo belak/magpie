@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/belak/magpie/internal/catalog"
 	"github.com/belak/magpie/internal/kind/disc"
@@ -35,8 +34,14 @@ var _ catalog.Kind = (*Kind)(nil)
 
 func New() *Kind { return &Kind{} }
 
-func (*Kind) Name() string      { return "tv" }
-func (*Kind) Seasonal() bool    { return true }
+func (*Kind) Name() string   { return "tv" }
+func (*Kind) Seasonal() bool { return true }
+
+// WorthUpgrading reports whether format is a video format worth
+// replacing, like DVD.
+func (*Kind) WorthUpgrading(format string) bool {
+	return slices.Contains(disc.VideoUpgrades, format)
+}
 func (*Kind) Label() string     { return "TV" }
 func (*Kind) Formats() []string { return disc.VideoFormats }
 
@@ -76,42 +81,40 @@ func (*Kind) ValidateWant(raw json.RawMessage) (json.RawMessage, error) {
 
 func (*Kind) SearchText(json.RawMessage) []string { return nil }
 
-// Summary groups owned seasons by format, then lists unripped and
-// wishlisted seasons: "Blu-ray S1-3, S5-6 · DVD S4 · not ripped: S6 ·
-// wishlist: S4".
-func (*Kind) Summary(_ catalog.Item, copies []catalog.Copy, wants []catalog.Want) string {
+// Summary has a part per format owned, with its seasons and which of
+// them aren't ripped ("DVD S1-3", "not ripped: S3"), then the wishlisted
+// seasons: "wishlist: S4".
+func (k *Kind) Summary(_ catalog.Item, copies []catalog.Copy, wants []catalog.Want) []catalog.SummaryPart {
 	var (
-		parts    []string
+		parts    []catalog.SummaryPart
 		formats  []string
-		byFormat = map[string][]int{}
-		ripped   = map[int]bool{}
-		owned    = map[int]bool{}
+		seasons  = map[string][]int{}
+		unripped = map[string][]int{}
 	)
 	for _, c := range copies {
-		format := c.Format
-		if format == "" {
-			format = "owned"
-		}
-		if _, ok := byFormat[format]; !ok {
-			formats = append(formats, format)
+		if _, ok := seasons[c.Format]; !ok {
+			formats = append(formats, c.Format)
 		}
 		d := decodeCopy(c.Details)
-		byFormat[format] = append(byFormat[format], d.Season)
-		owned[d.Season] = true
-		ripped[d.Season] = ripped[d.Season] || d.Ripped
-	}
-	for _, f := range formats {
-		parts = append(parts, f+" "+Ranges(byFormat[f]))
-	}
-
-	var unripped []int
-	for n := range owned {
-		if !ripped[n] {
-			unripped = append(unripped, n)
+		seasons[c.Format] = append(seasons[c.Format], d.Season)
+		if !d.Ripped {
+			unripped[c.Format] = append(unripped[c.Format], d.Season)
 		}
 	}
-	if len(unripped) > 0 {
-		parts = append(parts, "not ripped: "+Ranges(unripped))
+	for _, f := range formats {
+		name := f
+		if name == "" {
+			name = "Owned"
+		}
+		part := catalog.SummaryPart{Text: name + " " + Ranges(seasons[f]), Format: true, Upgrade: k.WorthUpgrading(f)}
+		switch n := len(unripped[f]); {
+		case n == 0:
+		case n == len(seasons[f]):
+			part.NotRipped = "not ripped"
+		default:
+			part.NotRipped = "not ripped: " + Ranges(unripped[f])
+		}
+		parts = append(parts, part)
 	}
 
 	if len(wants) > 0 {
@@ -125,13 +128,12 @@ func (*Kind) Summary(_ catalog.Item, copies []catalog.Copy, wants []catalog.Want
 			}
 		}
 		if wholeShow || len(wished) == 0 {
-			parts = append(parts, "wishlist")
+			parts = append(parts, catalog.SummaryPart{Text: "wishlist"})
 		} else {
-			parts = append(parts, "wishlist: "+Ranges(wished))
+			parts = append(parts, catalog.SummaryPart{Text: "wishlist: " + Ranges(wished)})
 		}
 	}
-
-	return strings.Join(parts, " · ")
+	return parts
 }
 
 // validSeasons checks season numbers are positive and unique, and returns

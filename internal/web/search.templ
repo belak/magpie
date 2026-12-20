@@ -33,11 +33,21 @@ templ searchPage(form searchForm, res searchResult) {
 			</div>
 			<div class="field">
 				<label>
-					Owner
+					Household
 					<select name="household">
 						<option value="">Everyone</option>
 						for _, h := range form.Households {
 							<option value={ strconv.FormatInt(h.ID, 10) } selected?={ h.ID == form.HouseholdID }>{ h.Name }</option>
+						}
+					</select>
+				</label>
+			</div>
+			<div class="field">
+				<label>
+					Show
+					<select name="show">
+						for _, c := range showChoices {
+							<option value={ c.Value } selected?={ c.Value == form.Show }>{ c.Label }</option>
 						}
 					</select>
 				</label>
@@ -75,11 +85,7 @@ templ SearchResults(res searchResult) {
 				}
 			</header>
 			for _, row := range res.Rows {
-				<div class="result">
-					<a href={ itemURL(row.Item.ID, "") }><strong>{ row.Item.Title }</strong></a>
-					<div class="muted">{ row.Meta }</div>
-					@SummaryLines(row.Lines)
-				</div>
+				@resultRowView(row)
 			}
 			if res.Truncated {
 				<div class="result muted">Showing the first { strconv.Itoa(len(res.Rows)) }. Narrow your search to see more.</div>
@@ -88,15 +94,59 @@ templ SearchResults(res searchResult) {
 	</section>
 }
 
-templ SummaryLines(lines []summaryLine) {
-	<div class="summary">
-		if len(lines) == 0 {
-			<div>Not owned</div>
+// resultRowView is one item in two lines, the whole row a link: the title
+// with the viewer's copies on the right, then the meta line with other
+// households' on the right.
+templ resultRowView(row resultRow) {
+	<a class="result item-row" href={ itemURL(row.Item.ID, "") }>
+		<div class="row-line">
+			<strong class="row-main">{ row.Item.Title }</strong>
+			<span class="row-status">
+				if len(row.Yours) > 0 {
+					@summaryParts(row.Yours)
+				} else if len(row.Others) == 0 {
+					<span class="muted">Not owned</span>
+				}
+			</span>
+		</div>
+		<div class="row-line muted">
+			<span class="row-main">{ row.Meta }</span>
+			if len(row.Others) > 0 {
+				<span class="row-status">
+					for i, o := range row.Others {
+						if i > 0 {
+							{ "; " }
+						}
+						{ o.Name + ":" }
+						@summaryParts(o.Parts)
+					}
+				</span>
+			}
+		</div>
+	</a>
+}
+
+// summaryParts shows a household's wishlist notes, then its copies as
+// format tags, yellow when worth upgrading, each after a red note when not
+// ripped, so the tags end flush right. Color is never the only signal: the
+// tag says "worth upgrading" to screen readers and in its tooltip.
+templ summaryParts(parts []catalog.SummaryPart) {
+	for _, p := range parts {
+		if !p.Format {
+			<span class="wish">{ p.Text }</span>
 		}
-		for _, l := range lines {
-			<div>{ l.Household }: { l.Text }</div>
+	}
+	for _, p := range parts {
+		if p.Format {
+			if p.NotRipped != "" {
+				<span class="not-ripped">{ p.NotRipped }</span>
+			}
+			<span class={ "tag", templ.KV("upgrade", p.Upgrade) } title={ partTitle(p) }>{ p.Text }</span>
+			if p.Upgrade {
+				<span class="sr-only">worth upgrading</span>
+			}
 		}
-	</div>
+	}
 }
 
 func countText(n int) string {

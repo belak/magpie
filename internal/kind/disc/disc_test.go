@@ -20,15 +20,31 @@ func want(note string) catalog.Want {
 }
 
 func TestDiscSummary(t *testing.T) {
-	assert.Equal(t, "Blu-ray · ripped",
-		disc.Summary([]catalog.Copy{cp("Blu-ray", true)}, nil))
-	assert.Equal(t, "CD, Vinyl · ripped",
-		disc.Summary([]catalog.Copy{cp("CD", false), cp("Vinyl", true)}, nil))
-	assert.Equal(t, "DVD · ripped · wishlist: Blu-ray",
-		disc.Summary([]catalog.Copy{cp("DVD", true)}, []catalog.Want{want("Blu-ray")}))
-	assert.Equal(t, "wishlist", disc.Summary(nil, []catalog.Want{want("")}))
-	assert.Equal(t, "owned", disc.Summary([]catalog.Copy{cp("", false)}, nil))
-	assert.Equal(t, "", disc.Summary(nil, nil))
+	upgrade := func(f string) bool { return f == "DVD" }
+	assert.Equal(t, []catalog.SummaryPart{{Text: "Blu-ray", Format: true}},
+		disc.Summary([]catalog.Copy{cp("Blu-ray", true)}, nil, upgrade))
+	// Each copy says whether it's ripped and worth upgrading.
+	assert.Equal(t, []catalog.SummaryPart{
+		{Text: "DVD", Format: true, Upgrade: true, NotRipped: "not ripped"},
+		{Text: "Blu-ray", Format: true},
+	}, disc.Summary([]catalog.Copy{cp("DVD", false), cp("Blu-ray", true)}, nil, upgrade))
+	assert.Equal(t, []catalog.SummaryPart{{Text: "DVD", Format: true, Upgrade: true}, {Text: "wishlist: Blu-ray"}},
+		disc.Summary([]catalog.Copy{cp("DVD", true)}, []catalog.Want{want("Blu-ray")}, upgrade))
+	assert.Equal(t, []catalog.SummaryPart{{Text: "wishlist"}}, disc.Summary(nil, []catalog.Want{want("")}, upgrade))
+	assert.Equal(t, []catalog.SummaryPart{{Text: "Owned", Format: true, NotRipped: "not ripped"}},
+		disc.Summary([]catalog.Copy{cp("", false)}, nil, upgrade))
+	assert.Zero(t, disc.Summary(nil, nil, upgrade))
+}
+
+func TestWorthUpgrading(t *testing.T) {
+	c := disc.Copies{Upgrades: disc.VideoUpgrades}
+	for format, want := range map[string]bool{"DVD": true, "VHS": true, "Blu-ray": false, "4K": false, "Digital": false} {
+		assert.Equal(t, want, c.WorthUpgrading(format), format)
+	}
+	audio := disc.Copies{Upgrades: disc.AudioUpgrades}
+	for format, want := range map[string]bool{"Cassette": true, "Digital": true, "CD": false, "Vinyl": false} {
+		assert.Equal(t, want, audio.WorthUpgrading(format), format)
+	}
 }
 
 func TestDiscValidateCopy(t *testing.T) {
