@@ -17,7 +17,7 @@ func ParseCopy(form url.Values) (json.RawMessage, error) {
 	return json.Marshal(CopyDetails{Ripped: form.Get("ripped") != ""})
 }
 
-func (Copies) CopyFields(_ catalog.Item, raw json.RawMessage, errMsg string) templ.Component {
+func (Copies) CopyFields(_ catalog.Item, raw json.RawMessage, _ url.Values, errMsg string) templ.Component {
 	var d CopyDetails
 	_ = json.Unmarshal(raw, &d)
 	return copyFields(d.Ripped, errMsg)
@@ -27,7 +27,7 @@ func (Copies) ParseCopy(_ catalog.Item, form url.Values) (json.RawMessage, error
 	return ParseCopy(form)
 }
 
-func (Copies) WantFields(_ catalog.Item, _ json.RawMessage, errMsg string) templ.Component {
+func (Copies) WantFields(_ catalog.Item, _ json.RawMessage, _ url.Values, errMsg string) templ.Component {
 	return ui.FieldError(errMsg)
 }
 

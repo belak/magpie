@@ -36,72 +36,88 @@ func downtonWithGap(t *testing.T, svc *catalog.Service) {
 	assert.NoError(t, err)
 }
 
-func TestInlineAddCopyRow(t *testing.T) {
+func assertCollection(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	assert.Equal(t, http.StatusOK, rec.Code)
+	body := strings.TrimSpace(rec.Body.String())
+	assert.True(t, strings.HasPrefix(body, `<div id="item-collection"`), body)
+	assert.Equal(t, 1, strings.Count(body, `id="item-collection"`))
+	assert.Contains(t, body, `id="copies"`)
+	assert.Contains(t, body, `id="wishlist"`)
+	assert.NotContains(t, body, "<html")
+	assert.Equal(t, "", rec.Header().Get("HX-Retarget"))
+	assert.Equal(t, "", rec.Header().Get("HX-Reswap"))
+	return body
+}
+
+func TestInlineAddCopyOpensCollectionEditor(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	downtonWithGap(t, svc)
-	body := strings.TrimSpace(htmx(srv, "GET", "/items/1/copies/new?season=2", nil).Body.String())
-	assert.True(t, strings.HasPrefix(body, "<tr"), body)
+	body := assertCollection(t, htmx(srv, "GET", "/items/1/copies/new?season=2", nil))
 	assert.Contains(t, fieldBlock(t, body, "season"), `value="2"`)
 	assert.Contains(t, body, `hx-post="/items/1/copies"`)
-	assert.Contains(t, body, `hx-target="#copies"`)
+	assert.Contains(t, body, `hx-target="#item-collection"`)
+	assert.True(t, strings.Index(body, "<form") < strings.Index(body, "<table"))
+	assert.NotContains(t, body, `name="want_seasons"`)
 }
 
-func TestInlineAddCopySaveReturnsPanel(t *testing.T) {
+func TestInlineAddCopySaveClosesEditor(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	downtonWithGap(t, svc)
-	body := htmx(srv, "POST", "/items/1/copies", url.Values{"household_id": {"1"}, "format": {"Blu-ray"}, "season": {"2"}}).Body.String()
-	assert.Contains(t, body, `id="copies"`)
+	body := assertCollection(t, htmx(srv, "POST", "/items/1/copies", url.Values{
+		"household_id": {"1"}, "format": {"Blu-ray"}, "season": {"2"},
+	}))
 	assert.Contains(t, body, "<td>2</td><td>Blu-ray</td>")
-	assert.NotContains(t, body, "<html")
+	assert.NotContains(t, body, "<form")
 }
 
-func TestInlineAddWishRow(t *testing.T) {
+func TestInlineAddWishOpensCollectionEditor(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	downtonWithGap(t, svc)
-	body := strings.TrimSpace(htmx(srv, "GET", "/items/1/wishlist/new", nil).Body.String())
-	assert.True(t, strings.HasPrefix(body, "<tr"), body)
+	body := assertCollection(t, htmx(srv, "GET", "/items/1/wishlist/new", nil))
 	assert.Contains(t, body, `name="want_seasons"`)
-	assert.Contains(t, body, `hx-target="#wishlist"`)
+	assert.Contains(t, body, `hx-post="/items/1/wishlist"`)
+	assert.NotContains(t, body, `name="copy_notes"`)
 }
 
-func TestInlineAddWishSaveReturnsPanel(t *testing.T) {
+func TestInlineAddWishRefreshesCopySeasonGroups(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	downtonWithGap(t, svc)
-	body := htmx(srv, "POST", "/items/1/wishlist", url.Values{"household_id": {"1"}, "want_seasons": {"2"}, "want_note": {"Blu-ray"}}).Body.String()
-	assert.Contains(t, body, `id="wishlist"`)
-	assert.Contains(t, body, "<td>2</td><td>Blu-ray</td>")
+	body := assertCollection(t, htmx(srv, "POST", "/items/1/wishlist", url.Values{
+		"household_id": {"1"}, "want_seasons": {"3"}, "want_note": {"Blu-ray"},
+	}))
+	assert.Contains(t, body, `href="/items/1/copies/new?season=3"`)
+	assert.Contains(t, body, "<td>3</td><td>Blu-ray</td>")
+	assert.NotContains(t, body, "<form")
 }
 
-func TestInlineAddErrorStaysInRow(t *testing.T) {
+func TestInlineAddErrorKeepsDraftInCollection(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	downtonWithGap(t, svc)
-	rec := htmx(srv, "POST", "/items/1/copies", url.Values{"household_id": {"1"}, "season": {""}})
-	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, "closest tr", rec.Header().Get("HX-Retarget"))
-	assert.Contains(t, rec.Body.String(), "pick a season")
+	body := assertCollection(t, htmx(srv, "POST", "/items/1/copies", url.Values{
+		"household_id": {"1"}, "season": {""}, "format": {"DVD"}, "ripped": {"on"}, "copy_notes": {"Thrift store"},
+	}))
+	assert.Contains(t, body, "pick a season")
+	assert.Contains(t, body, `value="Thrift store"`)
+	assert.Contains(t, body, `value="DVD" selected`)
+	assert.Contains(t, body, `name="ripped" checked`)
 
-	rec = htmx(srv, "POST", "/items/1/wishlist", url.Values{"household_id": {"1"}, "want_seasons": {"2-3"}})
-	assert.Equal(t, "closest tr", rec.Header().Get("HX-Retarget"))
-	assert.Contains(t, rec.Body.String(), "one season per entry")
+	body = assertCollection(t, htmx(srv, "POST", "/items/1/wishlist", url.Values{
+		"household_id": {"1"}, "want_seasons": {"2-3"}, "want_note": {"Blu-ray"},
+	}))
+	assert.Contains(t, body, "one season per entry")
+	assert.Contains(t, fieldBlock(t, body, "want_seasons"), `value="2-3"`)
+	assert.Contains(t, fieldBlock(t, body, "want_note"), `value="Blu-ray"`)
 }
 
-func TestInlineAddCancelRestoresPanel(t *testing.T) {
+func TestInlineCancelRestoresCollection(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	downtonWithGap(t, svc)
-	body := htmx(srv, "GET", "/items/1?panel=copies", nil).Body.String()
-	assert.True(t, strings.HasPrefix(strings.TrimSpace(body), `<section class="panel" id="copies"`), body)
+	body := assertCollection(t, htmx(srv, "GET", "/items/1/copies/new", nil))
+	assert.Contains(t, body, `href="/items/1" hx-get="/items/1">Cancel</a>`)
+	body = assertCollection(t, htmx(srv, "GET", "/items/1", nil))
 	assert.Contains(t, body, `href="/items/1/copies/new?season=2"`)
-	body = htmx(srv, "GET", "/items/1?panel=wishlist", nil).Body.String()
-	assert.True(t, strings.HasPrefix(strings.TrimSpace(body), `<section class="panel dashed" id="wishlist"`), body)
-	assert.Contains(t, htmx(srv, "GET", "/items/1/copies/new", nil).Body.String(), `hx-get="/items/1?panel=copies"`)
-}
-
-func TestInlineAddRowsHaveNoIDs(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	downtonWithGap(t, svc)
-	for _, path := range []string{"/items/1/copies/new?season=2", "/items/1/wishlist/new"} {
-		assert.NotContains(t, htmx(srv, "GET", path, nil).Body.String(), ` id="`, path)
-	}
+	assert.NotContains(t, body, "<form")
 }
 
 func TestAddLinksStillWorkWithoutJS(t *testing.T) {

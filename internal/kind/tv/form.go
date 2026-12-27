@@ -94,7 +94,10 @@ func (*Kind) ParseDetails(form url.Values) (json.RawMessage, error) {
 	return json.Marshal(Details{Seasons: seasons})
 }
 
-func (*Kind) CopyFields(_ catalog.Item, raw json.RawMessage, errMsg string) templ.Component {
+func (*Kind) CopyFields(_ catalog.Item, raw json.RawMessage, invalid url.Values, errMsg string) templ.Component {
+	if invalid != nil {
+		return copyFields(invalid.Get("season"), invalid.Get("ripped") != "", errMsg)
+	}
 	d := decodeCopy(raw)
 	season := ""
 	if d.Season > 0 {
@@ -111,7 +114,10 @@ func (*Kind) ParseCopy(_ catalog.Item, form url.Values) (json.RawMessage, error)
 	return json.Marshal(CopyDetails{Season: season, Ripped: form.Get("ripped") != ""})
 }
 
-func (*Kind) WantFields(_ catalog.Item, raw json.RawMessage, errMsg string) templ.Component {
+func (*Kind) WantFields(_ catalog.Item, raw json.RawMessage, invalid url.Values, errMsg string) templ.Component {
+	if invalid != nil {
+		return wantFields(invalid.Get("want_seasons"), errMsg)
+	}
 	seasons := ""
 	if n := decodeWant(raw).Season; n > 0 {
 		seasons = strconv.Itoa(n)

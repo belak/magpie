@@ -148,16 +148,24 @@ func (s *server) itemPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// An htmx Cancel asks for one panel back.
-	if isHTMX(r) {
-		switch r.URL.Query().Get("panel") {
-		case "copies":
-			s.render(w, r, http.StatusOK, copiesPanel(data))
-			return
-		case "wishlist":
-			s.render(w, r, http.StatusOK, wishlistPanel(data))
-			return
-		}
+	w.Header().Add("Vary", "HX-Request, HX-History-Restore-Request")
+	if isHTMX(r) && r.Header.Get("HX-History-Restore-Request") != "true" {
+		s.render(w, r, http.StatusOK, itemCollection(data, nil, nil, true))
+		return
 	}
 	s.render(w, r, http.StatusOK, s.page(r, data.View.Item.Title, itemPage(data)))
+}
+
+// renderSavedCollection reloads both tables after a successful mutation.
+func (s *server) renderSavedCollection(w http.ResponseWriter, r *http.Request, itemID int64) {
+	view, err := s.cfg.Catalog.GetItem(r.Context(), itemID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	data, ok := s.itemData(w, r, view)
+	if !ok {
+		return
+	}
+	s.render(w, r, http.StatusOK, itemCollection(data, nil, nil, true))
 }

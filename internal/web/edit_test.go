@@ -65,7 +65,7 @@ func TestDeleteItemNeedsConfirm(t *testing.T) {
 	assert.IsError(t, err, catalog.ErrNotFound)
 }
 
-func TestEditCopyHTMXReturnsRow(t *testing.T) {
+func TestEditCopyHTMXReturnsCollectionEditor(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Falling Down"},
 		[]catalog.CopyInput{{HouseholdID: 1, Format: "VHS"}}, nil)
@@ -75,7 +75,7 @@ func TestEditCopyHTMXReturnsRow(t *testing.T) {
 	path := fmt.Sprintf("/copies/%d", view.Copies[0].ID)
 
 	rec := getHTMX(srv, path+"/edit", "sub-kaleb")
-	assert.True(t, strings.HasPrefix(strings.TrimSpace(rec.Body.String()), "<tr"))
+	assert.Contains(t, assertCollection(t, rec), `hx-post="`+path+`"`)
 	assert.Contains(t, get(srv, path+"/edit", "sub-kaleb").Body.String(), "<html")
 
 	form := url.Values{"household_id": {"1"}, "format": {"DVD"}, "ripped": {"on"}}
@@ -125,7 +125,7 @@ func fieldBlock(t *testing.T, body, name string) string {
 	return rest[:j]
 }
 
-func TestInlineCopySaveReturnsRow(t *testing.T) {
+func TestInlineCopySaveReturnsCollection(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
 		Kind: "tv", Title: "Downton Abbey", Details: json.RawMessage(`{"seasons":[1,2]}`),

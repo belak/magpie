@@ -32,8 +32,7 @@ templ formError(msg string) {
 	}
 }
 
-// copyFields uses labels that wrap their inputs, so an inline edit row
-// and the rest of the item page never clash on element IDs.
+// copyFields is shared by the inline editor and the full page.
 templ copyFields(d copyFormData) {
 	@formError(d.Errors.otherThan("household", "format", "copy_notes", "copy_details"))
 	<div class="field-row">
@@ -53,7 +52,7 @@ templ copyFields(d copyFormData) {
 	<div class="field">
 		<label>Copy notes <input type="text" name="copy_notes" value={ d.Notes }/></label>
 	</div>
-	@d.Form.CopyFields(d.Item, d.Details, d.Errors["copy_details"])
+	@d.Form.CopyFields(d.Item, d.Details, d.InvalidDetails, d.Errors["copy_details"])
 }
 
 templ copyPage(d copyFormData) {
@@ -76,33 +75,20 @@ templ copyPage(d copyFormData) {
 	}
 }
 
-// cancelLink closes an inline editor by reloading its panel, or goes back
-// to the item page without htmx.
-templ cancelLink(itemID int64, panel string) {
-	<a
-		href={ itemURL(itemID, "") }
-		hx-get={ itemPath(itemID, "?panel="+panel) }
-		hx-target={ "#" + panel }
-		hx-swap="outerHTML"
-	>Cancel</a>
-}
-
-// copyEditRow is the inline editor for a new or existing copy.
-templ copyEditRow(d copyFormData) {
-	<tr>
-		<td colspan={ strconv.Itoa(d.Columns) }>
-			<form method="post" action={ templ.SafeURL(d.Action) } hx-post={ d.Action } hx-target="#copies" hx-swap="outerHTML">
-				@copyFields(d)
-				<div class="inline-actions">
-					<button type="submit" class="primary">Save</button>
-					@cancelLink(d.Item.ID, "copies")
-					if !d.adding() {
-						<a class="danger-link" href={ templ.SafeURL(d.Action + "/delete") }>Delete copy</a>
-					}
-				</div>
-			</form>
-		</td>
-	</tr>
+templ inlineCopyForm(d copyFormData) {
+	<section class="panel collection-editor" aria-labelledby="collection-editor-heading">
+		<header><h2 id="collection-editor-heading" tabindex="-1" autofocus>{ d.heading() }</h2></header>
+		<form class="body" method="post" action={ templ.SafeURL(d.Action) } hx-post={ d.Action }>
+			@copyFields(d)
+			<div class="inline-actions">
+				<button type="submit" class="primary">Save</button>
+				@collectionLink(itemURL(d.Item.ID, ""), "Cancel")
+				if !d.adding() {
+					<a class="danger-link" href={ templ.SafeURL(d.Action + "/delete") }>Delete copy</a>
+				}
+			</div>
+		</form>
+	</section>
 }
 
 // deletePage asks before deleting, listing everything that goes.

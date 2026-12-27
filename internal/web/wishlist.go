@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 
 	"github.com/belak/magpie/internal/catalog"
 )
@@ -10,16 +11,16 @@ import (
 // wishFormData backs the add and edit wishlist forms. WishID is 0 when
 // adding.
 type wishFormData struct {
-	Action      string
-	WishID      int64
-	Item        catalog.Item
-	Form        KindForm
-	Households  []catalog.Household
-	HouseholdID int64
-	Note        string
-	Details     json.RawMessage
-	Errors      formErrors
-	Columns     int // wishlist table columns, for the inline editor's colspan
+	Action         string
+	WishID         int64
+	Item           catalog.Item
+	Form           KindForm
+	Households     []catalog.Household
+	HouseholdID    int64
+	Note           string
+	Details        json.RawMessage
+	Errors         formErrors
+	InvalidDetails url.Values // Original fields when parsing fails.
 }
 
 func newWishForm(d itemPageData) wishFormData {
@@ -46,6 +47,7 @@ func readWishForm(r *http.Request, data *wishFormData) ([]catalog.WantInput, err
 	data.Note = r.PostFormValue("want_note")
 	parsed, err := data.Form.ParseWants(data.Item, r.PostForm)
 	if err != nil {
+		data.InvalidDetails = r.PostForm
 		return nil, catalog.Retag(err, "want_details")
 	}
 	if len(parsed) == 1 {
@@ -73,9 +75,9 @@ func (s *server) addWishPage(w http.ResponseWriter, r *http.Request) {
 	if parsed, err := d.Form.ParseWants(d.View.Item, q); err == nil && len(parsed) == 1 {
 		data.Details = parsed[0]
 	}
+	w.Header().Add("Vary", "HX-Request")
 	if isHTMX(r) {
-		data.Columns = d.wishColumns()
-		s.render(w, r, http.StatusOK, wishEditRow(data))
+		s.render(w, r, http.StatusOK, itemCollection(d, nil, &data, false))
 		return
 	}
 	s.render(w, r, http.StatusOK, s.page(r, data.heading(), wishPage(data)))
@@ -95,12 +97,11 @@ func (s *server) addWish(w http.ResponseWriter, r *http.Request) {
 		_, err = s.cfg.Catalog.AddWant(r.Context(), d.View.Item.ID, in)
 	}
 	if err != nil {
-		data.Columns = d.wishColumns()
-		s.wishFormError(w, r, data, err)
+		s.wishFormError(w, r, d, data, err)
 		return
 	}
 	if isHTMX(r) {
-		s.renderPanel(w, r, d.View.Item.ID, "wishlist")
+		s.renderSavedCollection(w, r, d.View.Item.ID)
 		return
 	}
 	http.Redirect(w, r, itemPath(d.View.Item.ID, ""), http.StatusSeeOther)
@@ -155,7 +156,7 @@ func (s *server) updateWish(w http.ResponseWriter, r *http.Request) {
 		_, err = s.cfg.Catalog.UpdateWant(r.Context(), wish.ID, ins[0])
 	}
 	if err != nil {
-		s.wishFormError(w, r, data, err)
+		s.wishFormError(w, r, d, data, err)
 		return
 	}
 	http.Redirect(w, r, itemPath(wish.ItemID, ""), http.StatusSeeOther)
@@ -183,7 +184,7 @@ func (s *server) deleteWish(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, itemPath(wish.ItemID, ""), http.StatusSeeOther)
 }
 
-func (s *server) wishFormError(w http.ResponseWriter, r *http.Request, data wishFormData, err error) {
+func (s *server) wishFormError(w http.ResponseWriter, r *http.Request, d itemPageData, data wishFormData, err error) {
 	errs, ok := formErrorsFor(err)
 	if !ok {
 		s.fail(w, r, err)
@@ -191,10 +192,7 @@ func (s *server) wishFormError(w http.ResponseWriter, r *http.Request, data wish
 	}
 	data.Errors = errs
 	if isHTMX(r) && data.WishID == 0 {
-		// The form targets the whole panel; put the errors back in the row.
-		w.Header().Set("HX-Retarget", "closest tr")
-		w.Header().Set("HX-Reswap", "outerHTML")
-		s.render(w, r, http.StatusOK, wishEditRow(data))
+		s.render(w, r, http.StatusOK, itemCollection(d, nil, &data, false))
 		return
 	}
 	s.render(w, r, http.StatusUnprocessableEntity, s.page(r, data.heading(), wishPage(data)))

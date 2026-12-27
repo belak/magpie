@@ -15,8 +15,8 @@ import (
 type KindForm interface {
 	DetailsFields(details json.RawMessage, errMsg string) templ.Component
 	ParseDetails(form url.Values) (json.RawMessage, error)
-	CopyFields(item catalog.Item, details json.RawMessage, errMsg string) templ.Component
+	CopyFields(item catalog.Item, details json.RawMessage, invalid url.Values, errMsg string) templ.Component
 	ParseCopy(item catalog.Item, form url.Values) (json.RawMessage, error)
-	WantFields(item catalog.Item, details json.RawMessage, errMsg string) templ.Component
+	WantFields(item catalog.Item, details json.RawMessage, invalid url.Values, errMsg string) templ.Component
 	ParseWants(item catalog.Item, form url.Values) ([]json.RawMessage, error)
 }

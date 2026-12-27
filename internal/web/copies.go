@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"github.com/belak/magpie/internal/catalog"
@@ -10,17 +11,17 @@ import (
 
 // copyFormData backs the add and edit copy forms.
 type copyFormData struct {
-	Action      string
-	Item        catalog.Item
-	Kind        catalog.Kind
-	Form        KindForm
-	Households  []catalog.Household
-	HouseholdID int64
-	Format      string
-	Notes       string
-	Details     json.RawMessage
-	Errors      formErrors
-	Columns     int // copies table columns, for the inline editor's colspan
+	Action         string
+	Item           catalog.Item
+	Kind           catalog.Kind
+	Form           KindForm
+	Households     []catalog.Household
+	HouseholdID    int64
+	Format         string
+	Notes          string
+	Details        json.RawMessage
+	Errors         formErrors
+	InvalidDetails url.Values // Original fields when parsing fails.
 }
 
 // adding reports whether the form adds a copy rather than editing one.
@@ -43,7 +44,6 @@ func newCopyForm(d itemPageData, action string) copyFormData {
 		Form:        d.Form,
 		Households:  d.Households,
 		HouseholdID: d.ViewerID,
-		Columns:     d.copyColumns(),
 	}
 }
 
@@ -54,7 +54,10 @@ func readCopyForm(r *http.Request, data *copyFormData) (catalog.CopyInput, error
 	data.Notes = r.PostFormValue("copy_notes")
 	var err error
 	data.Details, err = data.Form.ParseCopy(data.Item, r.PostForm)
-	err = catalog.Retag(err, "copy_details")
+	if err != nil {
+		data.InvalidDetails = r.PostForm
+		err = catalog.Retag(err, "copy_details")
+	}
 	return catalog.CopyInput{
 		HouseholdID: data.HouseholdID, Format: data.Format, Notes: data.Notes, Details: data.Details,
 	}, err
@@ -69,8 +72,9 @@ func (s *server) addCopyPage(w http.ResponseWriter, r *http.Request) {
 	}
 	data := newCopyForm(d, itemPath(d.View.Item.ID, "/copies"))
 	data.Details, _ = d.Form.ParseCopy(d.View.Item, r.URL.Query())
+	w.Header().Add("Vary", "HX-Request")
 	if isHTMX(r) {
-		s.render(w, r, http.StatusOK, copyEditRow(data))
+		s.render(w, r, http.StatusOK, itemCollection(d, &data, nil, false))
 		return
 	}
 	s.render(w, r, http.StatusOK, s.page(r, data.heading(), copyPage(data)))
@@ -87,11 +91,11 @@ func (s *server) addCopy(w http.ResponseWriter, r *http.Request) {
 		_, err = s.cfg.Catalog.AddCopy(r.Context(), d.View.Item.ID, in)
 	}
 	if err != nil {
-		s.copyFormError(w, r, data, err)
+		s.copyFormError(w, r, d, data, err)
 		return
 	}
 	if isHTMX(r) {
-		s.renderPanel(w, r, d.View.Item.ID, "copies")
+		s.renderSavedCollection(w, r, d.View.Item.ID)
 		return
 	}
 	http.Redirect(w, r, itemPath(d.View.Item.ID, ""), http.StatusSeeOther)
@@ -120,8 +124,9 @@ func (s *server) editCopyPage(w http.ResponseWriter, r *http.Request) {
 	}
 	data := newCopyForm(d, copyURL(c.ID, ""))
 	data.HouseholdID, data.Format, data.Notes, data.Details = c.HouseholdID, c.Format, c.Notes, c.Details
+	w.Header().Add("Vary", "HX-Request")
 	if isHTMX(r) {
-		s.render(w, r, http.StatusOK, copyEditRow(data))
+		s.render(w, r, http.StatusOK, itemCollection(d, &data, nil, false))
 		return
 	}
 	s.render(w, r, http.StatusOK, s.page(r, data.heading(), copyPage(data)))
@@ -138,11 +143,11 @@ func (s *server) updateCopy(w http.ResponseWriter, r *http.Request) {
 		c, err = s.cfg.Catalog.UpdateCopy(r.Context(), c.ID, in)
 	}
 	if err != nil {
-		s.copyFormError(w, r, data, err)
+		s.copyFormError(w, r, d, data, err)
 		return
 	}
 	if isHTMX(r) {
-		s.renderPanel(w, r, c.ItemID, "copies")
+		s.renderSavedCollection(w, r, c.ItemID)
 		return
 	}
 	http.Redirect(w, r, itemPath(c.ItemID, ""), http.StatusSeeOther)
@@ -170,10 +175,9 @@ func (s *server) deleteCopy(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, itemPath(c.ItemID, ""), http.StatusSeeOther)
 }
 
-// copyFormError re-renders a copy form with the problem. htmx only swaps
-// successful responses, so the inline row comes back as 200, retargeted
-// from the panel back to the row.
-func (s *server) copyFormError(w http.ResponseWriter, r *http.Request, data copyFormData, err error) {
+// copyFormError returns the collection with validation feedback as a 200
+// so htmx swaps it using the same target as a successful save.
+func (s *server) copyFormError(w http.ResponseWriter, r *http.Request, d itemPageData, data copyFormData, err error) {
 	errs, ok := formErrorsFor(err)
 	if !ok {
 		s.fail(w, r, err)
@@ -181,10 +185,7 @@ func (s *server) copyFormError(w http.ResponseWriter, r *http.Request, data copy
 	}
 	data.Errors = errs
 	if isHTMX(r) {
-		// The form targets the whole panel; put the errors back in the row.
-		w.Header().Set("HX-Retarget", "closest tr")
-		w.Header().Set("HX-Reswap", "outerHTML")
-		s.render(w, r, http.StatusOK, copyEditRow(data))
+		s.render(w, r, http.StatusOK, itemCollection(d, &data, nil, false))
 		return
 	}
 	s.render(w, r, http.StatusUnprocessableEntity, s.page(r, data.heading(), copyPage(data)))
@@ -192,23 +193,4 @@ func (s *server) copyFormError(w http.ResponseWriter, r *http.Request, data copy
 
 func itemPath(id int64, suffix string) string {
 	return "/items/" + strconv.FormatInt(id, 10) + suffix
-}
-
-// renderPanel reloads an item and renders one of its panels, for htmx
-// saves that change the table's shape.
-func (s *server) renderPanel(w http.ResponseWriter, r *http.Request, itemID int64, panel string) {
-	view, err := s.cfg.Catalog.GetItem(r.Context(), itemID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	d, ok := s.itemData(w, r, view)
-	if !ok {
-		return
-	}
-	if panel == "wishlist" {
-		s.render(w, r, http.StatusOK, wishlistPanel(d))
-		return
-	}
-	s.render(w, r, http.StatusOK, copiesPanel(d))
 }

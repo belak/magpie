@@ -19,8 +19,7 @@ templ itemPage(d itemPageData) {
 	<p class="meta">
 		{ metaLine(d.View.Item, d.Kind) } · <a href={ itemURL(d.View.Item.ID, "/edit") }>Edit</a>
 	</p>
-	@copiesPanel(d)
-	@wishlistPanel(d)
+	@itemCollection(d, nil, nil, false)
 	if d.View.Item.Notes != "" {
 		<section class="panel">
 			<header><span>Notes</span></header>
@@ -29,19 +28,32 @@ templ itemPage(d itemPageData) {
 	}
 }
 
-// addLink opens a new-row editor in place with htmx, or the add page
-// without it. target and swap say where the row goes.
-templ addLink(href templ.SafeURL, target, swap string) {
-	<a href={ href } hx-get={ string(href) } hx-target={ target } hx-swap={ swap }>Add</a>
+// All editor requests replace this region, including both tables so their
+// shared season groups stay in sync after a save.
+templ itemCollection(d itemPageData, copyForm *copyFormData, wishForm *wishFormData, focusCollection bool) {
+	<div id="item-collection" role="group" aria-label="Copies and wishlist" tabindex="-1"
+		autofocus?={ focusCollection }
+		hx-target="#item-collection" hx-swap="outerHTML" hx-sync="closest #item-collection:drop">
+		if copyForm != nil {
+			@inlineCopyForm(*copyForm)
+		}
+		@copiesPanel(d)
+		if wishForm != nil {
+			@inlineWishForm(*wishForm)
+		}
+		@wishlistPanel(d)
+	</div>
 }
 
-// copiesPanel is the copies table. Saving an inline edit or a new copy
-// swaps the whole panel, since a copy can move between seasons.
+templ collectionLink(href templ.SafeURL, label string) {
+	<a href={ href } hx-get={ string(href) }>{ label }</a>
+}
+
 templ copiesPanel(d itemPageData) {
 	<section class="panel" id="copies">
 		<header>
 			<span>Copies</span>
-			@addLink(addURL("collection", d.View.Item.ID, 0), "#copies tbody", "beforeend")
+			@collectionLink(addURL("collection", d.View.Item.ID, 0), "Add")
 		</header>
 		<div class="table-scroll">
 			<table>
@@ -68,7 +80,7 @@ templ copiesPanel(d itemPageData) {
 								<td>{ g.Label }</td>
 								<td colspan={ strconv.Itoa(d.copyColumns() - 2) }>—</td>
 								<td class="actions">
-									@addLink(addURL("collection", d.View.Item.ID, g.Season), "closest tr", "outerHTML")
+									@collectionLink(addURL("collection", d.View.Item.ID, g.Season), "Add")
 								</td>
 							</tr>
 						}
@@ -88,7 +100,7 @@ templ wishlistPanel(d itemPageData) {
 	<section class="panel dashed" id="wishlist">
 		<header>
 			<span>Wishlist</span>
-			@addLink(addURL("wishlist", d.View.Item.ID, 0), "#wishlist tbody", "beforeend")
+			@collectionLink(addURL("wishlist", d.View.Item.ID, 0), "Add")
 		</header>
 		<div class="table-scroll">
 			<table>
@@ -124,7 +136,7 @@ templ wishlistPanel(d itemPageData) {
 	</section>
 }
 
-// CopyRow is one row of the copies table, swapped in place when editing.
+// CopyRow shows a saved copy.
 templ CopyRow(d itemPageData, g catalog.Group, c catalog.Copy) {
 	<tr>
 		if d.seasonal() {
@@ -140,12 +152,7 @@ templ CopyRow(d itemPageData, g catalog.Group, c catalog.Copy) {
 		}
 		<td>{ d.householdName(c.HouseholdID) }</td>
 		<td class="actions">
-			<a
-				href={ templ.SafeURL(copyURL(c.ID, "/edit")) }
-				hx-get={ copyURL(c.ID, "/edit") }
-				hx-target="closest tr"
-				hx-swap="outerHTML"
-			>Edit</a>
+			@collectionLink(templ.SafeURL(copyURL(c.ID, "/edit")), "Edit")
 		</td>
 	</tr>
 }

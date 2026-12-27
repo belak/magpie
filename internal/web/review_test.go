@@ -90,7 +90,7 @@ func TestInlineCopySaveRefreshesTable(t *testing.T) {
 	assert.Contains(t, body, "<td>3</td><td>DVD</td>")
 }
 
-func TestInlineCopySaveErrorStaysInRow(t *testing.T) {
+func TestInlineCopySaveErrorKeepsEditorOpen(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "The Firm"},
 		[]catalog.CopyInput{{HouseholdID: 1, Format: "DVD"}}, nil)
@@ -103,8 +103,9 @@ func TestInlineCopySaveErrorStaysInRow(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("HX-Request", "true")
 	rec := do(srv, req, "sub-kaleb")
-	assert.Equal(t, "closest tr", rec.Header().Get("HX-Retarget"))
-	assert.True(t, strings.HasPrefix(strings.TrimSpace(rec.Body.String()), "<tr"))
+	body := assertCollection(t, rec)
+	assert.Contains(t, body, "Laserdisc")
+	assert.Contains(t, body, `hx-post="/copies/1"`)
 }
 
 func TestDeleteWishShowsSeason(t *testing.T) {
