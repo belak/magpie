@@ -11,7 +11,7 @@ templ lookupPanel(d lookupData) {
 					<strong>{ d.Picked.Title }</strong>
 					<div class="muted">{ d.Picked.Meta }</div>
 				</div>
-				@providerLink(d.Lookup, *d.Picked)
+				@providerLink(d.Lookup, d.Picked.ID)
 			</div>
 			if d.Existing != nil {
 				<div class="result">
@@ -62,14 +62,13 @@ templ lookupResults(d lookupData) {
 					<button type="submit" form="add-item" formaction="/items/new" formnovalidate
 						name="pick" value={ m.Provider + ":" + m.ID }>Use this match</button>
 				</div>
-				@providerLink(d.Lookup, m)
+				@providerLink(d.Lookup, m.ID)
 			</div>
 		}
 	</div>
 }
 
-// providerLink opens a match's page at its provider in a new tab, to tell
-// similar results apart.
-templ providerLink(l catalog.Lookup, m catalog.Match) {
-	<a class="provider" href={ templ.SafeURL(l.PageURL(m.ID)) } target="_blank" rel="noopener noreferrer">{ l.ProviderLabel() } ↗</a>
+// providerLink opens a match's page at its provider in a new tab.
+templ providerLink(l catalog.Lookup, id string) {
+	<a class="provider" href={ templ.SafeURL(l.PageURL(id)) } target="_blank" rel="noopener noreferrer">{ l.ProviderLabel() } ↗</a>
 }

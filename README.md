@@ -157,8 +157,9 @@ The add page can look items up and fill in the form: movies and TV on
 [TMDB](https://www.themoviedb.org/), music on
 [MusicBrainz](https://musicbrainz.org/). Search by title, or paste a link
 to the exact movie, show, album, or pressing. Picking a match fills in the
-title, year, artist, or season count, and the item remembers the match so
-adding it again says it's already in the catalog.
+title, year, artist, or season count. The item remembers the match, so its
+page links back to TMDB or MusicBrainz and adding it again says it's
+already in the catalog.
 
 Music lookup needs no setup. Requests identify Magpie as
 `Magpie/<version> ( https://github.com/belak/magpie )` and are spaced at

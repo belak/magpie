@@ -16,6 +16,8 @@ type itemPageData struct {
 	Household  catalog.Household
 	WantErrors formErrors
 	Groups     []catalog.Group
+	Lookup     catalog.Lookup        // nil when the kind has no lookup
+	Refs       []catalog.ExternalRef // matches at Lookup's provider; only the full page loads them
 }
 
 // seasonal reports whether the tables need a season column.
@@ -140,6 +142,7 @@ func (s *server) itemData(w http.ResponseWriter, r *http.Request, view catalog.I
 		Households: households,
 		Household:  viewerFrom(r.Context()).Household,
 		Groups:     kind.Groups(view.Item, view.Copies, view.Wants),
+		Lookup:     s.cfg.Lookups[kind.Name()],
 	}, true
 }
 
@@ -152,6 +155,18 @@ func (s *server) itemPage(w http.ResponseWriter, r *http.Request) {
 	if isHTMX(r) && r.Header.Get("HX-History-Restore-Request") != "true" {
 		s.render(w, r, http.StatusOK, itemCollection(data, nil, nil, true))
 		return
+	}
+	if data.Lookup != nil {
+		refs, err := s.cfg.Catalog.ExternalRefs(r.Context(), data.View.Item.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		for _, ref := range refs {
+			if ref.Provider == data.Lookup.Provider() {
+				data.Refs = append(data.Refs, ref)
+			}
+		}
 	}
 	s.render(w, r, http.StatusOK, s.page(r, data.View.Item.Title, itemPage(data)))
 }

@@ -254,3 +254,34 @@ func TestLookupClearedSearchStaysCleared(t *testing.T) {
 	assert.NotContains(t, body, `value="rockford"`)
 	assert.NotContains(t, body, `name="lookup"`) // the input isn't replaced at all
 }
+
+func TestItemPageLinksToProvider(t *testing.T) {
+	srv, svc := lookupServer(t, fakeTMDB{})
+	for _, tt := range []struct {
+		name string
+		in   catalog.ItemInput
+		want bool
+	}{
+		{"matched", catalog.ItemInput{
+			Kind: "tv", Title: "The Rockford Files",
+			External: &catalog.ExternalRef{Provider: "tmdb", ID: "tv/2390"},
+		}, true},
+		{"entered by hand", catalog.ItemInput{Kind: "tv", Title: "Columbo"}, false},
+		{"provider not configured", catalog.ItemInput{
+			Kind: "movie", Title: "The Firm",
+			External: &catalog.ExternalRef{Provider: "tmdb", ID: "movie/37233"},
+		}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			item, err := svc.CreateItem(t.Context(), tt.in, nil, nil)
+			assert.NoError(t, err)
+			body := get(srv, fmt.Sprintf("/items/%d", item.ID), "sub-kaleb").Body.String()
+			assert.Contains(t, body, "<h1>"+tt.in.Title+"</h1>")
+			if tt.want {
+				assert.Contains(t, body, `<a class="provider" href="https://www.themoviedb.org/tv/2390"`)
+			} else {
+				assert.NotContains(t, body, `class="provider"`)
+			}
+		})
+	}
+}

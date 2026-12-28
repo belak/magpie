@@ -420,6 +420,19 @@ func (s *Service) ItemByExternalID(ctx context.Context, provider, id string) (It
 	return itemFromRow(row), nil
 }
 
+// ExternalRefs returns the provider matches stored on an item.
+func (s *Service) ExternalRefs(ctx context.Context, itemID int64) ([]ExternalRef, error) {
+	rows, err := db.New(s.db).ExternalIDsByItem(ctx, itemID)
+	if err != nil {
+		return nil, fmt.Errorf("external refs: %w", err)
+	}
+	refs := make([]ExternalRef, 0, len(rows))
+	for _, r := range rows {
+		refs = append(refs, ExternalRef{Provider: r.Provider, ID: r.ExternalID})
+	}
+	return refs, nil
+}
+
 // GetCopy returns one copy.
 func (s *Service) GetCopy(ctx context.Context, id int64) (Copy, error) {
 	row, err := db.New(s.db).GetCopy(ctx, id)

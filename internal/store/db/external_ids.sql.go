@@ -26,6 +26,40 @@ func (q *Queries) AddExternalID(ctx context.Context, arg AddExternalIDParams) er
 	return err
 }
 
+const externalIDsByItem = `-- name: ExternalIDsByItem :many
+SELECT provider, external_id FROM item_external_ids
+WHERE item_id = ?
+ORDER BY provider, external_id
+`
+
+type ExternalIDsByItemRow struct {
+	Provider   string
+	ExternalID string
+}
+
+func (q *Queries) ExternalIDsByItem(ctx context.Context, itemID int64) ([]ExternalIDsByItemRow, error) {
+	rows, err := q.db.QueryContext(ctx, externalIDsByItem, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ExternalIDsByItemRow
+	for rows.Next() {
+		var i ExternalIDsByItemRow
+		if err := rows.Scan(&i.Provider, &i.ExternalID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const itemByExternalID = `-- name: ItemByExternalID :one
 SELECT items.id, items.kind, items.title, items.sort_title, items.year, items.notes, items.details, items.created_at, items.updated_at FROM items
 JOIN item_external_ids e ON e.item_id = items.id

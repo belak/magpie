@@ -18,6 +18,10 @@ templ itemPage(d itemPageData) {
 	<h1>{ d.View.Item.Title }</h1>
 	<p class="meta">
 		{ metaLine(d.View.Item, d.Kind) } · <a href={ itemURL(d.View.Item.ID, "/edit") }>Edit</a>
+		for _, ref := range d.Refs {
+			{ " · " }
+			@providerLink(d.Lookup, ref.ID)
+		}
 	</p>
 	if d.View.Item.Notes != "" {
 		<section class="panel">
