@@ -10,21 +10,22 @@ here. The CSS lives in `internal/web/static/style.css`.
 
 - One centered column, `max-width: 48rem`, designed at phone width first.
   Wider screens get the same column, not a second layout.
-- A header with the app name (links home) and "Add" (the add-to-collection
-  form). A footer with the household name (links to the household page) and
-  the version. The footer sticks to the bottom on short pages.
+- The header links the app name to the catalog, with Add item and, when
+  available, Import on the right. Give links a full-height hit area and
+  underline the current page. The footer links the household name and
+  shows the version. It sticks to the bottom on short pages.
 - Pages are a stack of panels with consistent vertical spacing. Page titles
   are `h1`; a dim line under the title carries kind, year, and actions like
   "Edit".
 
 ## Panels
 
-The panel is the one container. It is a bordered box with square corners,
-a dim header strip, and `overflow: clip`.
+The panel is the one container. It is a bordered box with a dim header
+strip and `overflow: clip`.
 
-- Corners are square everywhere: panels, inputs, selects, buttons,
-  checkboxes, and the segmented control. Nothing sets a radius, and
-  checkboxes are drawn in CSS so the browser's rounded ones don't show.
+- Panels have a 6px radius. Inputs, selects, buttons, and the outside of
+  the segmented control use 4px. Checkboxes, tags, and internal dividers
+  stay square.
 - Tables, lists, and forms sit flush inside a panel. Panels never nest.
 - The header strip holds the panel's name on the left and at most one plain
   link on the right ("Add").
@@ -57,8 +58,8 @@ Color always means something:
 - The remaining Modus accents are unassigned. Claim one here before using
   it.
 
-On the results list, color marks only what needs doing: a row with no
-color needs nothing.
+On the results list, red and yellow mark work to do. A dashed chip
+marks wishlist entries, like the dashed Wishlist panel on the item page.
 
 Text on a blue or red button uses the page background color, so it's white
 in light mode and black in dark mode.
@@ -74,39 +75,35 @@ uppercase with a little letter spacing.
 
 - Column headers are small, dim, and left aligned. Rows are separated by
   light 1px rules; no zebra striping.
-- A row's actions are plain links in the last column, right aligned ("Edit",
-  "Add").
+- Row actions sit in the last column, right aligned. Keep visible labels
+  short ("Edit", "Add"), name the copy or season for screen readers, and
+  give the link a padded hit area.
 - A missing row (a TV season nobody owns) shows "—" in place of its values.
-- Editing a row in place replaces it with a form spanning the row: Save
-  (primary) and Cancel side by side, the delete link pushed to the right.
-- Adding a row in place works the same way. A panel header's "Add"
-  appends the form as the last row; a gap row's "Add" replaces that gap.
-  Cancel puts the panel back as it was, and saving redraws the whole panel.
+- Inline editors open above the table. Save and Cancel sit side by side,
+  with Delete on the right when available. Opening the editor moves focus
+  to its heading. Cancel returns focus to the action that opened it.
 - Without JavaScript, every in-place editor is a link to a full page with
   the same fields.
 
 ## Results
 
-The item list on the home page is a panel of rows, each two lines and
-each a link as a whole:
+The item list on the home page is a panel of rows. Each row is one link:
 
-- The title, with the viewer's household's copies on the right as format
-  tags: a bordered tag per format, yellow when the format is worth
-  upgrading, after "not ripped" in red when it isn't. Wishlist notes come
-  first, dim, so every row ends with its tags, flush right. A copy that's
-  ripped and good shows just its plain tag. Each tag's tooltip, and text
-  for screen readers, says it all in words.
-- A dim meta line: the artist then the year for music ("Andrea Bocelli ·
-  1997"), else the year and kind ("1997 · Movie"). Other households'
-  copies sit on its right the same way, after their name.
-- An item nobody owns says "Not owned" where the copies would be.
-- Titles and meta lines stay on one line, cut off with an ellipsis; the
-  copies wrap if they must.
+- Show each action at most once per result: Rip Needed, Wishlisted, and
+  Upgrade. Leave copy, season, and wishlist note details to the item page.
+- Keep distinct formats in the dim meta line, after the artist and year
+  for music or the year and kind for other items. Show Not owned when
+  there are no copies in the selected household scope.
+- On wider screens, the chips sit to the right of the title. On narrow
+  screens, move the chips under the title and let it use two lines.
 
-The filters above the list are Kind, Household, and Show. Show narrows to
-what needs doing for the household chosen (or any): its wishlist, copies
-not yet ripped, copies worth upgrading with no better copy (for TV, per
-season; digital doesn't count as better), or items it doesn't own.
+The filters above the list are Kind, Household, and Show. Chips and
+formats reflect the selected household or Everyone. The Show options
+use the same action labels as the chips. Upgrade means there is no
+better copy for that household (for TV, of the same season). On
+narrow screens, Show takes its own row. When filters leave no results,
+Clear filters is the main action and keeps the search text. Adding from
+that state keeps the selected kind.
 
 ## Hover
 
@@ -124,11 +121,11 @@ this when choosing posts a form; use plain links when it only navigates.
 
 ## Lookup
 
-Provider lookup is a panel above the form it fills: a search row and a one
-line hint, then matches as link rows (title in the link color, a dim meta
-line). Once picked, the panel is headed "From <provider>" with "Change" on
-the right and shows the match the same way. Provider trouble is one dim
-sentence in the panel; the form below always still works.
+Provider lookup is marked optional and sits above the manual fields.
+Give the search field a "Title or link" prompt and explain that details
+can be entered below. A picked match is headed "From <provider>".
+Provider trouble is one dim sentence in the panel; the form below still
+works.
 
 ## Forms
 
@@ -139,9 +136,12 @@ sentence in the panel; the form below always still works.
 - Errors appear in red directly under the field they belong to, and the
   field's border turns red. Errors for fields the form doesn't show go at
   the top.
-- A form ends with full-width buttons stacked below its last panel: the main
-  action on top, then Cancel as a plain button. Inline row editors are the
-  exception: Save and Cancel side by side, delete as a link on the right.
+- A form ends with full-width buttons stacked below its last panel, with
+  the main action on top. On Add, Cancel is a plain link below the save
+  actions. Inline editors put Save and Cancel side by side.
+- Changing kind on Add keeps title, year, sort title, and notes. Import
+  keeps pasted lines and flags the new column order. Warn before a kind
+  change resets incompatible draft fields.
 - Forms work without JavaScript. htmx improves a form; it never replaces one.
 
 ## Copy
@@ -150,7 +150,6 @@ sentence in the panel; the form below always still works.
 - Buttons say what they do: "Add to collection", "Add to wishlist",
   "Delete Rocky IV", never just "Submit" or "OK".
 - The wanted list is the **wishlist** everywhere a person can see it.
-- The viewer's household goes unnamed where its place is fixed, like the
-  right of a result's title, and is "Yours" elsewhere; other households
-  go by name.
+- Name the viewer's household "Yours" in copies and wishlist tables;
+  other households go by name.
 - Empty states are one short sentence in the dim color: "Nothing matches."

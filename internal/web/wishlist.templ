@@ -54,7 +54,7 @@ templ inlineWishForm(d wishFormData) {
 			@wishFields(d)
 			<div class="inline-actions">
 				<button type="submit" class="primary">Save</button>
-				@collectionLink(itemURL(d.Item.ID, ""), "Cancel")
+				@collectionCancel(d.Item.ID)
 			</div>
 		</form>
 	</section>

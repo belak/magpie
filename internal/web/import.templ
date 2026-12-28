@@ -2,6 +2,7 @@ package web
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/belak/magpie/internal/importer"
 )
@@ -11,16 +12,19 @@ templ importPage(d importPageData) {
 	if d.Notice != "" {
 		<p class="notice" role="status">{ d.Notice }</p>
 	}
-	<nav class="segmented" aria-label="Kind">
+	<button type="submit" form="import-paste" hidden></button>
+	<div class="segmented" role="group" aria-label="Kind">
 		for _, k := range d.Kinds {
 			if k.Name() == d.Kind.Name() {
-				<a href={ templ.SafeURL("/import?kind=" + k.Name()) } aria-current="page">{ k.Label() }</a>
+				<span aria-current="true">{ k.Label() }</span>
 			} else {
-				<a href={ templ.SafeURL("/import?kind=" + k.Name()) }>{ k.Label() }</a>
+				<button type="submit" form="import-paste" formaction={ templ.SafeURL("/import?kind=" + k.Name()) }
+					name="switch_kind" value={ k.Name() } data-formats={ strings.Join(k.Formats(), "|") }>{ k.Label() }</button>
 			}
 		}
-	</nav>
-	<form method="post" action="/import">
+	</div>
+	<noscript><p class="hint">Changing kind may clear the selected format.</p></noscript>
+	<form id="import-paste" method="post" action="/import">
 		<input type="hidden" name="kind" value={ d.Kind.Name() }/>
 		<section class="panel">
 			<header><span>Paste { d.Kind.Label() } lines</span></header>
@@ -28,7 +32,7 @@ templ importPage(d importPageData) {
 				<div class="field">
 					<label>
 						{ importColumns(d.Kind) }
-						<textarea name="lines" rows="10" placeholder={ importPlaceholder(d.Kind) }></textarea>
+						<textarea name="lines" rows="10" placeholder={ importPlaceholder(d.Kind) }>{ d.Lines }</textarea>
 					</label>
 					<p class="muted hint">Copy the columns straight from the spreadsheet. A header row is fine; lines already queued are skipped. Without a year, a title is only matched when one result has it.</p>
 				</div>

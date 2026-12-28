@@ -27,6 +27,7 @@ type importPageData struct {
 	Kind    catalog.Kind
 	Kinds   []catalog.Kind // the kinds that can be imported
 	Format  string
+	Lines   string
 	Ripped  bool
 	Notice  string
 	Entries map[string][]importer.Entry // by state
@@ -182,6 +183,10 @@ func queuedNotice(queued, skipped, dropped string) string {
 }
 
 func (s *server) importPaste(w http.ResponseWriter, r *http.Request) {
+	if kind := r.PostFormValue("switch_kind"); kind != "" {
+		s.switchImportKind(w, r, kind)
+		return
+	}
 	kind, ok := s.importKind(r.PostFormValue("kind"))
 	if !ok {
 		http.Error(w, "That kind can't be imported.", http.StatusBadRequest)
@@ -211,6 +216,27 @@ func (s *server) importPaste(w http.ResponseWriter, r *http.Request) {
 		q.Set("ripped", "on")
 	}
 	http.Redirect(w, r, "/import?"+q.Encode(), http.StatusSeeOther)
+}
+
+func (s *server) switchImportKind(w http.ResponseWriter, r *http.Request, kind string) {
+	d, ok, err := s.importData(r, kind)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	d.Lines = r.PostFormValue("lines")
+	d.Ripped = r.PostFormValue("ripped") != ""
+	if format := r.PostFormValue("format"); slices.Contains(d.Kind.Formats(), format) {
+		d.Format = format
+	}
+	if strings.TrimSpace(d.Lines) != "" {
+		d.Notice = "Pasted lines kept. Check the column order before queuing them."
+	}
+	s.render(w, r, http.StatusOK, s.page(r, "Import", importPage(d)))
 }
 
 // importConfirm adds every checked line on the confirm list as its

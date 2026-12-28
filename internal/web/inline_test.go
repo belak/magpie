@@ -114,7 +114,7 @@ func TestInlineCancelRestoresCollection(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	downtonWithGap(t, svc)
 	body := assertCollection(t, htmx(srv, "GET", "/items/1/copies/new", nil))
-	assert.Contains(t, body, `href="/items/1" hx-get="/items/1">Cancel</a>`)
+	assert.Contains(t, body, `href="/items/1" hx-get="/items/1" data-collection-cancel>Cancel</a>`)
 	body = assertCollection(t, htmx(srv, "GET", "/items/1", nil))
 	assert.Contains(t, body, `href="/items/1/copies/new?season=2"`)
 	assert.NotContains(t, body, "<form")

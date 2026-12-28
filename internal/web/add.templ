@@ -11,20 +11,23 @@ templ addItemForm(d itemFormData) {
 	if d.Added != nil {
 		<p class="notice" role="status">Added <a href={ itemURL(d.Added.ID, "") }>{ d.Added.Title }</a>.</p>
 	}
-	<nav class="segmented" aria-label="Kind">
-		for _, k := range d.Kinds {
-			if k.Name() == d.Kind.Name() {
-				<a href={ newItemURL(k.Name(), "") } aria-current="page">{ k.Label() }</a>
-			} else {
-				<a href={ newItemURL(k.Name(), "") }>{ k.Label() }</a>
-			}
-		}
-	</nav>
+	// Keep Enter on item fields bound to Save, not kind or lookup buttons.
+	<button type="submit" form="add-item" hidden></button>
 	if d.Import != nil {
 		@importSheetPanel(d)
+	} else {
+		<div class="segmented" role="group" aria-label="Kind">
+			for _, k := range d.Kinds {
+				if k.Name() == d.Kind.Name() {
+					<span aria-current="true">{ k.Label() }</span>
+				} else {
+					<button type="submit" form="add-item" formaction={ newItemURL(k.Name(), "") } formnovalidate
+						name="switch_kind" value={ k.Name() }>{ k.Label() }</button>
+				}
+			}
+		</div>
+		<noscript><p class="hint">Changing kind resets kind-specific details, matches, and copies.</p></noscript>
 	}
-	// Keep Enter on item fields bound to Save when lookup offers match buttons.
-	<button type="submit" form="add-item" hidden></button>
 	if d.Lookup.Lookup != nil {
 		@lookupPanel(d.Lookup)
 	}
@@ -39,7 +42,7 @@ templ addItemForm(d itemFormData) {
 		}
 		@formError(d.Errors.otherThan("title", "sort_title", "year", "details"))
 		<section class="panel">
-			<header><span>{ d.Kind.Label() }</span></header>
+			<header><span>{ d.Kind.Label() } details</span></header>
 			<div class="body">
 				@itemFields(d)
 			</div>
@@ -49,10 +52,10 @@ templ addItemForm(d itemFormData) {
 			<button type="submit" class="primary">Save</button>
 			if d.Import != nil {
 				<button type="submit" formaction={ templ.SafeURL(importPath(d.Import.ID) + "/skip") } formnovalidate>Skip</button>
-				<a class="button" href="/import">Cancel</a>
+				<a class="cancel-link" href="/import">Cancel</a>
 			} else {
 				<button type="submit" name="then" value="another">Save and add another</button>
-				<a class="button" href="/">Cancel</a>
+				<a class="cancel-link" href="/">Cancel</a>
 			}
 		</div>
 	</form>
@@ -81,7 +84,7 @@ templ copiesTable(d itemFormData) {
 		<header>
 			<span>Your copies</span>
 			if !d.Kind.Seasonal() {
-				@draftCopyButton("Add", "add", "")
+				@draftCopyButton("Add", "add", "", "Add a copy")
 			}
 		</header>
 		<input type="hidden" name="default_format" value={ d.CopyDefaults.Format }/>
@@ -113,7 +116,7 @@ templ copiesTable(d itemFormData) {
 								<td>{ g.Label }</td>
 								<td colspan={ strconv.Itoa(d.copyColumns() - 2) }>—</td>
 								<td class="actions">
-									@draftCopyButton("Add", "add", g.Label)
+									@draftCopyButton("Add", "add", g.Label, "Add a copy for season " + g.Label)
 								</td>
 							</tr>
 						}
@@ -136,8 +139,8 @@ templ copiesTable(d itemFormData) {
 }
 
 // The button's name and value identify the requested draft edit.
-templ draftCopyButton(label, action, value string) {
-	<button type="button" class="link" name={ action } value={ value } hx-get="/items/new/copies">{ label }</button>
+templ draftCopyButton(label, action, value, accessibleLabel string) {
+	<button type="button" class="link" name={ action } value={ value } aria-label={ accessibleLabel } hx-get="/items/new/copies">{ label }</button>
 }
 
 // newCopyRow is one copy, editable in place, with Remove where the item
@@ -165,7 +168,7 @@ templ newCopyRow(d itemFormData, c newCopy) {
 			</td>
 		}
 		<td class="actions">
-			@draftCopyButton("Remove", "remove", strconv.Itoa(c.Index))
+			@draftCopyButton("Remove", "remove", strconv.Itoa(c.Index), draftRemoveLabel(c))
 		</td>
 	</tr>
 	if c.Error != "" {

@@ -19,7 +19,7 @@ templ searchPage(form searchForm, res searchResult) {
 		<div class="field">
 			<label>Search <input type="search" name="q" value={ form.Text } autocomplete="off" autofocus/></label>
 		</div>
-		<div class="field-row">
+		<div class="search-filters">
 			<div class="field">
 				<label>
 					Kind
@@ -67,12 +67,23 @@ templ SearchResults(res searchResult) {
 		if len(res.Rows) == 0 {
 			<header><span>Results</span></header>
 			<div class="body">
-				if res.Text == "" {
-					<p class="muted">Nothing here.</p>
-				} else {
+				if res.Filtered {
+					<p class="muted">Nothing matches these filters.</p>
+					<div class="button-stack">
+						<a class="button primary" href={ res.clearFiltersURL() }>Clear filters</a>
+						if res.Text != "" {
+							<a class="button" href={ newItemURL(res.Kind, res.Text) }>Add “{ res.Text }”</a>
+						}
+					</div>
+				} else if res.Text != "" {
 					<p class="muted">Nothing matches.</p>
 					<div class="button-stack">
 						<a class="button primary" href={ newItemURL("", res.Text) }>Add “{ res.Text }”</a>
+					</div>
+				} else {
+					<p class="muted">Nothing here.</p>
+					<div class="button-stack">
+						<a class="button primary" href="/items/new">Add an item</a>
 					</div>
 				}
 			</div>
@@ -94,59 +105,28 @@ templ SearchResults(res searchResult) {
 	</section>
 }
 
-// resultRowView is one item in two lines, the whole row a link: the title
-// with the viewer's copies on the right, then the meta line with other
-// households' on the right.
 templ resultRowView(row resultRow) {
 	<a class="result item-row" href={ itemURL(row.Item.ID, "") }>
 		<div class="row-line">
 			<strong class="row-main">{ row.Item.Title }</strong>
-			<span class="row-status">
-				if len(row.Yours) > 0 {
-					@summaryParts(row.Yours)
-				} else if len(row.Others) == 0 {
-					<span class="muted">Not owned</span>
-				}
-			</span>
-		</div>
-		<div class="row-line muted">
-			<span class="row-main">{ row.Meta }</span>
-			if len(row.Others) > 0 {
+			if row.RipNeeded || row.Wishlisted || row.Upgrade {
 				<span class="row-status">
-					for i, o := range row.Others {
-						if i > 0 {
-							{ "; " }
-						}
-						{ o.Name + ":" }
-						@summaryParts(o.Parts)
+					if row.RipNeeded {
+						<span class="tag rip-needed">{ ripNeededLabel }</span>
+					}
+					if row.Wishlisted {
+						<span class="tag wishlisted">{ wishlistedLabel }</span>
+					}
+					if row.Upgrade {
+						<span class="tag upgrade">{ upgradeLabel }</span>
 					}
 				</span>
 			}
 		</div>
+		<div class="row-line muted">
+			<span class="row-main">{ row.Meta }</span>
+		</div>
 	</a>
-}
-
-// summaryParts shows a household's wishlist notes, then its copies as
-// format tags, yellow when worth upgrading, each after a red note when not
-// ripped, so the tags end flush right. Color is never the only signal: the
-// tag says "worth upgrading" to screen readers and in its tooltip.
-templ summaryParts(parts []catalog.SummaryPart) {
-	for _, p := range parts {
-		if !p.Format {
-			<span class="wish">{ p.Text }</span>
-		}
-	}
-	for _, p := range parts {
-		if p.Format {
-			if p.NotRipped != "" {
-				<span class="not-ripped">{ p.NotRipped }</span>
-			}
-			<span class={ "tag", templ.KV("upgrade", p.Upgrade) } title={ partTitle(p) }>{ p.Text }</span>
-			if p.Upgrade {
-				<span class="sr-only">worth upgrading</span>
-			}
-		}
-	}
 }
 
 func countText(n int) string {

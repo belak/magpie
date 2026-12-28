@@ -178,6 +178,10 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 
 // applyItemMatch previews an explicit selection using the current draft.
 func (s *server) applyItemMatch(w http.ResponseWriter, r *http.Request) {
+	if kind := r.PostFormValue("switch_kind"); kind != "" {
+		s.switchItemKind(w, r, kind)
+		return
+	}
 	data, ok := s.addForm(r.PostFormValue("kind"))
 	if !ok || s.cfg.Lookups[data.Kind.Name()] == nil {
 		http.NotFound(w, r)
@@ -198,6 +202,23 @@ func (s *server) applyItemMatch(w http.ResponseWriter, r *http.Request) {
 		data.Lookup.Picked = m
 		data.Lookup.Existing = match.Existing
 		data.External = &catalog.ExternalRef{Provider: m.Provider, ID: m.ID}
+	}
+	s.render(w, r, http.StatusOK, s.page(r, "Add an item", addItemForm(data)))
+}
+
+// switchItemKind carries only fields shared by every kind.
+func (s *server) switchItemKind(w http.ResponseWriter, r *http.Request, kind string) {
+	data, ok := s.addForm(kind)
+	if !ok || r.PostFormValue("import") != "" {
+		http.NotFound(w, r)
+		return
+	}
+	data.Title = r.PostFormValue("title")
+	data.Year = r.PostFormValue("year")
+	data.SortTitle = r.PostFormValue("sort_title")
+	data.Notes = r.PostFormValue("notes")
+	if l, ok := s.cfg.Lookups[kind]; ok {
+		data.Lookup = lookupData{Lookup: l, Kind: data.Kind, Query: data.Title}
 	}
 	s.render(w, r, http.StatusOK, s.page(r, "Add an item", addItemForm(data)))
 }

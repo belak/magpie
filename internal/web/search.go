@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -11,48 +12,70 @@ import (
 	"github.com/belak/magpie/internal/catalog"
 )
 
-// householdSummary is another household's copies and wishlist of an
-// item, as phrases.
-type householdSummary struct {
-	Name  string
-	Parts []catalog.SummaryPart
+const (
+	ripNeededLabel  = "Rip Needed"
+	wishlistedLabel = "Wishlisted"
+	upgradeLabel    = "Upgrade"
+)
+
+// resultRow shows each action once in the selected household scope.
+type resultRow struct {
+	Item       catalog.Item
+	Meta       string
+	RipNeeded  bool
+	Wishlisted bool
+	Upgrade    bool
 }
 
-// rowSummaries describes an item for the viewer's household, and for every
-// other household with something to say.
-func rowSummaries(view catalog.ItemView, kind catalog.Kind, households []catalog.Household, viewerID int64) (yours []catalog.SummaryPart, others []householdSummary) {
-	for _, h := range households {
-		var copies []catalog.Copy
-		for _, c := range view.Copies {
-			if c.HouseholdID == h.ID {
-				copies = append(copies, c)
-			}
+func newResultRow(view catalog.ItemView, kind catalog.Kind, householdID int64) resultRow {
+	row := resultRow{Item: view.Item, Meta: metaLine(view.Item, kind)}
+	var copies []catalog.Copy
+	var formats []string
+	for _, c := range view.Copies {
+		if householdID != 0 && c.HouseholdID != householdID {
+			continue
 		}
-		var wants []catalog.Want
-		for _, w := range view.Wants {
-			if w.HouseholdID == h.ID {
-				wants = append(wants, w)
-			}
+		copies = append(copies, c)
+		if c.Format != "" && !slices.Contains(formats, c.Format) {
+			formats = append(formats, c.Format)
 		}
-		parts := kind.Summary(view.Item, copies, wants)
-		switch {
-		case h.ID == viewerID:
-			yours = parts
-		case len(parts) > 0:
-			others = append(others, householdSummary{Name: h.Name, Parts: parts})
+		if ripped, applies := kind.Ripped(c.Details); applies && !ripped {
+			row.RipNeeded = true
 		}
 	}
-	return yours, others
+	row.Wishlisted = slices.ContainsFunc(view.Wants, func(w catalog.Want) bool {
+		return householdID == 0 || w.HouseholdID == householdID
+	})
+	if len(copies) == 0 {
+		row.Meta += " · Not owned"
+	} else if len(formats) > 0 {
+		row.Meta += " · " + strings.Join(formats, ", ")
+	}
+	for _, group := range kind.Groups(view.Item, copies, nil) {
+		if groupNeedsUpgrade(kind, group.Copies) {
+			row.Upgrade = true
+			break
+		}
+	}
+	return row
 }
 
-// resultRow is one item in the results list: its title and meta, the
-// viewer's household's copies beside the title, and other households'
-// beside the meta.
-type resultRow struct {
-	Item   catalog.Item
-	Meta   string // "1997 · Movie", or "Andrea Bocelli · 1997"
-	Yours  []catalog.SummaryPart
-	Others []householdSummary
+// An upgrade is still needed when the same household lacks a better copy
+// of the item (or season), as in the Upgrade search filter.
+func groupNeedsUpgrade(kind catalog.Kind, copies []catalog.Copy) bool {
+	better := make(map[int64]bool)
+	for _, c := range copies {
+		switch c.Format {
+		case "", "Other", "Digital":
+			continue
+		}
+		if !kind.WorthUpgrading(c.Format) {
+			better[c.HouseholdID] = true
+		}
+	}
+	return slices.ContainsFunc(copies, func(c catalog.Copy) bool {
+		return kind.WorthUpgrading(c.Format) && !better[c.HouseholdID]
+	})
 }
 
 // searchResult is what the results list shows.
@@ -60,6 +83,15 @@ type searchResult struct {
 	Rows      []resultRow
 	Truncated bool   // more matched than Rows holds
 	Text      string // the search text, offered as a title when nothing matches
+	Kind      string
+	Filtered  bool
+}
+
+func (r searchResult) clearFiltersURL() templ.SafeURL {
+	if r.Text == "" {
+		return "/"
+	}
+	return templ.SafeURL("/?" + url.Values{"q": {r.Text}}.Encode())
 }
 
 // textSearchLimit caps text searches to the best matches. Lists without
@@ -85,9 +117,9 @@ type showChoice struct {
 // household or any household.
 var showChoices = []showChoice{
 	{"", "Everything"},
-	{catalog.ShowWishlist, "Wishlist"},
-	{catalog.ShowUnripped, "Not ripped"},
-	{catalog.ShowUpgrade, "Worth upgrading"},
+	{catalog.ShowWishlist, wishlistedLabel},
+	{catalog.ShowUnripped, ripNeededLabel},
+	{catalog.ShowUpgrade, upgradeLabel},
 	{catalog.ShowUnowned, "Not owned"},
 }
 
@@ -117,7 +149,7 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 	}
 	form.HouseholdID, _ = strconv.ParseInt(r.URL.Query().Get("household"), 10, 64)
 
-	res, err := s.search(r, form, households)
+	res, err := s.search(r, form)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -132,7 +164,7 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, s.page(r, "Magpie", searchPage(form, res)))
 }
 
-func (s *server) search(r *http.Request, form searchForm, households []catalog.Household) (searchResult, error) {
+func (s *server) search(r *http.Request, form searchForm) (searchResult, error) {
 	q := catalog.SearchQuery{Text: form.Text, Kind: form.Kind, HouseholdID: form.HouseholdID, Show: form.Show}
 	if form.Text != "" {
 		q.Limit = textSearchLimit + 1
@@ -141,21 +173,22 @@ func (s *server) search(r *http.Request, form searchForm, households []catalog.H
 	if err != nil {
 		return searchResult{}, err
 	}
-	res := searchResult{Text: form.Text}
+	res := searchResult{
+		Text:     form.Text,
+		Kind:     form.Kind,
+		Filtered: form.Kind != "" || form.HouseholdID != 0 || form.Show != "",
+	}
 	if form.Text != "" && len(views) > textSearchLimit {
 		res.Truncated = true
 		views = views[:textSearchLimit]
 	}
 
-	viewerID := viewerFrom(r.Context()).Household.ID
 	for _, v := range views {
 		kind, ok := s.cfg.Kinds.Get(v.Item.Kind)
 		if !ok {
 			continue
 		}
-		row := resultRow{Item: v.Item, Meta: metaLine(v.Item, kind)}
-		row.Yours, row.Others = rowSummaries(v, kind, households, viewerID)
-		res.Rows = append(res.Rows, row)
+		res.Rows = append(res.Rows, newResultRow(v, kind, form.HouseholdID))
 	}
 	return res, nil
 }
@@ -204,19 +237,4 @@ func addURL(to string, itemID int64, season int) templ.SafeURL {
 		path += "?season=" + strconv.Itoa(season)
 	}
 	return templ.SafeURL(path)
-}
-
-// partTitle describes a format tag in full, for its tooltip: "DVD, not
-// ripped, worth upgrading".
-func partTitle(p catalog.SummaryPart) string {
-	parts := []string{p.Text}
-	if p.NotRipped != "" {
-		parts = append(parts, p.NotRipped)
-	} else {
-		parts = append(parts, "ripped")
-	}
-	if p.Upgrade {
-		parts = append(parts, "worth upgrading")
-	}
-	return strings.Join(parts, ", ")
 }

@@ -82,7 +82,7 @@ templ inlineCopyForm(d copyFormData) {
 			@copyFields(d)
 			<div class="inline-actions">
 				<button type="submit" class="primary">Save</button>
-				@collectionLink(itemURL(d.Item.ID, ""), "Cancel")
+				@collectionCancel(d.Item.ID)
 				if !d.adding() {
 					<a class="danger-link" href={ templ.SafeURL(d.Action + "/delete") }>Delete copy</a>
 				}

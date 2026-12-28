@@ -32,6 +32,13 @@ func (c newCopy) ariaLabel(field string) string {
 	return field
 }
 
+func draftRemoveLabel(c newCopy) string {
+	if c.Season != "" {
+		return "Remove copy for season " + c.Season
+	}
+	return "Remove copy " + strconv.Itoa(c.Index+1)
+}
+
 // newCopyGroup is one slot of the add page's copies table, like the item
 // page's: a season with its copies, or the whole item.
 type newCopyGroup struct {

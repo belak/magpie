@@ -85,11 +85,28 @@ func TestImportPage(t *testing.T) {
 	srv, _, _ := importServer(t)
 	body := get(srv, "/import", "sub-kaleb").Body.String()
 	assert.Contains(t, body, "<h1>Import</h1>")
-	assert.Contains(t, body, `<a href="/import">Import</a>`)
-	assert.Contains(t, body, `href="/import?kind=movie" aria-current="page"`)
+	assert.Contains(t, body, `<a href="/import" aria-current="page">Import</a>`)
+	assert.Contains(t, body, `<span aria-current="true">Movie</span>`)
 	// Music has no lookup in this server, so it can't be imported.
 	assert.NotContains(t, body, "kind=music")
 	assert.Equal(t, http.StatusNotFound, get(srv, "/import?kind=tv", "sub-kaleb").Code)
+}
+
+func TestImportKindSwitchDoesNotQueueLines(t *testing.T) {
+	srv, _, imports := importServer(t)
+	rec := postForm(srv, "/import?kind=movie", "sub-kaleb", url.Values{
+		"kind": {"music"}, "switch_kind": {"movie"}, "format": {"CD"},
+		"lines": {"1993\tThe Firm\n2009\tThe Firm"}, "ripped": {"on"},
+	})
+	assert.Equal(t, http.StatusOK, rec.Code)
+	body := rec.Body.String()
+	assert.Contains(t, body, "1993\tThe Firm\n2009\tThe Firm</textarea>")
+	assert.Contains(t, body, `name="ripped" checked`)
+	assert.Contains(t, body, "Check the column order before queuing them.")
+	assert.NotContains(t, body, " selected>")
+	entries, err := imports.Entries(t.Context())
+	assert.NoError(t, err)
+	assert.Equal(t, 0, len(entries))
 }
 
 func TestImportPaste(t *testing.T) {

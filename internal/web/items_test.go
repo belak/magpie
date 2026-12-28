@@ -25,10 +25,8 @@ func TestSearchShowsSummary(t *testing.T) {
 
 	body := get(srv, "/?q=skyfall", "sub-kaleb").Body.String()
 	assert.Contains(t, body, "007: Skyfall")
-	// Yours beside the title as a format tag; ripped, so nothing else.
-	assert.Contains(t, body, `<span class="tag" title="Blu-ray, ripped">Blu-ray</span>`)
-	assert.NotContains(t, body, `class="not-ripped"`)
-	assert.NotContains(t, body, "Yours")
+	assert.Contains(t, body, `Movie · Blu-ray</span>`)
+	assert.NotContains(t, body, `class="row-status"`)
 	// The whole row links to the item.
 	assert.Contains(t, body, `<a class="result item-row" href="/items/1">`)
 	assert.NotContains(t, body, "Rocky IV")
@@ -40,11 +38,9 @@ func TestSearchShowsSummary(t *testing.T) {
 
 	// Dan's DVD isn't ripped and is worth upgrading.
 	rocky := get(srv, "/?q=rocky", "sub-kaleb").Body.String()
-	assert.Contains(t, rocky, "Dan:")
-	assert.Contains(t, rocky, `<span class="tag upgrade" title="DVD, not ripped, worth upgrading">DVD</span>`)
-	assert.Contains(t, rocky, `<span class="sr-only">worth upgrading</span>`)
-	// The note comes first, so the tag ends the line.
-	assert.True(t, strings.Index(rocky, `class="not-ripped"`) < strings.Index(rocky, `class="tag upgrade"`))
+	assert.Contains(t, rocky, `<span class="tag rip-needed">Rip Needed</span>`)
+	assert.Contains(t, rocky, `<span class="tag upgrade">Upgrade</span>`)
+	assert.Contains(t, rocky, `Movie · DVD</span>`)
 	assert.Contains(t, get(srv, fmt.Sprintf("/?household=%d", dan.ID), "sub-kaleb").Body.String(), "Rocky IV")
 }
 
@@ -79,8 +75,31 @@ func TestItemPageNotFound(t *testing.T) {
 func TestSearchFilterNothingHere(t *testing.T) {
 	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	body := get(srv, "/?kind=music", "sub-kaleb").Body.String()
-	assert.Contains(t, body, "Nothing here.")
+	assert.Contains(t, body, "Nothing matches these filters.")
+	assert.Contains(t, body, `class="button primary" href="/">Clear filters</a>`)
 	assert.NotContains(t, body, "Add to wishlist")
+
+	body = get(srv, "/?q=Romanza&kind=music&show=wishlist", "sub-kaleb").Body.String()
+	assert.Contains(t, body, `class="button primary" href="/?q=Romanza">Clear filters</a>`)
+	assert.Contains(t, body, `class="button" href="/items/new?kind=music&amp;title=Romanza"`)
+}
+
+func TestSearchShowsEachActionOnceForMultipleSeasons(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	item := tvItem(t, svc, "[1,2,3]", season(1, 1), season(1, 2))
+	for _, n := range []int{2, 3} {
+		_, err := svc.AddWant(t.Context(), item.ID, catalog.WantInput{
+			HouseholdID: 1, Details: json.RawMessage(fmt.Sprintf(`{"season":%d}`, n)),
+		})
+		assert.NoError(t, err)
+	}
+	body := getHTMX(srv, "/", "sub-kaleb").Body.String()
+	assert.Equal(t, 1, strings.Count(body, `<span class="tag rip-needed">Rip Needed</span>`))
+	assert.Equal(t, 1, strings.Count(body, `<span class="tag wishlisted">Wishlisted</span>`))
+	assert.Contains(t, body, `TV · Blu-ray</span>`)
+	assert.NotContains(t, body, "S1")
+	assert.NotContains(t, body, "S2")
+	assert.NotContains(t, body, "S3")
 }
 
 func TestSearchShowsByline(t *testing.T) {
@@ -202,16 +221,37 @@ func TestSearchShow(t *testing.T) {
 	assert.Equal(t, []string{"Alien", "Brazil"}, titles("/?show=upgrade"))
 	// An unknown value shows everything.
 	assert.Equal(t, []string{"Alien", "Brazil", "Dune"}, titles("/?show=bogus"))
-	assert.Contains(t, get(srv, "/?show=unripped", "sub-kaleb").Body.String(), `<option value="unripped" selected>Not ripped</option>`)
+	assert.Contains(t, get(srv, "/?show=unripped", "sub-kaleb").Body.String(), `<option value="unripped" selected>Rip Needed</option>`)
 }
 
-func TestSearchWishlistBeforeTags(t *testing.T) {
+func TestSearchActionsRespectHouseholdAndBetterCopies(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Hitch"},
-		[]catalog.CopyInput{{HouseholdID: 1, Format: "DVD"}}, []catalog.WantInput{{HouseholdID: 1, Note: "Blu-ray"}})
+	dan, err := svc.CreateHousehold(t.Context(), "Dan")
 	assert.NoError(t, err)
-	body := get(srv, "/", "sub-kaleb").Body.String()
-	wish := strings.Index(body, `<span class="wish">wishlist: Blu-ray</span>`)
-	assert.True(t, wish >= 0)
-	assert.True(t, wish < strings.Index(body, `class="tag upgrade"`))
+	item := tvItem(t, svc, "[1,2]", catalog.CopyInput{
+		HouseholdID: 1, Format: "Blu-ray", Details: json.RawMessage(`{"season":1,"ripped":true}`),
+	})
+	for _, h := range []int64{1, dan.ID} {
+		_, err := svc.AddCopy(t.Context(), item.ID, catalog.CopyInput{
+			HouseholdID: h, Format: "DVD", Details: json.RawMessage(`{"season":1,"ripped":true}`),
+		})
+		assert.NoError(t, err)
+	}
+	_, err = svc.AddCopy(t.Context(), item.ID, catalog.CopyInput{
+		HouseholdID: dan.ID, Format: "Blu-ray", Details: json.RawMessage(`{"season":2}`),
+	})
+	assert.NoError(t, err)
+	_, err = svc.AddWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: dan.ID, Note: "4K"})
+	assert.NoError(t, err)
+
+	// Another household's Blu-ray, or one of the wrong season, doesn't
+	// cover Dan's DVD. The viewer's Blu-ray covers their own DVD.
+	body := getHTMX(srv, "/?show=upgrade", "sub-kaleb").Body.String()
+	assert.Contains(t, body, `<span class="tag upgrade">Upgrade</span>`)
+	assert.Contains(t, body, `<span class="tag rip-needed">Rip Needed</span>`)
+	assert.Contains(t, body, `<span class="tag wishlisted">Wishlisted</span>`)
+	assert.NotContains(t, body, "4K")
+	body = getHTMX(srv, "/?household=1", "sub-kaleb").Body.String()
+	assert.Contains(t, body, "Downton Abbey")
+	assert.NotContains(t, body, `class="row-status"`)
 }

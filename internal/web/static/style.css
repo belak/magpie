@@ -50,6 +50,8 @@
   --color-warning: var(--modus-yellow);
 
   --space: 0.75rem;
+  --radius-panel: 6px;
+  --radius-control: 4px;
 }
 
 /* ---- Elements ---- */
@@ -123,6 +125,7 @@ textarea {
   padding: 0.5rem 0.6rem;
   background: var(--color-bg);
   border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
 }
 
 textarea {
@@ -138,9 +141,7 @@ select {
   background-position: right 0.7rem center;
 }
 
-/* Checkboxes are drawn here, not by the browser, so they're square like
-   everything else: blue with a check in the background color when
-   checked. */
+/* Checkboxes stay square, with a blue fill when checked. */
 input[type="checkbox"] {
   appearance: none;
   display: inline-grid;
@@ -178,6 +179,7 @@ button,
   padding: 0.5rem 0.9rem;
   background: var(--color-bg-alt);
   border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
   text-align: center;
   cursor: pointer;
 }
@@ -248,8 +250,22 @@ tr:has(> th) + tr > td {
 }
 
 td.actions {
+  padding: 0.15rem 0.225rem;
   text-align: right;
   white-space: nowrap;
+}
+
+#item-collection :is(header, td.actions) a,
+#new-copies :is(header, td.actions) button.link {
+  display: inline-flex;
+  min-height: 2rem;
+  padding: 0 0.375rem;
+  align-items: center;
+}
+
+#item-collection .panel > header a,
+#new-copies > header button.link {
+  margin: -0.35rem -0.375rem;
 }
 
 /* The add page's copies table holds controls, so center them in the row. */
@@ -319,11 +335,13 @@ ul {
 .panel {
   margin: 0 0 var(--space);
   border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
   overflow: clip;
 }
 
 .panel > header {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 1rem;
   padding: 0.35rem 0.6rem;
@@ -431,32 +449,40 @@ label.check {
   margin: 0 0 var(--space);
 }
 
+.cancel-link {
+  justify-self: center;
+  padding: 0.5rem;
+}
+
 .segmented {
   display: flex;
   margin: 0 0 var(--space);
   border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
   overflow: clip;
 }
 
-.segmented a {
+.segmented > * {
   flex: 1;
-  padding: 0.4rem 0;
-  border-left: 1px solid var(--color-border);
+  padding: 0.5rem 0.15rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-link);
   font-size: 0.9rem;
   text-align: center;
 }
 
-.segmented a:first-child {
-  border-left: 0;
+.segmented > * + * {
+  border-left: 1px solid var(--color-border);
 }
 
-.segmented a:not([aria-current]):hover {
+.segmented > button:hover,
+.segmented > [aria-current] {
   background: var(--color-bg-alt);
-  text-decoration: none;
 }
 
-.segmented a[aria-current] {
-  background: var(--color-bg-alt);
+.segmented > [aria-current] {
   color: var(--color-text);
   font-weight: 600;
 }
@@ -524,9 +550,13 @@ a.result strong {
   color: var(--color-link);
 }
 
-/* A search result: two lines, each with its main text on the left and
-   copies on the right. The main text gives way first, cut off with an
-   ellipsis; the copies wrap if they must. */
+.search-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: var(--space);
+}
+
+/* Status chips sit beside titles when there is room, below them when narrow. */
 .row-line {
   display: flex;
   gap: 0.8rem;
@@ -547,14 +577,49 @@ a.result strong {
 }
 
 .row-status {
+  display: flex;
   flex: 0 1 auto;
-  font-size: 0.85rem;
-  text-align: right;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.25rem 0.35rem;
 }
 
-/* A format a household owns. Yellow when it's worth upgrading; a red
-   note after it when it isn't ripped. Fine copies stay plain, so color
-   marks only what needs doing. */
+@media (max-width: 30rem) {
+  #item-collection :is(header, td.actions) a,
+  #new-copies :is(header, td.actions) button.link {
+    min-height: 2.5rem;
+  }
+
+  .search-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .search-filters > :last-child {
+    grid-column: 1 / -1;
+  }
+
+  .row-line {
+    display: block;
+  }
+
+  .row-main {
+    display: block;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  strong.row-main {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .row-status {
+    justify-content: flex-start;
+  }
+}
+
+/* Search status chips use the same cues as the item detail. */
 .tag {
   display: inline-block;
   padding: 0 0.3rem;
@@ -568,18 +633,13 @@ a.result strong {
   color: var(--color-warning);
 }
 
-.not-ripped {
+.tag.rip-needed {
+  border-color: var(--color-danger);
   color: var(--color-danger);
-  font-size: 0.8rem;
-  white-space: nowrap;
 }
 
-.wish {
-  color: var(--color-text-muted);
-}
-
-.row-status > * + * {
-  margin-left: 0.35rem;
+.tag.wishlisted {
+  border-style: dashed;
 }
 
 /* Text only screen readers get. */
@@ -639,13 +699,21 @@ footer.site {
 }
 
 header.site {
+  padding-block: 0;
   border-bottom: 1px solid var(--color-rule);
 }
 
 header.site nav {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
+}
+
+header.site nav a {
+  display: inline-flex;
+  min-height: 3rem;
+  align-items: center;
+  text-underline-offset: 0.25em;
 }
 
 header.site .home {
@@ -656,7 +724,16 @@ header.site .home {
 
 header.site .links {
   display: flex;
-  gap: 1rem;
+  margin-right: -0.45rem;
+}
+
+header.site .links a {
+  padding-inline: 0.45rem;
+}
+
+header.site [aria-current] {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
 }
 
 main {

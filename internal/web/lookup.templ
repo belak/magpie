@@ -19,7 +19,7 @@ templ lookupPanel(d lookupData) {
 				</div>
 			}
 		} else {
-			<header><span>Look up</span></header>
+			<header><span>Look up details (optional)</span></header>
 		}
 		<form
 			class="body"
@@ -38,10 +38,10 @@ templ lookupPanel(d lookupData) {
 				}
 			}
 			<div class="lookup-row">
-				<input type="search" name="lookup" value={ d.Query } aria-label="Look up" autocomplete="off"/>
+				<input type="search" name="lookup" value={ d.Query } aria-label="Title or link" placeholder="Title or link" autocomplete="off"/>
 				<button type="submit">Search</button>
 			</div>
-			<p class="muted hint">Searches { d.Lookup.ProviderLabel() }. Links work too.</p>
+			<p class="muted hint">Find details on { d.Lookup.ProviderLabel() }, or enter them below.</p>
 		</form>
 		@lookupResults(d)
 	</section>

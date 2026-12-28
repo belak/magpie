@@ -131,7 +131,10 @@ func TestCrossOriginPostRejected(t *testing.T) {
 func TestLayoutLinks(t *testing.T) {
 	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	body := get(srv, "/", "sub-kaleb").Body.String()
-	assert.Contains(t, body, `<a href="/items/new">Add</a>`)
+	assert.Contains(t, body, `<a href="/items/new">Add item</a>`)
+	assert.Contains(t, body, `aria-label="Magpie catalog" aria-current="page"`)
+	bodyAdd := get(srv, "/items/new", "sub-kaleb").Body.String()
+	assert.Contains(t, bodyAdd, `<a href="/items/new" aria-current="page">Add item</a>`)
 	assert.Contains(t, body, `<a href="/household">Kaleb &amp; Sereina</a>`)
 	assert.Contains(t, body, "magpie test")
 	assert.Contains(t, body, `href="/static/style.css"`)

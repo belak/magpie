@@ -47,7 +47,8 @@ func lookupServer(t *testing.T, client fakeTMDB) (http.Handler, *catalog.Service
 func TestLookupPanelSearch(t *testing.T) {
 	srv, _ := lookupServer(t, fakeTMDB{})
 	body := get(srv, "/items/new?kind=tv&lookup=rockford", "sub-kaleb").Body.String()
-	assert.Contains(t, body, "Searches TMDB. Links work too.")
+	assert.Contains(t, body, "Look up details (optional)")
+	assert.Contains(t, body, "Find details on TMDB, or enter them below.")
 	assert.Contains(t, body, "The Rockford Files")
 	assert.Contains(t, body, `name="pick" value="tmdb:tv/2390"`)
 	assert.Contains(t, body, `name="kind" value="tv"`)
@@ -187,11 +188,30 @@ func TestLookupPanelSurvivesValidationError(t *testing.T) {
 	assert.Contains(t, body, `id="lookup"`)
 }
 
-func TestKindTabsStartBlank(t *testing.T) {
-	srv, _ := lookupServer(t, fakeTMDB{})
-	body := get(srv, "/items/new?kind=tv&title=rockford", "sub-kaleb").Body.String()
-	assert.Contains(t, body, `href="/items/new?kind=movie"`)
-	assert.NotContains(t, body, `kind=movie&amp;title=`)
+func TestAddKindSwitchPreservesSharedDraft(t *testing.T) {
+	srv, svc := lookupServer(t, fakeTMDB{})
+	body := get(srv, "/items/new?kind=tv", "sub-kaleb").Body.String()
+	assert.Contains(t, body, `formaction="/items/new?kind=movie" formnovalidate name="switch_kind" value="movie"`)
+
+	rec := postForm(srv, "/items/new?kind=movie", "sub-kaleb", url.Values{
+		"kind": {"tv"}, "switch_kind": {"movie"}, "title": {"Rockford Files"},
+		"year": {"1974"}, "sort_title": {"Rockford"}, "notes": {"My draft"},
+		"season_count": {"6"}, "provider": {"tmdb"}, "external_id": {"tv/2390"},
+		"copy.0.shown": {"1"}, "copy.0.format": {"DVD"},
+	})
+	assert.Equal(t, http.StatusOK, rec.Code)
+	body = rec.Body.String()
+	assert.Contains(t, body, `name="kind" value="movie"`)
+	assert.Contains(t, fieldBlock(t, body, "title"), `value="Rockford Files"`)
+	assert.Contains(t, fieldBlock(t, body, "year"), `value="1974"`)
+	assert.Contains(t, fieldBlock(t, body, "sort_title"), `value="Rockford"`)
+	assert.Contains(t, body, `name="notes">My draft</textarea>`)
+	assert.NotContains(t, body, `name="season_count"`)
+	assert.NotContains(t, body, `name="external_id"`)
+	assert.NotContains(t, body, `name="copy.0.format"`)
+	items, err := svc.Search(t.Context(), catalog.SearchQuery{})
+	assert.NoError(t, err)
+	assert.Equal(t, 0, len(items))
 }
 
 func TestNoLookupPanelWithoutProvider(t *testing.T) {

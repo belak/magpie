@@ -106,7 +106,7 @@ func New(cfg Config) (http.Handler, error) {
 // page wraps body in the layout for the current viewer.
 func (s *server) page(r *http.Request, title string, body templ.Component) templ.Component {
 	return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
-		return Layout(title, viewerFrom(r.Context()), s.cfg.Version, len(s.importKinds()) > 0).Render(templ.WithChildren(ctx, body), w)
+		return Layout(title, r.URL.Path, viewerFrom(r.Context()), s.cfg.Version, len(s.importKinds()) > 0).Render(templ.WithChildren(ctx, body), w)
 	})
 }
 
