@@ -37,6 +37,8 @@ type Config struct {
 type server struct {
 	cfg   Config
 	forms map[string]KindForm // keyed by kind name
+
+	receipts receipts // recent saves from the setup page
 }
 
 // New builds the HTTP handler for the whole app. It fails if a registered
@@ -79,6 +81,10 @@ func New(cfg Config) (http.Handler, error) {
 		r.Handle("GET /duplicates", s.duplicatesPage)
 		r.Handle("GET /items/new", s.newItemPage)
 		r.Handle("POST /items/new", s.applyItemMatch)
+		r.Handle("GET /items/new/setup", s.setupPage)
+		r.Handle("POST /items/new/setup", s.saveSetup)
+		r.Handle("POST /items/new/undo", s.undoSave)
+		r.Handle("POST /items/new/keep", s.keepWishes)
 		r.Handle("POST /items/new/collection", s.draftCollection)
 		r.Handle("POST /items", s.createItem)
 		r.Handle("GET /items/{id}", s.itemPage)

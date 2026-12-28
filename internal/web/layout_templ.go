@@ -67,7 +67,7 @@ func Layout(title, path string, v viewer, version string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if path == "/items/new" || path == "/items" {
+		if path == "/items/new" || path == "/items/new/setup" || path == "/items" {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, " aria-current=\"page\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err

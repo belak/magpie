@@ -158,7 +158,7 @@ func TestLayoutLinks(t *testing.T) {
 	body := get(srv, "/", "sub-kaleb").Body.String()
 	assert.Contains(t, body, `<a href="/items/new">Add item</a>`)
 	assert.Contains(t, body, `aria-label="Magpie catalog" aria-current="page"`)
-	bodyAdd := get(srv, "/items/new", "sub-kaleb").Body.String()
+	bodyAdd := get(srv, "/items/new/setup?kind=movie", "sub-kaleb").Body.String()
 	assert.Contains(t, bodyAdd, `<a href="/items/new" aria-current="page">Add item</a>`)
 	assert.Contains(t, body, `<span>Kaleb &amp; Sereina</span>`)
 	assert.NotContains(t, body, `href="/household"`)

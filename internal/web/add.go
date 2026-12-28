@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/belak/magpie/internal/catalog"
 	"github.com/belak/magpie/internal/importer"
@@ -60,6 +61,18 @@ func (s *server) addForm(r *http.Request, name string) (itemFormData, bool) {
 	}, true
 }
 
+// searchedTitle is the title an add page starts with: the one given, or the
+// lookup text when switching from another kind's match list.
+func searchedTitle(q url.Values) string {
+	title := q.Get("title")
+	if text := q.Get("lookup"); title == "" && !q.Has("import") && !looksLikeLink(text) {
+		title = text
+	}
+	return strings.TrimSpace(title)
+}
+
+// newItemPage is the add form for TV and import lines, and the match list
+// for everything else.
 func (s *server) newItemPage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	data, ok := s.addForm(r, q.Get("kind"))
@@ -67,11 +80,15 @@ func (s *server) newItemPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if !q.Has("import") && !data.Kind.Seasonal() {
+		s.matchPage(w, r, data.Kind)
+		return
+	}
 	if err := s.loadAddImport(r, q, &data); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	data.Title = q.Get("title")
+	data.Title = searchedTitle(q)
 	// Keep the import line and its copy settings through lookups.
 	keep := url.Values{}
 	if data.Import != nil {
@@ -204,22 +221,14 @@ func (s *server) applyItemMatch(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, s.page(r, "Add an item", addItemForm(data)))
 }
 
-// switchItemKind carries only fields shared by every kind.
+// switchItemKind opens the add page for another kind. Only the title fits
+// every kind's page.
 func (s *server) switchItemKind(w http.ResponseWriter, r *http.Request, kind string) {
-	data, ok := s.addForm(r, kind)
-	if !ok || r.Form.Has("import") {
+	if _, ok := s.cfg.Kinds.Get(kind); !ok || r.Form.Has("import") {
 		http.NotFound(w, r)
 		return
 	}
-	data.Title = r.PostFormValue("title")
-	data.Year = r.PostFormValue("year")
-	data.SortTitle = r.PostFormValue("sort_title")
-	data.Notes = r.PostFormValue("notes")
-	data.Filled = readFilled(r.PostForm, "title", "year", "sort_title")
-	if l, ok := s.cfg.Lookups[kind]; ok {
-		data.Lookup = lookupData{Lookup: l, Kind: data.Kind, Query: data.Title}
-	}
-	s.render(w, r, http.StatusOK, s.page(r, "Add an item", addItemForm(data)))
+	http.Redirect(w, r, string(newItemURL(kind, r.PostFormValue("title"))), http.StatusSeeOther)
 }
 
 // loadAddImport distinguishes a plain add from a stale or foreign import.

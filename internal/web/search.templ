@@ -6,7 +6,13 @@ import (
 	"github.com/belak/magpie/internal/catalog"
 )
 
-templ searchPage(form searchForm, res searchResult) {
+templ searchPage(form searchForm, res searchResult, saved *receipt, expired bool) {
+	if saved != nil {
+		@savedNotice(*saved)
+	}
+	if expired {
+		<p class="muted" role="status">That save can't be undone here anymore. Change it on the item's page instead.</p>
+	}
 	<form
 		method="get"
 		action="/"
@@ -128,13 +134,17 @@ templ resultRowView(row resultRow) {
 	<a class="result item-row" href={ itemURL(row.Item.ID, "") }>
 		<strong class="row-main">{ row.Item.Title }</strong>
 		<div class="muted">{ row.Meta }</div>
-		for _, line := range row.Lines {
-			<div class={ "row-line", templ.KV("muted", line.Kind == lineOther), templ.KV("wish", line.Kind == lineWish) }>{ line.Text }</div>
-		}
+		@resultLines(row.Lines)
 		if row.Reason != "" {
 			<div class="row-line">{ row.Reason }</div>
 		}
 	</a>
+}
+
+templ resultLines(lines []resultLine) {
+	for _, line := range lines {
+		<div class={ "row-line", templ.KV("muted", line.Kind == lineOther), templ.KV("wish", line.Kind == lineWish) }>{ line.Text }</div>
+	}
 }
 
 func countText(n int) string {

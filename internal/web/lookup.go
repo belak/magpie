@@ -63,7 +63,7 @@ func (s *server) lookup(r *http.Request, kind catalog.Kind, title string, keep, 
 			if err != nil {
 				d.Message = s.lookupMessage(l, kind, err)
 			} else if len(matches) == 0 {
-				d.Message = "No matches. Fill the form in below."
+				d.Message = "No matches. Enter it by hand instead."
 			}
 			d.Matches = matches
 			return d
@@ -101,7 +101,7 @@ func (s *server) lookupMessage(l catalog.Lookup, kind catalog.Kind, err error) s
 		return l.ProviderLabel() + " has nothing for that link."
 	}
 	s.cfg.Logger.Warn("lookup failed", slogx.String("provider", l.Provider()), slogx.Err(err))
-	return l.ProviderLabel() + " didn't answer. Fill the form in below."
+	return l.ProviderLabel() + " didn't answer. Enter it by hand instead."
 }
 
 // matchFields are the add form's fields a match can fill in.

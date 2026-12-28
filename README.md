@@ -9,9 +9,7 @@ Magpie tracks **items** (a movie, a show, an album, anything else) and the
 each TV copy is one season. Households keep a **wishlist** of items, or
 specific seasons, they're looking for. A wishlist entry can specify a
 format, a note, or neither, and adding one identical to an entry you
-already have changes nothing. The add page saves an item along
-with your household's copies and wishlist entries for it, and "Save and
-add another" returns to it for the next one. The catalog is shared: members can
+already have changes nothing. The catalog is shared: members can
 add titles, edit their metadata, and see every household's copies and
 wishlist entries. Adding a copy, on the site or with `magpie admin import`,
 takes your household's matching wishes off its wishlist: ones for that
@@ -29,6 +27,15 @@ first. Each result says what your household has and hasn't ripped, what
 other households have, and what you want. Titles that match the search but
 not the filters are listed below the results with the reason, and the last
 row adds the search text as a new title.
+
+To add a movie, album, or anything else but TV, pick its match, choose a
+format, and press **I own this** or **Wishlist it**. The format starts on
+the one you wished for, or the last one you used for that kind. A new copy
+isn't ripped; change that on the item's page. The confirmation offers
+**Undo** for an hour, or until Magpie restarts. It reverses the whole save,
+including a title it created and any wishes it took off your wishlist. TV
+has a longer form that saves a show along with its copies and wishlist
+entries, one season each.
 
 Under **Tools**, **Rip Needed** lists your household's unripped copies,
 including individual TV seasons. Edit a copy inline to mark it ripped
@@ -203,12 +210,14 @@ URLs (`/items/7`).
 
 ## Looking things up
 
-The add page can look items up and fill in the form: movies and TV on
+The add page looks titles up: movies and TV on
 [TMDB](https://www.themoviedb.org/), music on
 [MusicBrainz](https://musicbrainz.org/). Search by title, or paste a link
-to the exact movie, show, album, or pressing. Picking a match fills in the
-title, year, artist, or season count, replacing the search text and
-anything an earlier pick filled in, but not what you typed. The item
+to the exact movie, show, album, or pressing. Matches already in the
+catalog say who has them. On the TV and import forms, picking a match fills
+in the details, replacing the search text and anything an earlier pick
+filled in, but not what you typed. If nothing matches, enter the title by
+hand; Magpie points out an item with the same title and year. The item
 remembers the match, so its page links back to TMDB or MusicBrainz. Adding
 the same match again puts your copies and wishlist entries on the existing
 item and leaves its details as they are.

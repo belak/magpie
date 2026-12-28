@@ -1,0 +1,212 @@
+package web
+
+import (
+	"cmp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/belak/magpie/internal/catalog"
+	"github.com/belak/magpie/internal/ui"
+)
+
+templ setupPageView(d setupData) {
+	if d.byHand() {
+		<h1>Add an item</h1>
+		@kindSwitch(d.Kinds, d.Kind, "setup")
+	} else {
+		<h1>{ d.Title }</h1>
+	}
+	if d.Existing != nil {
+		<p class="meta">{ d.Existing.Meta } · <a href={ itemURL(d.Existing.Item.ID, "") }>Already in Magpie</a></p>
+		<div class="holdings">
+			@resultLines(d.Existing.Lines)
+		</div>
+	} else if d.Match != nil {
+		<p class="meta">
+			if d.Year != "" {
+				{ d.Year } ·
+			}
+			{ d.Kind.Label() + " · " }
+			@providerLink(d.MatchLookup, d.Match.ID)
+		</p>
+	}
+	if d.Message != "" {
+		<p class="muted" role="status">{ d.Message }</p>
+	}
+	if d.Namesake != nil {
+		<section class="panel" role="status">
+			<header><span>Already in Magpie?</span></header>
+			<div class="body">
+				<p>
+					<strong>{ d.Namesake.Title }</strong>
+					if d.Namesake.Year != nil {
+						({ yearText(*d.Namesake) })
+					}
+					is in the catalog.
+				</p>
+				<div class="button-stack">
+					<a class="button primary" href={ templ.SafeURL(d.namesakeURL()) }>Use it</a>
+					<button type="submit" form="setup" name="save" value={ d.Pressed }>Add as a new title</button>
+				</div>
+			</div>
+		</section>
+	}
+	<form id="setup" method="post" action="/items/new/setup">
+		// Enter does nothing here: neither button is a safe guess.
+		<button type="submit" disabled hidden></button>
+		<input type="hidden" name="nonce" value={ d.Nonce }/>
+		if d.Existing != nil {
+			<input type="hidden" name="item" value={ strconv.FormatInt(d.Existing.Item.ID, 10) }/>
+		} else {
+			<input type="hidden" name="kind" value={ d.Kind.Name() }/>
+		}
+		if d.External != nil {
+			<input type="hidden" name="provider" value={ d.External.Provider }/>
+			<input type="hidden" name="external_id" value={ d.External.ID }/>
+		}
+		if d.Namesake != nil {
+			<input type="hidden" name="separate" value={ strconv.FormatInt(d.Namesake.ID, 10) }/>
+		}
+		@formError(d.Errors.otherThan("title", "sort_title", "year", "details", "format"))
+		if d.byHand() {
+			@setupDetails(d)
+			@setupFormat(d)
+		} else {
+			@setupFormat(d)
+			@setupDetails(d)
+		}
+		<div class="button-stack">
+			<button type="submit" class="primary" name="save" value={ saveCopy }>I own this</button>
+			<button type="submit" class="primary" name="save" value={ saveWish }>Wishlist it</button>
+			<a class="cancel-link" href="/">Cancel</a>
+		</div>
+	</form>
+}
+
+// setupFormat is a row showing the chosen format, which opens into the list.
+templ setupFormat(d setupData) {
+	<details class="panel format-picker" open?={ d.Errors["format"] != "" }>
+		<summary>
+			<span class="muted">Format</span>
+			<span class="picked">
+				<strong>{ formatChoice(d.Format) }</strong>
+				if hint := sourceText(d.Source); hint != "" {
+					<span class="muted hint">{ hint }</span>
+				}
+			</span>
+		</summary>
+		<div role="radiogroup" aria-label="Format">
+			for _, f := range d.formats() {
+				<label class="result"><input type="radio" name="format" value={ f } checked?={ f == d.Format }/> <span>{ formatChoice(f) }</span></label>
+			}
+		</div>
+	</details>
+	@ui.FieldError(d.Errors["format"])
+}
+
+templ setupDetails(d setupData) {
+	<details class="panel" open?={ d.detailsOpen() }>
+		<summary>
+			if d.Existing != nil {
+				Note
+			} else {
+				Notes and details
+			}
+		</summary>
+		<div class="body">
+			if d.Existing == nil {
+				<div class="field">
+					<label>Title <input type="text" name="title" value={ d.Title }/></label>
+					@ui.FieldError(d.Errors["title"])
+				</div>
+				<div class="field-row">
+					<div class="field">
+						<label>Year <input type="text" name="year" value={ d.Year } inputmode="numeric"/></label>
+						@ui.FieldError(d.Errors["year"])
+					</div>
+					<div class="field">
+						<label>Sort title <input type="text" name="sort_title" value={ d.SortTitle } placeholder="From the title"/></label>
+						@ui.FieldError(d.Errors["sort_title"])
+					</div>
+				</div>
+				@d.Form.DetailsFields(d.Details, d.SubmittedDetails, d.Errors["details"])
+			}
+			<div class="field">
+				<label>Note on your copy or wish <input type="text" name="note" value={ d.Note }/></label>
+			</div>
+		</div>
+	</details>
+}
+
+// savedNotice confirms a save from the setup page.
+templ savedNotice(rec receipt) {
+	<section class="panel saved" role="status">
+		<div class="body">
+			<p>
+				if rec.Copy {
+					Added to your copies:
+				} else if len(rec.Saved.Wants) == 0 {
+					Already on your wishlist:
+				} else {
+					Added to your wishlist:
+				}
+				<strong>{ rec.Saved.Item.Title }</strong>, { rec.formatText() }.
+			</p>
+			if len(rec.Saved.Cleared) > 0 {
+				<form method="post" action="/items/new/keep">
+					<input type="hidden" name="saved" value={ rec.ID }/>
+					<p>Took { clearedText(rec.Saved.Cleared) } off your wishlist. <button type="submit" class="link">Keep on wishlist</button></p>
+				</form>
+			}
+			if rec.Kept {
+				<p>Kept your wishlist as it was.</p>
+			}
+			<form class="inline-actions" method="post" action="/items/new/undo">
+				<input type="hidden" name="saved" value={ rec.ID }/>
+				<a href={ itemURL(rec.Saved.Item.ID, "") }>View</a>
+				if len(rec.Saved.Copies)+len(rec.Saved.Wants) > 0 {
+					<button type="submit" class="link">Undo</button>
+				}
+			</form>
+		</div>
+	</section>
+}
+
+func formatChoice(format string) string {
+	if format == "" {
+		return "Any or not sure"
+	}
+	return format
+}
+
+func sourceText(source catalog.FormatSource) string {
+	switch source {
+	case catalog.FormatWished:
+		return "on your wishlist"
+	case catalog.FormatLastUsed:
+		return "last used"
+	}
+	return ""
+}
+
+func (r receipt) formatText() string {
+	switch {
+	case r.Format != "":
+		return r.Format
+	case r.Copy:
+		return "no format"
+	}
+	return "any format"
+}
+
+// clearedText names the formats of wishes: "Blu-ray and any format".
+func clearedText(wants []catalog.Want) string {
+	var names []string
+	for _, w := range wants {
+		if name := cmp.Or(w.Format, "any format"); !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return strings.Join(names, " and ")
+}

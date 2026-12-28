@@ -236,7 +236,11 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusOK, SearchResults(res))
 		return
 	}
-	s.render(w, r, http.StatusOK, s.page(r, "Magpie", searchPage(form, res)))
+	var saved *receipt
+	if rec, ok := s.receipts.find(r.URL.Query().Get("saved"), viewerFrom(r.Context()).Household.ID); ok && !rec.Undone {
+		saved = &rec
+	}
+	s.render(w, r, http.StatusOK, s.page(r, "Magpie", searchPage(form, res, saved, r.URL.Query().Has("expired"))))
 }
 
 func (s *server) search(r *http.Request, form searchForm) (searchResult, error) {

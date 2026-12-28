@@ -235,9 +235,8 @@ func TestPickKeepsTypedDetails(t *testing.T) {
 
 func TestPickReplacesSearchTextAfterKindSwitch(t *testing.T) {
 	srv, _ := lookupServer(t, fakeTMDB{})
-	form := formValues(t, get(srv, "/items/new?title=rockford", "sub-kaleb").Body.String())
-	form.Set("switch_kind", "tv")
-	form = formValues(t, postForm(srv, "/items/new", "sub-kaleb", form).Body.String())
+	// As the movie page's kind buttons submit it.
+	form := formValues(t, get(srv, "/items/new?kind=tv&kind=movie&lookup=rockford", "sub-kaleb").Body.String())
 	assert.Equal(t, "rockford", form.Get("title"))
 	form.Set("pick", "tmdb:tv/2390")
 	form = formValues(t, postForm(srv, "/items/new", "sub-kaleb", form).Body.String())
@@ -269,7 +268,7 @@ func TestLookupPanelSurvivesValidationError(t *testing.T) {
 	assert.Contains(t, body, `id="lookup"`)
 }
 
-func TestAddKindSwitchPreservesSharedDraft(t *testing.T) {
+func TestAddKindSwitchKeepsTitle(t *testing.T) {
 	srv, svc := lookupServer(t, fakeTMDB{})
 	body := get(srv, "/items/new?kind=tv", "sub-kaleb").Body.String()
 	assert.Contains(t, body, `formaction="/items/new?kind=movie" formnovalidate name="switch_kind" value="movie"`)
@@ -281,17 +280,8 @@ func TestAddKindSwitchPreservesSharedDraft(t *testing.T) {
 		"copy.0.shown": {"1"}, "copy.0.format": {"DVD"},
 		"wish.0.shown": {"1"}, "wish.0.format": {"DVD"},
 	})
-	assert.Equal(t, http.StatusOK, rec.Code)
-	body = rec.Body.String()
-	assert.Contains(t, body, `name="kind" value="movie"`)
-	assert.Contains(t, fieldBlock(t, body, "title"), `value="Rockford Files"`)
-	assert.Contains(t, fieldBlock(t, body, "year"), `value="1974"`)
-	assert.Contains(t, fieldBlock(t, body, "sort_title"), `value="Rockford"`)
-	assert.Contains(t, body, `name="notes">My draft</textarea>`)
-	assert.NotContains(t, body, `name="season_count"`)
-	assert.NotContains(t, body, `name="external_id"`)
-	assert.NotContains(t, body, `name="copy.0.format"`)
-	assert.NotContains(t, body, `name="wish.0.format"`)
+	assert.Equal(t, http.StatusSeeOther, rec.Code)
+	assert.Equal(t, "/items/new?kind=movie&title=Rockford+Files", rec.Header().Get("Location"))
 	items, err := svc.Search(t.Context(), catalog.SearchQuery{})
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(items))

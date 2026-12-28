@@ -1,0 +1,93 @@
+package web
+
+import (
+	"github.com/belak/magpie/internal/catalog"
+	"net/url"
+)
+
+templ matchPageView(d matchPageData) {
+	<h1>Add an item</h1>
+	@kindSwitch(d.Kinds, d.Kind, "match-search")
+	<section class="panel">
+		<header><span>Find it on { d.Lookup.ProviderLabel() }</span></header>
+		<form id="match-search" class="body" method="get" action="/items/new">
+			<input type="hidden" name="kind" value={ d.Kind.Name() }/>
+			<div class="lookup-row">
+				<input
+					type="search"
+					name="lookup"
+					value={ d.Query }
+					aria-label="Title or link"
+					placeholder="Title or link"
+					autocomplete="off"
+					autofocus?={ d.Query == "" }
+					hx-get="/items/new"
+					hx-include="closest form"
+					hx-trigger="input changed delay:500ms"
+					hx-sync="#match-search:replace"
+					hx-target="#match-results"
+					hx-swap="outerHTML"
+					hx-replace-url="true"
+				/>
+				<button type="submit">Search</button>
+			</div>
+		</form>
+		@matchResults(d)
+	</section>
+}
+
+// kindSwitch reopens the add page for another kind, taking what's in the
+// form it submits along.
+templ kindSwitch(kinds []catalog.Kind, current catalog.Kind, form string) {
+	<div class="segmented" role="group" aria-label="Kind">
+		for _, k := range kinds {
+			if k.Name() == current.Name() {
+				<span aria-current="true">{ k.Label() }</span>
+			} else {
+				<button type="submit" form={ form } formaction="/items/new" formmethod="get" formnovalidate name="kind" value={ k.Name() }>{ k.Label() }</button>
+			}
+		}
+	</div>
+}
+
+templ matchResults(d matchPageData) {
+	<div id="match-results">
+		if d.Pending {
+			<div
+				class="result muted needs-script"
+				role="status"
+				hx-get={ "/items/new?" + url.Values{"kind": {d.Kind.Name()}, "lookup": {d.Query}}.Encode() }
+				hx-trigger="load"
+				hx-sync="#match-search:replace"
+				hx-target="#match-results"
+				hx-swap="outerHTML"
+			>Looking it up…</div>
+			<noscript><div class="result muted">Press Search to look it up.</div></noscript>
+		}
+		if d.Message != "" {
+			<div class="result muted" role="status">{ d.Message }</div>
+		}
+		for _, row := range d.Rows {
+			<div class="result match">
+				<a class="pick" href={ row.url(d.Kind.Name()) }>
+					<strong>{ row.Match.Title }</strong>
+					<div class="muted">{ row.Match.Meta }</div>
+					if row.Item != nil {
+						<div class="row-line">Already in Magpie</div>
+						@resultLines(row.Item.Lines)
+					}
+				</a>
+				@providerLink(d.Lookup, row.Match.ID)
+			</div>
+		}
+		<a class="result" href={ byHandURL(d.Kind.Name(), d.handTitle()) }>
+			<strong>
+				if len(d.Rows) > 0 {
+					None of these, enter by hand
+				} else {
+					Enter by hand
+				}
+			</strong>
+		</a>
+	</div>
+}

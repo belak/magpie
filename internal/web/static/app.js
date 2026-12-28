@@ -8,11 +8,12 @@ document.addEventListener('submit', (event) => {
     const details = [...form.querySelectorAll('#kind-details input, #kind-details select, #kind-details textarea')];
     const hasDetails = details.some((field) =>
       ['checkbox', 'radio'].includes(field.type) ? field.checked : field.value.trim());
-    if (hasDetails || form.querySelector('[name^="copy."], [name^="wish."], [name="editing"], [name="external_id"]') ||
+    if (hasDetails || form.elements.year.value.trim() || form.elements.sort_title.value.trim() ||
+        form.elements.notes.value.trim() || form.querySelector('[name^="copy."], [name^="wish."], [name="editing"], [name="external_id"]') ||
         form.elements.default_format?.value || form.elements.default_ripped?.value ||
         form.elements.default_wish_format?.value ||
         document.querySelector('#lookup [name="lookup"]')?.value.trim()) {
-      message = 'Change kind? Kind-specific details, lookup, copies and wishlist entries will be reset. Title, year, sort title and notes will be kept.';
+      message = 'Change kind? Only the title will be kept.';
     }
   } else if (form.id === 'import-paste') {
     const format = form.elements.format.value;
@@ -21,6 +22,35 @@ document.addEventListener('submit', (event) => {
     }
   }
   if (message && !window.confirm(message)) event.preventDefault();
+});
+
+// The setup page's format row says what's chosen inside it. The browser can
+// restore an earlier choice when going back, so check on every show.
+const showFormat = (radio) => {
+  const summary = radio.closest('.format-picker').querySelector('.picked');
+  const text = radio.parentElement.textContent.trim();
+  if (summary.firstElementChild.textContent.trim() === text) return;
+  summary.firstElementChild.textContent = text;
+  summary.querySelector('.hint')?.remove();
+};
+
+window.addEventListener('pageshow', () => {
+  document.querySelectorAll('.format-picker input:checked').forEach(showFormat);
+});
+
+document.addEventListener('change', (event) => {
+  if (event.target.matches('.format-picker input')) showFormat(event.target);
+});
+
+// Tapping a format closes the list, even the one already chosen. Arrow keys
+// also click radio buttons, with no detail, and shouldn't close it.
+document.addEventListener('click', (event) => {
+  const picker = event.target.closest('.format-picker label') && event.target.closest('.format-picker');
+  if (!picker || event.detail === 0) return;
+  setTimeout(() => {
+    picker.open = false;
+    picker.querySelector('summary').focus();
+  });
 });
 
 document.addEventListener('click', (event) => {

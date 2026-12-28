@@ -154,16 +154,36 @@ A set of one-tap choices (households to join) is a panel whose rows are
 full-width, link-colored buttons separated by the usual light rule. Use
 this when choosing posts a form; use plain links when it only navigates.
 
+## Adding
+
+For every kind but TV, adding is two pages: a list of matches, then one
+page to set up the copy or wish.
+
+- Each match is one link row, with the provider's page linked on the right.
+  One already in the catalog says so, with the same household lines as the
+  results list. The last row is always for entering the title by hand.
+- Format is a panel showing the choice, which opens in place into a list of
+  radio buttons and closes on a tap. A dim hint says why it was chosen
+  ("last used"). "Any or not sure" is last.
+- Notes and details is a closed panel after a lookup, and an open one above
+  Format when entering by hand. An existing item shows only the note.
+- "I own this" and "Wishlist it" are both primary, since neither is the
+  usual choice, and their text never changes. Enter doesn't press either.
+- The confirmation is a panel above the empty search box on the home page,
+  with View and Undo. It names what was saved, its format, and any wish it
+  cleared, with Keep on wishlist beside that.
+- Without scripts the Format row doesn't show the choice, since it can't
+  follow it.
+
 ## Lookup
 
-Provider lookup is marked optional and sits above the manual fields.
-Give the search field a "Title or link" prompt and explain that details
-can be entered below. A picked match is headed "From <provider>". It
-replaces details that were filled in, never ones that were typed. If it's
-already in the catalog, the panel links to that item and says saving adds
-to it.
-Provider trouble is one dim sentence in the panel; the form below still
-works.
+This is the TV and import form's lookup panel. Provider lookup is marked
+optional and sits above the manual fields. Give the search field a "Title
+or link" prompt and explain that details can be entered below. A picked
+match is headed "From <provider>". It replaces details that were filled in,
+never ones that were typed. If it's already in the catalog, the panel links
+to that item and says saving adds to it. Provider trouble is one dim
+sentence in the panel; the form below still works.
 
 ## Forms
 
@@ -181,7 +201,7 @@ works.
   actions. Inline editors put Save and Cancel side by side.
 - Saving on Add includes a copy or wishlist form that's still open, and so
   does opening another one. Import lines have no wishlist table.
-- Changing kind on Add keeps title, year, sort title, and notes. Import
+- Changing kind on Add keeps only the title. Import
   keeps pasted lines and flags the new column order. Warn before a kind
   change resets incompatible draft fields.
 - Forms work without JavaScript. htmx improves a form; it never replaces one.
