@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"strings"
 )
 
 const addExternalID = `-- name: AddExternalID :exec
@@ -86,4 +87,53 @@ func (q *Queries) ItemByExternalID(ctx context.Context, arg ItemByExternalIDPara
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const itemIDsByExternalIDs = `-- name: ItemIDsByExternalIDs :many
+SELECT external_id, item_id FROM item_external_ids
+WHERE provider = ? AND external_id IN (/*SLICE:external_ids*/?)
+`
+
+type ItemIDsByExternalIDsParams struct {
+	Provider    string
+	ExternalIds []string
+}
+
+type ItemIDsByExternalIDsRow struct {
+	ExternalID string
+	ItemID     int64
+}
+
+func (q *Queries) ItemIDsByExternalIDs(ctx context.Context, arg ItemIDsByExternalIDsParams) ([]ItemIDsByExternalIDsRow, error) {
+	query := itemIDsByExternalIDs
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.Provider)
+	if len(arg.ExternalIds) > 0 {
+		for _, v := range arg.ExternalIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:external_ids*/?", strings.Repeat(",?", len(arg.ExternalIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:external_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ItemIDsByExternalIDsRow
+	for rows.Next() {
+		var i ItemIDsByExternalIDsRow
+		if err := rows.Scan(&i.ExternalID, &i.ItemID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

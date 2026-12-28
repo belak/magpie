@@ -83,6 +83,34 @@ func (q *Queries) GetCopy(ctx context.Context, id int64) (Copy, error) {
 	return i, err
 }
 
+const lastFormat = `-- name: LastFormat :one
+SELECT CAST(format AS TEXT) AS format FROM (
+  SELECT coalesce(c.format, '') AS format, c.created_at, 1 AS is_copy, c.id
+  FROM copies c JOIN items i ON i.id = c.item_id
+  WHERE c.household_id = ?1 AND i.kind = ?2
+  UNION ALL
+  SELECT w.format, w.created_at, 0 AS is_copy, w.id
+  FROM wants w JOIN items i ON i.id = w.item_id
+  WHERE w.household_id = ?1 AND i.kind = ?2
+)
+ORDER BY created_at DESC, is_copy DESC, id DESC
+LIMIT 1
+`
+
+type LastFormatParams struct {
+	HouseholdID int64
+	Kind        string
+}
+
+// The format of the newest copy or wish a household has of a kind, which is
+// blank when it doesn't name one.
+func (q *Queries) LastFormat(ctx context.Context, arg LastFormatParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, lastFormat, arg.HouseholdID, arg.Kind)
+	var format string
+	err := row.Scan(&format)
+	return format, err
+}
+
 const listCopiesForItem = `-- name: ListCopiesForItem :many
 SELECT id, item_id, household_id, format, notes, details, created_at, updated_at FROM copies WHERE item_id = ? ORDER BY id
 `

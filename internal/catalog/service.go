@@ -425,6 +425,87 @@ func (s *Service) insertItem(ctx context.Context, tx *sql.Tx, q *db.Queries, kin
 	return item, s.index(ctx, tx, kind, item)
 }
 
+// Undo reverses a Save for the household: its copies and wants go, and the
+// wishes it cleared come back. An item it created goes too, unless someone
+// has a copy or wish on it by now.
+func (s *Service) Undo(ctx context.Context, householdID int64, saved Saved) error {
+	return s.tx(ctx, func(tx *sql.Tx, q *db.Queries) error {
+		itemID := saved.Item.ID
+		kind, err := s.itemKind(ctx, q, itemID)
+		if err != nil {
+			return err
+		}
+		for _, c := range saved.Copies {
+			if _, err := q.DeleteCopy(ctx, db.DeleteCopyParams{ID: c.ID, HouseholdID: householdID}); err != nil {
+				return fmt.Errorf("undo copy: %w", err)
+			}
+		}
+		for _, w := range saved.Wants {
+			if _, err := q.DeleteWant(ctx, db.DeleteWantParams{ID: w.ID, HouseholdID: householdID}); err != nil {
+				return fmt.Errorf("undo want: %w", err)
+			}
+		}
+		for _, w := range saved.Cleared {
+			if w.HouseholdID != householdID {
+				continue
+			}
+			if _, _, err := s.addWant(ctx, q, kind, itemID, w.Input()); err != nil {
+				return err
+			}
+		}
+		if !saved.Created {
+			return nil
+		}
+		copies, err := q.ListCopiesForItem(ctx, itemID)
+		if err != nil {
+			return fmt.Errorf("list copies: %w", err)
+		}
+		wants, err := q.ListWantsForItem(ctx, itemID)
+		if err != nil {
+			return fmt.Errorf("list wants: %w", err)
+		}
+		if len(copies) > 0 || len(wants) > 0 {
+			return nil
+		}
+		return deleteItem(ctx, tx, q, itemID)
+	})
+}
+
+// FormatSource is why StartFormat chose a format.
+type FormatSource int
+
+const (
+	FormatUnset FormatSource = iota
+	FormatWished
+	FormatLastUsed
+)
+
+// StartFormat is the format a household most likely wants for a new copy or
+// wish: the one it wished for on the item, else the last it used for the
+// kind. itemID is 0 for a new item.
+func (s *Service) StartFormat(ctx context.Context, householdID int64, kind string, itemID int64) (string, FormatSource, error) {
+	q := db.New(s.db)
+	if itemID != 0 {
+		wants, err := q.ListWantsForItem(ctx, itemID)
+		if err != nil {
+			return "", FormatUnset, fmt.Errorf("list wants: %w", err)
+		}
+		for _, w := range slices.Backward(wants) {
+			if w.HouseholdID == householdID && w.Format != "" {
+				return w.Format, FormatWished, nil
+			}
+		}
+	}
+	format, err := q.LastFormat(ctx, db.LastFormatParams{HouseholdID: householdID, Kind: kind})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", FormatUnset, fmt.Errorf("last format: %w", err)
+	}
+	if format == "" {
+		return "", FormatUnset, nil
+	}
+	return format, FormatLastUsed, nil
+}
+
 // UpdateItem changes an item's fields. Its kind can't change.
 func (s *Service) UpdateItem(ctx context.Context, id int64, in ItemInput) (Item, error) {
 	var item Item
@@ -461,15 +542,19 @@ func (s *Service) UpdateItem(ctx context.Context, id int64, in ItemInput) (Item,
 // DeleteItem removes an item with its copies, wants, and search text.
 func (s *Service) DeleteItem(ctx context.Context, id int64) error {
 	return s.tx(ctx, func(tx *sql.Tx, q *db.Queries) error {
-		n, err := q.DeleteItem(ctx, id)
-		if err != nil {
-			return fmt.Errorf("delete item: %w", err)
-		}
-		if n == 0 {
-			return ErrNotFound
-		}
-		return store.UnindexItem(ctx, tx, id)
+		return deleteItem(ctx, tx, q, id)
 	})
+}
+
+func deleteItem(ctx context.Context, tx *sql.Tx, q *db.Queries, id int64) error {
+	n, err := q.DeleteItem(ctx, id)
+	if err != nil {
+		return fmt.Errorf("delete item: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return store.UnindexItem(ctx, tx, id)
 }
 
 // GetItem returns an item with its copies and wants.
@@ -533,6 +618,34 @@ func (s *Service) ItemByExternalID(ctx context.Context, provider, id string) (It
 		return Item{}, notFound(err, "item by external id")
 	}
 	return itemFromRow(row), nil
+}
+
+// ItemsByExternalIDs finds the items holding a provider's matches, keyed by
+// external ID. Matches no item holds are left out.
+func (s *Service) ItemsByExternalIDs(ctx context.Context, provider string, externalIDs []string) (map[string]ItemView, error) {
+	rows, err := db.New(s.db).ItemIDsByExternalIDs(ctx, db.ItemIDsByExternalIDsParams{
+		Provider: provider, ExternalIds: externalIDs,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("item ids by external ids: %w", err)
+	}
+	ids := make([]int64, len(rows))
+	for i, r := range rows {
+		ids[i] = r.ItemID
+	}
+	views, err := s.views(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]ItemView, len(rows))
+	for _, r := range rows {
+		for _, v := range views {
+			if v.Item.ID == r.ItemID {
+				out[r.ExternalID] = v
+			}
+		}
+	}
+	return out, nil
 }
 
 // ExternalRefs returns the provider matches stored on an item.

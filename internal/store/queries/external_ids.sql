@@ -12,3 +12,7 @@ WHERE e.provider = ? AND e.external_id = ?;
 SELECT provider, external_id FROM item_external_ids
 WHERE item_id = ?
 ORDER BY provider, external_id;
+
+-- name: ItemIDsByExternalIDs :many
+SELECT external_id, item_id FROM item_external_ids
+WHERE provider = ? AND external_id IN (sqlc.slice('external_ids'));

@@ -40,6 +40,11 @@ type Want struct {
 	Details     json.RawMessage
 }
 
+// Input is what a person entered for w, for adding it again.
+func (w Want) Input() WantInput {
+	return WantInput{HouseholdID: w.HouseholdID, Format: w.Format, Note: w.Note, Details: w.Details}
+}
+
 // FormatFulfills reports whether c is in the format w asks for.
 func FormatFulfills(w Want, c Copy) bool {
 	return w.Format == "" || w.Format == c.Format
