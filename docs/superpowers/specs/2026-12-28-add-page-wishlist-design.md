@@ -22,8 +22,9 @@ This replaces the editable table in `2026-12-20-bulk-add-design.md`.
 - **Copy notes show in the table**, under the format, as wishlist notes do.
 - **The tables stay separate.** Copies shows only what's owned, and the
   wishlist only what's been added to it, not every season.
-- **An empty wishlist is one line** with "Nothing wishlisted yet."
-  and Add.
+- **An empty table is one line** with "Not owned yet." or "Nothing
+  wishlisted yet." and Add. Copies keeps its table when a show lists
+  seasons, since each has its own Add.
 - **Buttons don't name the household**, here and in the tools.
 - Wishlist entries are edited in place, like copies.
 

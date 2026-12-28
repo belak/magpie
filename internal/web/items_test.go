@@ -198,10 +198,18 @@ func TestItemPageMovieNotOwned(t *testing.T) {
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "The Firm"}, nil, nil)
 	assert.NoError(t, err)
 	body := get(srv, fmt.Sprintf("/items/%d", item.ID), "sub-kaleb").Body.String()
-	assert.Contains(t, body, "Not owned yet.")
-	// An empty wishlist is only its header.
+	// Empty tables are only their headers.
+	assert.Contains(t, body, `<span class="empty">Not owned yet.</span>`)
 	assert.Contains(t, body, `<span class="empty">Nothing wishlisted yet.</span>`)
-	assert.Equal(t, 1, strings.Count(body, "<table>"))
+	assert.NotContains(t, body, "<table>")
+}
+
+func TestItemPageUnownedSeasonsKeepTable(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	tvItem(t, svc, "[1,2]")
+	body := get(srv, "/items/1", "sub-kaleb").Body.String()
+	assert.NotContains(t, body, "Not owned yet.")
+	assert.Contains(t, body, `href="/items/1/copies/new?season=2"`)
 }
 
 func TestItemPageShowsCopyNotes(t *testing.T) {

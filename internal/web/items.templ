@@ -263,55 +263,59 @@ templ collectionFormRow(d itemPageData, columns int) {
 	</tr>
 }
 
+// copiesPanel is the copies table, or only its header when there are no
+// copies or seasons to list.
 templ copiesPanel(d itemPageData) {
 	<section class="panel" id="copies">
 		<header>
 			<span>Copies</span>
+			if !d.hasCopyRows() {
+				<span class="empty">Not owned yet.</span>
+			}
 			@addLink(d, "copy", 0, " a copy")
 		</header>
 		if d.addsUnderHeader() && d.Editor.Copy != nil {
 			@collectionForm(d)
 		}
-		<div class="table-scroll">
-			<table>
-				<thead>
-					<tr>
-						if d.seasonal() {
-							<th>S</th>
-						}
-						<th>Format</th>
-						if d.tracksRipped() {
-							<th>Ripped</th>
-						}
-						if d.Draft == nil {
-							<th>Owner</th>
-						}
-						<th></th>
-					</tr>
-				</thead>
-				<tbody>
-					for _, g := range d.Groups {
-						for _, c := range g.Copies {
-							if d.editsCopy(c) {
-								@collectionFormRow(d, d.copyColumns())
-							} else {
-								@CopyRow(d, g, c)
+		if d.hasCopyRows() {
+			<div class="table-scroll">
+				<table>
+					<thead>
+						<tr>
+							if d.seasonal() {
+								<th>S</th>
+							}
+							<th>Format</th>
+							if d.tracksRipped() {
+								<th>Ripped</th>
+							}
+							if d.Draft == nil {
+								<th>Owner</th>
+							}
+							<th></th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, g := range d.Groups {
+							for _, c := range g.Copies {
+								if d.editsCopy(c) {
+									@collectionFormRow(d, d.copyColumns())
+								} else {
+									@CopyRow(d, g, c)
+								}
+							}
+							if len(g.Copies) == 0 && g.Season > 0 {
+								if d.addsAt(g) {
+									@collectionFormRow(d, d.copyColumns())
+								} else {
+									@unownedRow(d, g)
+								}
 							}
 						}
-						if len(g.Copies) == 0 && g.Season > 0 {
-							if d.addsAt(g) {
-								@collectionFormRow(d, d.copyColumns())
-							} else {
-								@unownedRow(d, g)
-							}
-						}
-					}
-					if len(d.View.Copies) == 0 && !d.hasSeasonRows() {
-						<tr class="empty"><td colspan={ strconv.Itoa(d.copyColumns()) } class="muted">Not owned yet.</td></tr>
-					}
-				</tbody>
-			</table>
-		</div>
+					</tbody>
+				</table>
+			</div>
+		}
 	</section>
 }
 

@@ -91,8 +91,10 @@ uppercase with a little letter spacing.
 - Copies shows only what's owned, and the wishlist only what's been added
   to it. Neither shows the other's state, and the wishlist doesn't list
   every season.
-- An empty wishlist is only its header, with "Nothing wishlisted yet."
-  centered in it. There's nothing to expand, so it has no toggle.
+- With no rows to list, copies and the wishlist are only their headers,
+  with "Not owned yet." or "Nothing wishlisted yet." centered. There's
+  nothing to expand, so there's no toggle. A show's unowned seasons are
+  rows, so they keep the copies table open.
 - Without JavaScript, every in-place editor is a link to a full page with
   the same fields.
 

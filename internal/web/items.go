@@ -64,15 +64,10 @@ func (d itemPageData) seasonal() bool {
 	return false
 }
 
-// hasSeasonRows reports whether the copies table lists seasons, which then
-// show their own gap rows.
-func (d itemPageData) hasSeasonRows() bool {
-	for _, g := range d.Groups {
-		if g.Season > 0 {
-			return true
-		}
-	}
-	return false
+// hasCopyRows reports whether the copies table has anything to list: a
+// copy, or a season to add one for.
+func (d itemPageData) hasCopyRows() bool {
+	return len(d.View.Copies) > 0 || slices.ContainsFunc(d.Groups, func(g catalog.Group) bool { return g.Season > 0 })
 }
 
 // groupOfWant finds the group holding a wishlist entry.
