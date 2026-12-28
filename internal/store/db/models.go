@@ -85,4 +85,5 @@ type Want struct {
 	Note        string
 	Details     string
 	CreatedAt   time.Time
+	Format      string
 }

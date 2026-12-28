@@ -11,14 +11,15 @@ import (
 )
 
 const createWant = `-- name: CreateWant :one
-INSERT INTO wants (item_id, household_id, note, details)
-VALUES (?, ?, ?, ?)
-RETURNING id, item_id, household_id, note, details, created_at
+INSERT INTO wants (item_id, household_id, format, note, details)
+VALUES (?, ?, ?, ?, ?)
+RETURNING id, item_id, household_id, note, details, created_at, format
 `
 
 type CreateWantParams struct {
 	ItemID      int64
 	HouseholdID int64
+	Format      string
 	Note        string
 	Details     string
 }
@@ -27,6 +28,7 @@ func (q *Queries) CreateWant(ctx context.Context, arg CreateWantParams) (Want, e
 	row := q.db.QueryRowContext(ctx, createWant,
 		arg.ItemID,
 		arg.HouseholdID,
+		arg.Format,
 		arg.Note,
 		arg.Details,
 	)
@@ -38,6 +40,7 @@ func (q *Queries) CreateWant(ctx context.Context, arg CreateWantParams) (Want, e
 		&i.Note,
 		&i.Details,
 		&i.CreatedAt,
+		&i.Format,
 	)
 	return i, err
 }
@@ -55,7 +58,7 @@ func (q *Queries) DeleteWant(ctx context.Context, id int64) (int64, error) {
 }
 
 const getWant = `-- name: GetWant :one
-SELECT id, item_id, household_id, note, details, created_at FROM wants WHERE id = ?
+SELECT id, item_id, household_id, note, details, created_at, format FROM wants WHERE id = ?
 `
 
 func (q *Queries) GetWant(ctx context.Context, id int64) (Want, error) {
@@ -68,12 +71,13 @@ func (q *Queries) GetWant(ctx context.Context, id int64) (Want, error) {
 		&i.Note,
 		&i.Details,
 		&i.CreatedAt,
+		&i.Format,
 	)
 	return i, err
 }
 
 const listWantsForItem = `-- name: ListWantsForItem :many
-SELECT id, item_id, household_id, note, details, created_at FROM wants WHERE item_id = ? ORDER BY id
+SELECT id, item_id, household_id, note, details, created_at, format FROM wants WHERE item_id = ? ORDER BY id
 `
 
 func (q *Queries) ListWantsForItem(ctx context.Context, itemID int64) ([]Want, error) {
@@ -92,6 +96,7 @@ func (q *Queries) ListWantsForItem(ctx context.Context, itemID int64) ([]Want, e
 			&i.Note,
 			&i.Details,
 			&i.CreatedAt,
+			&i.Format,
 		); err != nil {
 			return nil, err
 		}
@@ -107,7 +112,7 @@ func (q *Queries) ListWantsForItem(ctx context.Context, itemID int64) ([]Want, e
 }
 
 const listWantsForItems = `-- name: ListWantsForItems :many
-SELECT id, item_id, household_id, note, details, created_at FROM wants WHERE item_id IN (/*SLICE:item_ids*/?) ORDER BY id
+SELECT id, item_id, household_id, note, details, created_at, format FROM wants WHERE item_id IN (/*SLICE:item_ids*/?) ORDER BY id
 `
 
 func (q *Queries) ListWantsForItems(ctx context.Context, itemIds []int64) ([]Want, error) {
@@ -136,6 +141,7 @@ func (q *Queries) ListWantsForItems(ctx context.Context, itemIds []int64) ([]Wan
 			&i.Note,
 			&i.Details,
 			&i.CreatedAt,
+			&i.Format,
 		); err != nil {
 			return nil, err
 		}
@@ -151,12 +157,14 @@ func (q *Queries) ListWantsForItems(ctx context.Context, itemIds []int64) ([]Wan
 }
 
 const updateWant = `-- name: UpdateWant :one
-UPDATE wants SET household_id = ?, note = ?, details = ? WHERE id = ?
-RETURNING id, item_id, household_id, note, details, created_at
+UPDATE wants SET household_id = ?, format = ?, note = ?, details = ?
+WHERE id = ?
+RETURNING id, item_id, household_id, note, details, created_at, format
 `
 
 type UpdateWantParams struct {
 	HouseholdID int64
+	Format      string
 	Note        string
 	Details     string
 	ID          int64
@@ -165,6 +173,7 @@ type UpdateWantParams struct {
 func (q *Queries) UpdateWant(ctx context.Context, arg UpdateWantParams) (Want, error) {
 	row := q.db.QueryRowContext(ctx, updateWant,
 		arg.HouseholdID,
+		arg.Format,
 		arg.Note,
 		arg.Details,
 		arg.ID,
@@ -177,6 +186,7 @@ func (q *Queries) UpdateWant(ctx context.Context, arg UpdateWantParams) (Want, e
 		&i.Note,
 		&i.Details,
 		&i.CreatedAt,
+		&i.Format,
 	)
 	return i, err
 }
