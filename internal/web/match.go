@@ -65,10 +65,29 @@ func (d matchPageData) handTitle() string {
 	return d.Query
 }
 
+// countText is what to announce once the matches are in.
+func (d matchPageData) countText() string {
+	switch {
+	case d.Message != "":
+		return d.Message
+	case len(d.Rows) == 1:
+		return "1 match"
+	case len(d.Rows) > 0:
+		return strconv.Itoa(len(d.Rows)) + " matches"
+	}
+	return ""
+}
+
 // matchPage lists a provider's matches for the search text. Kinds without a
 // provider go straight to entering the title by hand.
-func (s *server) matchPage(w http.ResponseWriter, r *http.Request, kind catalog.Kind) {
+func (s *server) matchPage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	form, ok := s.addForm(r, q.Get("kind"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	kind := form.Kind
 	lookup, ok := s.cfg.Lookups[kind.Name()]
 	if !ok {
 		http.Redirect(w, r, string(byHandURL(kind.Name(), searchedTitle(q))), http.StatusSeeOther)
@@ -79,9 +98,9 @@ func (s *server) matchPage(w http.ResponseWriter, r *http.Request, kind catalog.
 		return
 	}
 
-	data := matchPageData{Kind: kind, Kinds: s.cfg.Kinds.All(), Lookup: lookup, Query: strings.TrimSpace(q.Get("title"))}
+	data := matchPageData{Kind: kind, Kinds: form.Kinds, Lookup: lookup, Query: strings.TrimSpace(q.Get("title"))}
 	if q.Has("lookup") {
-		found := s.lookup(r, kind, "", nil, q)
+		found := s.lookup(r, kind, q)
 		data.Query, data.Message = found.Query, found.Message
 		rows, err := s.matchRows(r, kind, lookup, found.Matches)
 		if err != nil {
@@ -95,7 +114,7 @@ func (s *server) matchPage(w http.ResponseWriter, r *http.Request, kind catalog.
 
 	w.Header().Set("Vary", "HX-Request, HX-History-Restore-Request")
 	if isHTMX(r) && r.Header.Get("HX-History-Restore-Request") != "true" {
-		s.render(w, r, http.StatusOK, matchResults(data))
+		s.render(w, r, http.StatusOK, matchFragment(data))
 		return
 	}
 	s.render(w, r, http.StatusOK, s.page(r, "Add an item", matchPageView(data)))

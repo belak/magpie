@@ -223,8 +223,7 @@ func (s *Service) RenameHousehold(ctx context.Context, id int64, name string) er
 }
 
 // MergeHouseholds moves everything from one household into another, then
-// deletes the first. A line queued by both keeps the destination's version.
-// It is for local operators.
+// deletes the first. It is for local operators.
 func (s *Service) MergeHouseholds(ctx context.Context, from, to int64) error {
 	if from == to {
 		return &ValidationError{Field: "household", Message: "pick two different households"}
@@ -243,12 +242,6 @@ func (s *Service) MergeHouseholds(ctx context.Context, from, to int64) error {
 		}
 		if err := q.MoveWants(ctx, db.MoveWantsParams{ToID: to, FromID: from}); err != nil {
 			return fmt.Errorf("move wants: %w", err)
-		}
-		if err := q.MoveImportLines(ctx, db.MoveImportLinesParams{ToID: to, FromID: from}); err != nil {
-			return fmt.Errorf("move import lines: %w", err)
-		}
-		if _, err := q.DeleteImportLines(ctx, from); err != nil {
-			return fmt.Errorf("delete duplicate import lines: %w", err)
 		}
 		if err := q.MoveDismissedUpgrades(ctx, db.MoveDismissedUpgradesParams{ToID: to, FromID: from}); err != nil {
 			return fmt.Errorf("move dismissed upgrades: %w", err)

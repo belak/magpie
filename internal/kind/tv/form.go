@@ -18,37 +18,6 @@ import (
 // maxSeason bounds season numbers so a typo can't build a huge list.
 const maxSeason = 500
 
-// ParseRanges reads season numbers like "1-3, 5" (an "S" prefix is
-// allowed) and returns them sorted without duplicates.
-func ParseRanges(input string) ([]int, error) {
-	seasons := []int{}
-	for part := range strings.SplitSeq(input, ",") {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		lo, hi, isRange := strings.Cut(part, "-")
-		start, err := parseSeason(lo)
-		if err != nil {
-			return nil, err
-		}
-		end := start
-		if isRange {
-			if end, err = parseSeason(hi); err != nil {
-				return nil, err
-			}
-		}
-		if end < start {
-			return nil, rangeError("%q runs backwards", part)
-		}
-		for n := start; n <= end; n++ {
-			seasons = append(seasons, n)
-		}
-	}
-	slices.Sort(seasons)
-	return slices.Compact(seasons), nil
-}
-
 func parseSeason(s string) (int, error) {
 	s = strings.TrimSpace(s)
 	s = strings.TrimPrefix(strings.TrimPrefix(s, "S"), "s")
@@ -64,11 +33,6 @@ func parseSeason(s string) (int, error) {
 
 func rangeError(format string, args ...any) error {
 	return &catalog.ValidationError{Field: "details", Message: fmt.Sprintf(format, args...)}
-}
-
-// FormRanges formats seasons for a form input: "1-3, 5-6".
-func FormRanges(seasons []int) string {
-	return strings.ReplaceAll(catalog.SeasonRanges(seasons), "S", "")
 }
 
 func (*Kind) DetailsFields(raw json.RawMessage, submitted url.Values, errMsg string) templ.Component {

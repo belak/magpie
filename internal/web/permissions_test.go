@@ -31,11 +31,10 @@ func TestHouseholdsManageOnlyTheirOwnCollection(t *testing.T) {
 		assert.NoError(t, svc.SetUserHousehold(ctx, u.ID, h.ID))
 	}
 
-	// A new title and its draft copy can be added even with stale owner fields.
+	// A new title and its copy can be added even with stale owner fields.
 	southID := strconv.FormatInt(members[1].id, 10)
-	rec := postForm(srv, "/items?household="+southID, members[0].subject, url.Values{
-		"kind": {"movie"}, "title": {"The Firm"}, "household_id": {southID},
-		"copy.0.shown": {"1"}, "copy.0.format": {"DVD"}, "copy.0.household_id": {southID},
+	rec := postForm(srv, "/items/new/setup?household="+southID, members[0].subject, url.Values{
+		"kind": {"movie"}, "title": {"The Firm"}, "household_id": {southID}, "format": {"DVD"}, "save": {"copy"},
 	})
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
 	view := onlyItem(t, svc)

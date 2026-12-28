@@ -19,7 +19,6 @@ func TestToolsLinksToFindUpgrades(t *testing.T) {
 	assert.Contains(t, body, `<a href="/tools" aria-current="page">Tools</a>`)
 	assert.Contains(t, body, `<h1>Tools</h1>`)
 	assert.Contains(t, body, `<a class="result" href="/upgrades"><strong>Find upgrades</strong>`)
-	assert.NotContains(t, body, `href="/import"`)
 }
 
 func TestFindUpgradesScopesSuggestionsByHouseholdAndSeason(t *testing.T) {

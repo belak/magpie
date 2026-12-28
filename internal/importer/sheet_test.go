@@ -21,8 +21,16 @@ import (
 
 // linkLookup fetches matches by link.
 type linkLookup struct {
-	fakeLookup
 	matches map[string]catalog.Match
+	calls   int
+}
+
+func (*linkLookup) Provider() string         { return "tmdb" }
+func (*linkLookup) ProviderLabel() string    { return "TMDB" }
+func (*linkLookup) IsRef(string) bool        { return true }
+func (*linkLookup) PageURL(id string) string { return "https://tmdb/" + id }
+func (*linkLookup) Search(context.Context, string) ([]catalog.Match, error) {
+	return nil, nil
 }
 
 func (l *linkLookup) Fetch(_ context.Context, ref string) (catalog.Match, error) {
@@ -87,6 +95,22 @@ func (f *sheetFixture) items(t *testing.T) []catalog.ItemView {
 	views, err := f.svc.Search(t.Context(), catalog.SearchQuery{})
 	assert.NoError(t, err)
 	return views
+}
+
+func TestNormalize(t *testing.T) {
+	for in, want := range map[string]string{
+		"The Matrix":        "matrix",
+		"Monsters, Inc.":    "monsters inc",
+		"Simon & Garfunkel": "simon and garfunkel",
+		"  007: No Time  ":  "007 no time",
+		"WALL·E":            "wall e",
+		"A Bug's Life":      "bug s life",
+		"Amélie":            "amélie",
+		"An":                "an",
+		"The":               "the",
+	} {
+		assert.Equal(t, want, normalize(in), in)
+	}
 }
 
 func TestSheetPreviewWritesNothing(t *testing.T) {
@@ -221,7 +245,7 @@ func TestSheetReusesHandAddedAlbumByArtist(t *testing.T) {
 
 // busyLookup refuses the first refusals fetches, then answers.
 type busyLookup struct {
-	fakeLookup
+	linkLookup
 	refusals int
 }
 

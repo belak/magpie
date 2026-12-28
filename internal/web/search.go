@@ -149,7 +149,10 @@ func ownsText(you bool, names []string) string {
 // searchResult is what the results list shows.
 type searchResult struct {
 	Rows       []resultRow
-	Truncated  bool        // more matched than Rows holds
+	New        int         // the first row that Show more added, or 0
+	Total      int         // how many there are to list, without search text
+	MoreURL    string      // lists more of them; "" when that's all
+	Truncated  bool        // more matched the text than Rows holds
 	Hidden     []resultRow // text matches the filters left out
 	MoreHidden bool        // more were left out than Hidden holds
 	Text       string      // the search text, offered as a title to add
@@ -164,8 +167,57 @@ func (r searchResult) clearFiltersURL() templ.SafeURL {
 	return templ.SafeURL("/?" + url.Values{"q": {r.Text}}.Encode())
 }
 
+// countText says how many rows are listed, and of how many.
+func (r searchResult) countText() string {
+	switch {
+	case r.Truncated:
+		return "First " + itemCount(len(r.Rows))
+	case r.MoreURL != "":
+		return strconv.Itoa(len(r.Rows)) + " of " + itemCount(r.Total)
+	}
+	return itemCount(len(r.Rows))
+}
+
+// announcement is what to say once the results are in.
+func (r searchResult) announcement() string {
+	text := r.emptyText()
+	if len(r.Rows) > 0 {
+		text = r.countText()
+	}
+	if len(r.Hidden) == 0 {
+		return text
+	}
+	hidden := strconv.Itoa(len(r.Hidden))
+	if r.MoreHidden {
+		hidden = "More than " + hidden
+	}
+	return strings.TrimSuffix(text, ".") + ". " + hidden + " hidden by your filters."
+}
+
+// emptyText is why there are no rows.
+func (r searchResult) emptyText() string {
+	switch {
+	case r.Filtered:
+		return "Nothing matches these filters."
+	case r.Text != "":
+		return "Nothing matches."
+	}
+	return "Nothing here."
+}
+
+func itemCount(n int) string {
+	if n == 1 {
+		return "1 item"
+	}
+	return strconv.Itoa(n) + " items"
+}
+
+// pageSize is how many items a list without search text starts with, and
+// how many Show more adds.
+const pageSize = 50
+
 // textSearchLimit caps text searches to the best matches, which are then
-// shown by sort title. Lists without search text show everything.
+// shown by sort title.
 const textSearchLimit = 50
 
 // hiddenLimit caps the matches listed as hidden by the filters.
@@ -176,8 +228,24 @@ type searchForm struct {
 	Kind        string
 	HouseholdID int64
 	Show        string
+	Limit       int // items to list when there's no text
 	Kinds       []catalog.Kind
 	Households  []catalog.Household
+}
+
+// moreURL lists another page of items.
+func (f searchForm) moreURL() string {
+	q := url.Values{"limit": {strconv.Itoa(f.Limit + pageSize)}}
+	if f.Kind != "" {
+		q.Set("kind", f.Kind)
+	}
+	if f.HouseholdID != 0 {
+		q.Set("household", strconv.FormatInt(f.HouseholdID, 10))
+	}
+	if f.Show != "" {
+		q.Set("show", f.Show)
+	}
+	return "/?" + q.Encode()
 }
 
 // showChoice is one option of the search page's Show filter.
@@ -215,6 +283,7 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		Text:       strings.TrimSpace(r.URL.Query().Get("q")),
 		Kind:       r.URL.Query().Get("kind"),
 		Show:       parseShow(r.URL.Query().Get("show")),
+		Limit:      max(int(parseID(r.URL.Query().Get("limit"))), pageSize),
 		Kinds:      s.cfg.Kinds.All(),
 		Households: households,
 	}
@@ -233,7 +302,7 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 	// The same URL returns a fragment or a page depending on HX-Request.
 	w.Header().Set("Vary", "HX-Request")
 	if isHTMX(r) && r.Header.Get("HX-History-Restore-Request") != "true" {
-		s.render(w, r, http.StatusOK, SearchResults(res))
+		s.render(w, r, http.StatusOK, searchFragment(res))
 		return
 	}
 	var saved *receipt
@@ -261,6 +330,12 @@ func (s *server) search(r *http.Request, form searchForm) (searchResult, error) 
 		return searchResult{}, err
 	}
 	res.Truncated = truncated
+	if form.Text == "" {
+		res.Total, res.New = len(views), form.Limit-pageSize
+		if len(views) > form.Limit {
+			views, res.MoreURL = views[:form.Limit], form.moreURL()
+		}
+	}
 	for _, v := range views {
 		if kind, ok := s.cfg.Kinds.Get(v.Item.Kind); ok {
 			res.Rows = append(res.Rows, newResultRow(v, kind, form, viewerID))

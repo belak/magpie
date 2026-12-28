@@ -261,6 +261,31 @@ func TestSetupStalePageReusesItem(t *testing.T) {
 	assert.Contains(t, get(srv, pickSequel, kaleb).Body.String(), `name="item" value="1"`)
 }
 
+func TestMatchListAnnouncesCount(t *testing.T) {
+	srv, _ := movieServer(t, fakeGladiators{})
+	assert.Contains(t, get(srv, "/items/new?kind=movie", kaleb).Body.String(), `<p id="result-count" class="sr-only" role="status"></p>`)
+	assert.Contains(t, getHTMX(srv, "/items/new?kind=movie&lookup=gladiator", kaleb).Body.String(),
+		`<div hx-swap-oob="innerHTML:#result-count">2 matches</div>`)
+
+	srv, _ = movieServer(t, fakeGladiators{err: errors.New("boom")})
+	assert.Contains(t, getHTMX(srv, "/items/new?kind=movie&lookup=gladiator", kaleb).Body.String(),
+		`<div hx-swap-oob="innerHTML:#result-count">TMDB didn&#39;t answer.`)
+}
+
+func TestSetupIgnoresBadMatch(t *testing.T) {
+	srv, svc := movieServer(t, fakeGladiators{})
+	for _, ref := range []catalog.ExternalRef{
+		{Provider: "tmdb", ID: "<script>"},
+		{Provider: "musicbrainz", ID: "abc"}, // not a movie's provider
+	} {
+		save(t, srv, "/items/new/setup?kind=movie&title=Gladiator+"+ref.Provider, "wish", url.Values{
+			"provider": {ref.Provider}, "external_id": {ref.ID},
+		})
+		_, err := svc.ItemByExternalID(t.Context(), ref.Provider, ref.ID)
+		assert.IsError(t, err, catalog.ErrNotFound)
+	}
+}
+
 func TestSetupByHand(t *testing.T) {
 	srv, svc := movieServer(t, fakeGladiators{})
 	year := int64(1999)

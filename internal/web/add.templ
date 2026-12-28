@@ -1,71 +1,6 @@
 package web
 
-import (
-	"strconv"
-
-	"github.com/belak/magpie/internal/ui"
-)
-
-templ addItemForm(d itemFormData) {
-	<h1>Add an item</h1>
-	if d.Added != nil {
-		<p class="notice" role="status">Added <a href={ itemURL(d.Added.ID, "") }>{ d.Added.Title }</a>.</p>
-	}
-	// Keep Enter on item fields bound to Save, not kind or lookup buttons.
-	<button type="submit" form="add-item" hidden></button>
-	if d.Import != nil {
-		@importSheetPanel(d)
-	} else {
-		<div class="segmented" role="group" aria-label="Kind">
-			for _, k := range d.Kinds {
-				if k.Name() == d.Kind.Name() {
-					<span aria-current="true">{ k.Label() }</span>
-				} else {
-					<button type="submit" form="add-item" formaction={ newItemURL(k.Name(), "") } formnovalidate
-						name="switch_kind" value={ k.Name() }>{ k.Label() }</button>
-				}
-			}
-		</div>
-		<noscript><p class="hint">Changing kind keeps only the title.</p></noscript>
-	}
-	if d.Lookup.Lookup != nil {
-		@lookupPanel(d.Lookup)
-	}
-	<form id="add-item" method="post" action="/items">
-		<input type="hidden" name="kind" value={ d.Kind.Name() }/>
-		if d.External != nil {
-			<input type="hidden" name="provider" value={ d.External.Provider }/>
-			<input type="hidden" name="external_id" value={ d.External.ID }/>
-		}
-		for _, field := range matchFields {
-			if value := d.Filled.Get(field); value != "" {
-				<input type="hidden" name={ filledField(field) } value={ value }/>
-			}
-		}
-		if d.Import != nil {
-			<input type="hidden" name="import" value={ strconv.FormatInt(d.Import.ID, 10) }/>
-		}
-		@formError(d.Errors.otherThan("title", "sort_title", "year", "details"))
-		<section class="panel">
-			<header><span>{ d.Kind.Label() } details</span></header>
-			<div class="body">
-				@itemFields(d)
-			</div>
-		</section>
-		<noscript><p class="hint">Add copies and wishlist entries on the item's page after saving it.</p></noscript>
-		@itemCollection(d.collection())
-		<div class="button-stack">
-			<button type="submit" class="primary">Save</button>
-			if d.Import != nil {
-				<button type="submit" formaction={ templ.SafeURL(importPath(d.Import.ID) + "/skip") } formnovalidate>Skip</button>
-				<a class="cancel-link" href="/import">Cancel</a>
-			} else {
-				<button type="submit" name="then" value="another">Save and add another</button>
-				<a class="cancel-link" href="/">Cancel</a>
-			}
-		</div>
-	</form>
-}
+import "github.com/belak/magpie/internal/ui"
 
 // itemFields are the fields every item has, plus the kind's own.
 templ itemFields(d itemFormData) {
@@ -86,9 +21,7 @@ templ itemFields(d itemFormData) {
 	<div class="field">
 		<label>Notes <textarea name="notes">{ d.Notes }</textarea></label>
 	</div>
-	<div id="kind-details">
-		@d.Form.DetailsFields(d.Details, d.SubmittedDetails, d.Errors["details"])
-	</div>
+	@d.Form.DetailsFields(d.Details, d.SubmittedDetails, d.Errors["details"])
 }
 
 templ editItemForm(d itemFormData) {
@@ -106,30 +39,4 @@ templ editItemForm(d itemFormData) {
 	if d.Deletable {
 		<p><a class="danger-link" href={ templ.SafeURL(d.Action + "/delete") }>Delete this title</a></p>
 	}
-}
-
-// importSheetPanel shows the import line being added, as pasted. When the
-// picked match is already in the catalog, it offers to add the line's copy
-// there without going through the form.
-templ importSheetPanel(d itemFormData) {
-	<section class="panel">
-		<header><span>From the sheet</span></header>
-		<div class="body">
-			<p><strong>{ lineText(*d.Import) }</strong> · { entryCopyText(*d.Import) }</p>
-			if d.Import.Reason != "" {
-				<p class="note">{ d.Import.Reason }</p>
-			}
-			if m := d.Lookup.Picked; m != nil && d.Lookup.Existing != nil {
-				<form method="post" action={ templ.SafeURL(importPath(d.Import.ID) + "/confirm") }>
-					<input type="hidden" name="provider" value={ m.Provider }/>
-					<input type="hidden" name="external_id" value={ m.ID }/>
-					<p>
-						{ d.Lookup.Existing.Title } is already in the catalog.
-						<button type="submit" class="link">Use it</button>
-						to add your copy as it is on the sheet.
-					</p>
-				</form>
-			}
-		</div>
-	</section>
 }

@@ -1,3 +1,4 @@
+// Package importer adds a reviewed spreadsheet to the catalog.
 package importer
 
 import (
@@ -13,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/belak/magpie/internal/catalog"
 	"github.com/belak/magpie/internal/provider"
@@ -26,6 +28,13 @@ const (
 	// kind's provider is left alone.
 	maxUnanswered = 3
 )
+
+// Kind is what the importer needs from a kind to turn a row into an item
+// and copies: the same parsing the site's forms use.
+type Kind interface {
+	ParseDetails(form url.Values) (json.RawMessage, error)
+	ParseCopy(item catalog.Item, form url.Values) (json.RawMessage, error)
+}
 
 // SheetRow is one reviewed spreadsheet row: a copy, or one per season for
 // a show.
@@ -283,10 +292,32 @@ func fetch(ctx context.Context, l catalog.Lookup, link string) (catalog.Match, e
 		if errors.As(err, &limited) {
 			wait = max(wait, min(limited.RetryAfter, time.Minute))
 		}
-		if !sleep(ctx, wait, nil) {
+		if !sleep(ctx, wait) {
 			return catalog.Match{}, ctx.Err()
 		}
 	}
+}
+
+// sleep waits for d; it reports false when ctx is done first.
+func sleep(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+// normalize reduces a title or artist for comparison: lowercase, "&" as
+// "and", no leading article, and only letters and digits, single-spaced.
+func normalize(s string) string {
+	s = strings.ReplaceAll(s, "&", " and ")
+	s = strings.ToLower(catalog.SortTitle(s))
+	return strings.Join(strings.FieldsFunc(s, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}), " ")
 }
 
 func titleKey(kind, title, year, artist string) string {

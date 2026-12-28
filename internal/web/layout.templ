@@ -5,7 +5,7 @@ import "strings"
 func isToolPath(path string) bool {
 	section, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
 	switch section {
-	case "upgrades", "import", "rip-needed", "missing-seasons", "duplicates":
+	case "upgrades", "rip-needed", "missing-seasons", "duplicates":
 		return true
 	}
 	return false
@@ -40,7 +40,7 @@ templ Layout(title, path string, v viewer, version string) {
 							}
 						>Wishlist</a>
 						<a href="/items/new"
-							if path == "/items/new" || path == "/items/new/setup" || path == "/items" {
+							if path == "/items/new" || path == "/items/new/setup" {
 								aria-current="page"
 							}
 						>Add item</a>

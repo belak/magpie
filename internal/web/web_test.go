@@ -101,9 +101,8 @@ func TestNewUserGetsTheirOwnHousehold(t *testing.T) {
 	const subject = "sub-new"
 
 	// The first request can be a write, and a submitted owner is ignored.
-	rec := postForm(srv, "/items", subject, url.Values{
-		"kind": {"movie"}, "title": {"The Firm"}, "household_id": {"1"},
-		"copy.0.shown": {"1"}, "copy.0.format": {"DVD"},
+	rec := postForm(srv, "/items/new/setup", subject, url.Values{
+		"kind": {"movie"}, "title": {"The Firm"}, "household_id": {"1"}, "format": {"DVD"}, "save": {"copy"},
 	})
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
 	users, err := svc.Users(ctx)
@@ -145,9 +144,11 @@ func TestExistingMemberCannotSwitchHouseholds(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "<span>North Shelf</span>")
 }
 
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
 func TestCrossOriginPostRejected(t *testing.T) {
 	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "North Shelf")
-	req := httptest.NewRequest("POST", "/items", strings.NewReader("kind=movie&title=The+Firm"))
+	req := httptest.NewRequest("POST", "/items/new/setup", strings.NewReader("kind=movie&title=The+Firm&save=copy"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
 	assert.Equal(t, http.StatusForbidden, do(srv, req, "sub-kaleb").Code)

@@ -1,29 +1,3 @@
-document.addEventListener('submit', (event) => {
-  const button = event.submitter;
-  if (button?.name !== 'switch_kind') return;
-
-  const form = event.target;
-  let message;
-  if (form.id === 'add-item') {
-    const details = [...form.querySelectorAll('#kind-details input, #kind-details select, #kind-details textarea')];
-    const hasDetails = details.some((field) =>
-      ['checkbox', 'radio'].includes(field.type) ? field.checked : field.value.trim());
-    if (hasDetails || form.elements.year.value.trim() || form.elements.sort_title.value.trim() ||
-        form.elements.notes.value.trim() || form.querySelector('[name^="copy."], [name^="wish."], [name="editing"], [name="external_id"]') ||
-        form.elements.default_format?.value || form.elements.default_ripped?.value ||
-        form.elements.default_wish_format?.value ||
-        document.querySelector('#lookup [name="lookup"]')?.value.trim()) {
-      message = 'Change kind? Only the title will be kept.';
-    }
-  } else if (form.id === 'import-paste') {
-    const format = form.elements.format.value;
-    if (format && !button.dataset.formats.split('|').includes(format)) {
-      message = 'Change kind? The selected format will be cleared. Your pasted lines will be kept.';
-    }
-  }
-  if (message && !window.confirm(message)) event.preventDefault();
-});
-
 // The setup page's format row says what's chosen inside it. The browser can
 // restore an earlier choice when going back, so check on every show.
 const showFormat = (radio) => {
@@ -138,17 +112,6 @@ document.addEventListener('click', (event) => {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 });
 
-// The add page's copy and wishlist form is part of the item's form, where
-// Enter would save the item.
-document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Enter' || event.isComposing || !event.target.matches('input:not([type="checkbox"])')) return;
-
-  const save = event.target.closest('.collection-editor')?.querySelector('button[name="draft"][value="save"]');
-  if (!save) return;
-  event.preventDefault();
-  save.click();
-});
-
 // What opened the current copy or wishlist form, and where its row was.
 let collectionOpener;
 let collectionTop;
@@ -163,8 +126,7 @@ const changed = (field) => {
 };
 
 // The item page has one form open at a time, so ask before another replaces
-// one with changes. A form showing an error was never saved. The add page
-// keeps the open form's changes by itself.
+// one with changes. A form showing an error was never saved.
 document.addEventListener('click', (event) => {
   if (event.ctrlKey || event.metaKey || event.shiftKey) return;
   if (!event.target.closest('[data-collection-open], [data-leaves-editor]')) return;

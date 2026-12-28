@@ -14,6 +14,7 @@ templ searchPage(form searchForm, res searchResult, saved *receipt, expired bool
 		<p class="muted" role="status">That save can't be undone here anymore. Change it on the item's page instead.</p>
 	}
 	<form
+		id="search"
 		method="get"
 		action="/"
 		role="search"
@@ -65,40 +66,64 @@ templ searchPage(form searchForm, res searchResult, saved *receipt, expired bool
 			<div class="button-stack"><button type="submit">Search</button></div>
 		</noscript>
 	</form>
+	@countRegion()
 	<div id="results">
-		@SearchResults(res)
+		@searchResults(res, false)
 	</div>
 }
 
-templ SearchResults(res searchResult) {
+// countRegion is where announceCount puts its text. Screen readers only
+// announce changes to a region that's already on the page.
+templ countRegion() {
+	<p id="result-count" class="sr-only" role="status"></p>
+}
+
+templ announceCount(text string) {
+	<div hx-swap-oob="innerHTML:#result-count">{ text }</div>
+}
+
+// searchFragment replaces the results while searching.
+templ searchFragment(res searchResult) {
+	@searchResults(res, true)
+	@announceCount(res.announcement())
+}
+
+// searchResults lists what was found. focusNew moves focus to the first row
+// that Show more added.
+templ searchResults(res searchResult, focusNew bool) {
 	<section class="panel">
 		if len(res.Rows) == 0 {
 			<header><span>Results</span></header>
 			<div class="body">
+				<p class="muted">{ res.emptyText() }</p>
 				if res.Filtered {
-					<p class="muted">Nothing matches these filters.</p>
 					<div class="button-stack">
 						<a class="button primary" href={ res.clearFiltersURL() }>Clear filters</a>
 					</div>
-				} else if res.Text != "" {
-					<p class="muted">Nothing matches.</p>
-				} else {
-					<p class="muted">Nothing here.</p>
+				} else if res.Text == "" {
 					<div class="button-stack">
 						<a class="button primary" href="/items/new">Add an item</a>
 					</div>
 				}
 			</div>
 		} else {
-			<header>
-				if res.Truncated {
-					<span>First { strconv.Itoa(len(res.Rows)) }</span>
+			<header><span>{ res.countText() }</span></header>
+			for i, row := range res.Rows {
+				if i > 0 && i == res.New {
+					@resultRowView(row, templ.Attributes{"id": "more", "autofocus": focusNew})
 				} else {
-					<span>{ countText(len(res.Rows)) }</span>
+					@resultRowView(row, nil)
 				}
-			</header>
-			for _, row := range res.Rows {
-				@resultRowView(row)
+			}
+			if res.MoreURL != "" {
+				<a
+					class="result"
+					href={ templ.SafeURL(res.MoreURL + "#more") }
+					hx-get={ res.MoreURL }
+					hx-target="#results"
+					hx-replace-url="true"
+					hx-sync="#search:drop"
+				><strong>Show more</strong></a>
 			}
 			if res.Truncated {
 				<div class="result muted">Showing the first { strconv.Itoa(len(res.Rows)) }. Narrow your search to see more.</div>
@@ -112,7 +137,7 @@ templ SearchResults(res searchResult) {
 		<section class="panel">
 			<header><span>Hidden by your filters</span></header>
 			for _, row := range res.Hidden {
-				@resultRowView(row)
+				@resultRowView(row, nil)
 			}
 			if res.MoreHidden {
 				<a class="result" href={ res.clearFiltersURL() }>Clear filters to see more.</a>
@@ -130,8 +155,8 @@ templ addTextRow(res searchResult) {
 	}
 }
 
-templ resultRowView(row resultRow) {
-	<a class="result item-row" href={ itemURL(row.Item.ID, "") }>
+templ resultRowView(row resultRow, attrs templ.Attributes) {
+	<a class="result item-row" href={ itemURL(row.Item.ID, "") } { attrs... }>
 		<strong class="row-main">{ row.Item.Title }</strong>
 		<div class="muted">{ row.Meta }</div>
 		@resultLines(row.Lines)
@@ -145,13 +170,6 @@ templ resultLines(lines []resultLine) {
 	for _, line := range lines {
 		<div class={ "row-line", templ.KV("muted", line.Kind == lineOther), templ.KV("wish", line.Kind == lineWish) }>{ line.Text }</div>
 	}
-}
-
-func countText(n int) string {
-	if n == 1 {
-		return "1 item"
-	}
-	return strconv.Itoa(n) + " items"
 }
 
 func yearText(item catalog.Item) string {

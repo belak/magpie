@@ -3,6 +3,7 @@ package web_test
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -25,20 +26,82 @@ func TestInlineCopyEditCanDelete(t *testing.T) {
 	assert.Contains(t, body, fmt.Sprintf(`href="/copies/%d/delete"`, view.Copies[0].ID))
 }
 
-func TestFilteredListIsNotCappedAt50(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	for i := range 55 {
-		_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: fmt.Sprintf("Movie %02d", i)},
+// addMovies adds "Movie 000" and on, with a copy of each for household 1.
+func addMovies(t *testing.T, svc *catalog.Service, n int) {
+	t.Helper()
+	for i := range n {
+		_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: fmt.Sprintf("Movie %03d", i)},
 			[]catalog.CopyInput{{HouseholdID: 1}}, nil)
 		assert.NoError(t, err)
 	}
-	body := get(srv, "/?household=1", "sub-kaleb").Body.String()
-	assert.Contains(t, body, "Movie 54")
-	assert.NotContains(t, body, "Showing the first")
+}
 
-	body = get(srv, "/?q=movie", "sub-kaleb").Body.String()
+func TestListShowsMore(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	addMovies(t, svc, 120)
+
+	body := get(srv, "/?household=1&kind=movie", "sub-kaleb").Body.String()
+	assert.Contains(t, body, "<span>50 of 120 items</span>")
+	assert.Contains(t, body, "Movie 049")
+	assert.NotContains(t, body, "Movie 050")
+	// The filters stay, and a page without scripts opens at the new rows.
+	next := "/?household=1&amp;kind=movie&amp;limit=100"
+	assert.Contains(t, body, `href="`+next+`#more"`)
+	assert.Contains(t, body, `hx-get="`+next+`"`)
+
+	path := html.UnescapeString(next)
+	body = get(srv, path, "sub-kaleb").Body.String()
+	assert.Contains(t, body, "<span>100 of 120 items</span>")
+	assert.Equal(t, 1, strings.Count(body, `id="more"`))
+	assert.True(t, strings.Index(body, "Movie 049") < strings.Index(body, `id="more"`))
+	assert.True(t, strings.Index(body, `id="more"`) < strings.Index(body, "Movie 050"))
+	assert.Equal(t, 1, strings.Count(body, " autofocus")) // only the search box
+
+	// Focus moves to the first new row, since Show more is gone.
+	body = getHTMX(srv, path, "sub-kaleb").Body.String()
+	assert.Contains(t, body, ` autofocus id="more"`)
+
+	body = get(srv, "/?limit=150", "sub-kaleb").Body.String()
+	assert.Contains(t, body, "<span>120 items</span>")
+	assert.NotContains(t, body, "Show more")
+}
+
+func TestListIgnoresBadLimit(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	addMovies(t, svc, 60)
+	for _, limit := range []string{"0", "-5", "7", "x"} {
+		assert.Contains(t, get(srv, "/?limit="+limit, "sub-kaleb").Body.String(), "50 of 60 items", limit)
+	}
+}
+
+func TestTextSearchIsCapped(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	addMovies(t, svc, 55)
+	body := get(srv, "/?q=movie", "sub-kaleb").Body.String()
 	assert.Contains(t, body, "Showing the first 50")
-	assert.NotContains(t, body, "Movie 54")
+	assert.NotContains(t, body, "Movie 054")
+	assert.NotContains(t, body, "Show more")
+}
+
+func TestSearchAnnouncesCount(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	addMovies(t, svc, 55)
+	_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Gladiator"}, nil, nil)
+	assert.NoError(t, err)
+
+	// The live region is on the page before anything is put in it.
+	assert.Contains(t, get(srv, "/", "sub-kaleb").Body.String(), `<p id="result-count" class="sr-only" role="status"></p>`)
+	for path, want := range map[string]string{
+		"/":                         "50 of 56 items",
+		"/?q=movie":                 "First 50 items",
+		"/?q=gladiator":             "1 item",
+		"/?q=gladiator&household=1": "Nothing matches these filters. 1 hidden by your filters.",
+		"/?q=zebra":                 "Nothing matches.",
+		"/?kind=music":              "Nothing matches these filters.",
+	} {
+		assert.Contains(t, getHTMX(srv, path, "sub-kaleb").Body.String(),
+			`<div hx-swap-oob="innerHTML:#result-count">`+want+`</div>`, path)
+	}
 }
 
 func TestTextSearchSortsBySortTitle(t *testing.T) {
@@ -72,18 +135,6 @@ func TestTextSearchSortsNumbersByValue(t *testing.T) {
 	}
 	body := get(srv, "/?q=volume", "sub-kaleb").Body.String()
 	assert.True(t, strings.Index(body, "Volume 9") < strings.Index(body, "Volume 10"), body)
-}
-
-func TestEmptySearchListsEverything(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	for i := range 1005 {
-		_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: fmt.Sprintf("Movie %04d", i)}, nil, nil)
-		assert.NoError(t, err)
-	}
-	body := get(srv, "/", "sub-kaleb").Body.String()
-	assert.Contains(t, body, "Movie 0000")
-	assert.Contains(t, body, "Movie 1004")
-	assert.NotContains(t, body, "Showing the first")
 }
 
 func TestSearchDoesNotPushHistory(t *testing.T) {

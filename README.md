@@ -86,23 +86,6 @@ just lint
 just generate  # after editing .sql or .templ files; generated code is committed
 ```
 
-## Bulk import
-
-Open **Tools → Bulk import** (`/import`) to paste lines from a spreadsheet:
-`year, title` for movies or `year, artist, title` for music. Only members
-of your household can see or manage your queue. Confirming a line can
-reuse a shared title, but adds the copy to your household. Choose one
-format and ripped setting for the whole paste. The year is optional,
-though lines without one match far less often. Magpie looks each line up
-in the background and proposes a match when exactly one result has the
-same title within a year. Nothing is added until it's confirmed:
-proposals are listed beside the lines as
-pasted to confirm in bulk, and anything needing changes, or without a
-match, opens on the add page. Lookups are spaced out, and back off when a
-provider fails or asks Magpie to slow down. It's meant for loading an
-existing collection once; the design is in
-[docs/superpowers/specs/2026-12-20-guided-import-design.md](docs/superpowers/specs/2026-12-20-guided-import-design.md).
-
 ## Running
 
 Magpie has no login of its own. It expects to sit behind
@@ -154,10 +137,10 @@ theirs into it:
 magpie admin merge-households /var/lib/magpie/magpie.db 3 2 MERGE
 ```
 
-This moves household `3`'s members, copies, wishlist entries, dismissed
-upgrades, and import lines into household `2`, then deletes household `3`.
-If both queued the same import line, household `2`'s is kept. It needs the
-literal `MERGE`, because Magpie doesn't record who came from where.
+This moves household `3`'s members, copies, wishlist entries, and
+dismissed upgrades into household `2`, then deletes household `3`. It
+needs the literal `MERGE`, because Magpie doesn't record who came from
+where.
 
 To move one person and leave the collection behind, use `assign` with
 their user ID and the destination household:
@@ -231,13 +214,11 @@ The add page looks titles up: movies and TV on
 [TMDB](https://www.themoviedb.org/), music on
 [MusicBrainz](https://musicbrainz.org/). Search by title, or paste a link
 to the exact movie, show, album, or pressing. Matches already in the
-catalog say who has them. On the import form, picking a match fills
-in the details, replacing the search text and anything an earlier pick
-filled in, but not what you typed. If nothing matches, enter the title by
-hand; Magpie points out an item with the same title and year. The item
-remembers the match, so its page links back to TMDB or MusicBrainz. Adding
-the same match again puts your copies and wishlist entries on the existing
-item and leaves its details as they are.
+catalog say who has them. If nothing matches, enter the title by hand;
+Magpie points out an item with the same title and year. The item remembers
+the match, so its page links back to TMDB or MusicBrainz. Adding the same
+match again puts your copies and wishlist entries on the existing item and
+leaves its details as they are.
 
 Music lookup needs no setup. Requests identify Magpie as
 `Magpie/<version> ( https://github.com/belak/magpie )` and are spaced at

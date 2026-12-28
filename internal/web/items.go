@@ -24,13 +24,11 @@ type itemPageData struct {
 	Form       KindForm
 	Households []catalog.Household
 	Household  catalog.Household
-	WantErrors formErrors
 	Groups     []catalog.Group
 	Lookup     catalog.Lookup        // nil when the kind has no lookup
 	Refs       []catalog.ExternalRef // matches at Lookup's provider; only the full page loads them
 	Editor     *collectionEditor     // nil when no form is open
 	Focus      bool                  // move focus to the open form, or to the tables
-	Draft      *addDraft             // set on the add page, where nothing is saved yet
 }
 
 // editsCopy reports whether c's row is showing its form.
@@ -68,13 +66,12 @@ type copyRun struct {
 	Last int // the last season of several, or 0
 }
 
-// copyRuns is Groups with unowned seasons folded together. The add page
-// keeps them apart, since it has no season grid to open.
+// copyRuns is Groups with unowned seasons folded together.
 func (d itemPageData) copyRuns() []copyRun {
 	var runs []copyRun
 	end := 0 // the last season of a run that can still grow, or 0
 	for _, g := range d.Groups {
-		folds := d.Draft == nil && g.Season > 0 && len(g.Copies) == 0 && !d.addsAt(g)
+		folds := g.Season > 0 && len(g.Copies) == 0 && !d.addsAt(g)
 		switch {
 		case folds && end > 0 && g.Season == end+1:
 			runs[len(runs)-1].Last = g.Season
@@ -132,10 +129,7 @@ func (d itemPageData) tracksRipped() bool {
 // copyColumns is how many columns the copies table has, for rows that span
 // it.
 func (d itemPageData) copyColumns() int {
-	n := 2 // format and actions
-	if d.Draft == nil {
-		n++ // owner
-	}
+	n := 3 // format, owner, and actions
 	if d.seasonal() {
 		n++
 	}
@@ -147,10 +141,7 @@ func (d itemPageData) copyColumns() int {
 
 // wishColumns is how many columns the wishlist table has.
 func (d itemPageData) wishColumns() int {
-	n := 2 // looking for and actions
-	if d.Draft == nil {
-		n++ // for
-	}
+	n := 3 // looking for, for, and actions
 	if d.seasonal() {
 		n++
 	}

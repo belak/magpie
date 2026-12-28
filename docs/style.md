@@ -11,10 +11,9 @@ here. The CSS lives in `internal/web/static/style.css`.
 - One centered column, `max-width: 48rem`, designed at phone width first.
   Wider screens get the same column, not a second layout.
 - The header links the app name to the catalog, with Wishlist, Add item,
-  and Tools on the right. Bulk import lives under Tools when available. Give
-  links a full-height hit area. Underline the active one, but not the app
-  name. The footer links the household name and shows the version.
-  It sticks to the bottom on short pages.
+  and Tools on the right. Give links a full-height hit area. Underline
+  the active one, but not the app name. The footer shows the household name
+  and the version. It sticks to the bottom on short pages.
 - Pages are a stack of panels with consistent vertical spacing. Page titles
   are `h1`; a dim line under the title carries kind, year, and actions like
   "Edit". Item Notes sit above Copies, below the title and metadata.
@@ -54,7 +53,6 @@ Color always means something:
 
 - Blue: links, the primary button, a selected season, focus.
 - Red: errors and destructive actions.
-- Yellow: import notes that need review.
 - Green: "ripped" in the item page's copies table.
 - Magenta: on your wishlist.
 - The remaining Modus accents are unassigned. Claim one here before using
@@ -82,9 +80,6 @@ uppercase with a little letter spacing.
   Add opens the season grid.
 - A season only other households own has Add on its last row, for your own
   copy. The form opens under that row.
-- The copies and wishlist tables are the same on the item page and the
-  add page. On the add page nothing is saved until the item is, Remove
-  replaces Delete, and there's no owner column.
 - A form opens where it was asked for: in place of the row, or under the
   header for a header's Add. Nothing above it moves. Its fields follow the
   table's column order, with the note last.
@@ -117,6 +112,13 @@ The item list on the home page is a panel of rows. Each row is one link:
   household's wishes show only when it's selected, or when Show is
   Wishlisted for Everyone. Leave notes to the item page.
 - These lines don't change with the filters, which only pick the rows.
+
+Without search text, the list starts with 50 items under "50 of 699 items".
+Show more, the last row, adds 50 at a time and moves focus to the first new
+one. A text search lists only the 50 best matches and says to narrow it.
+
+Screen readers hear the count, or that nothing matched, whenever a search
+updates the list. The match list on the add page does the same.
 
 The filters above the list are Kind, Household, and Show. Owned matches
 items with at least one copy in the selected household, or in any when
@@ -156,16 +158,10 @@ different formats, and each row links to the item page.
 ## Hover
 
 Anything that responds to a click responds to hover: links underline,
-link rows (results, lookup matches, choices) and rows with an action get
+link rows (results, lookup matches) and rows with an action get
 the alternate background, buttons move their fill a little toward the
 text color, and unselected segments of the segmented control get the
 alternate background. No motion.
-
-## Lists of choices
-
-A set of one-tap choices (households to join) is a panel whose rows are
-full-width, link-colored buttons separated by the usual light rule. Use
-this when choosing posts a form; use plain links when it only navigates.
 
 ## Adding
 
@@ -206,16 +202,6 @@ A show's setup page adds a grid of seasons under Format:
 - A show without a season count asks for it, with Show seasons as the only
   main button.
 
-## Lookup
-
-This is the import form's lookup panel. Provider lookup is marked
-optional and sits above the manual fields. Give the search field a "Title
-or link" prompt and explain that details can be entered below. A picked
-match is headed "From <provider>". It replaces details that were filled in,
-never ones that were typed. If it's already in the catalog, the panel links
-to that item and says saving adds to it. Provider trouble is one dim
-sentence in the panel; the form below still works.
-
 ## Forms
 
 - Labels sit above their input. Short related fields share a row (Year and
@@ -232,11 +218,7 @@ sentence in the panel; the form below still works.
 - A form ends with full-width buttons stacked below its last panel, with
   the main action on top. On Add, Cancel is a plain link below the save
   actions. Inline editors put Save and Cancel side by side.
-- Saving on Add includes a copy or wishlist form that's still open, and so
-  does opening another one. Import lines have no wishlist table.
-- Changing kind on Add keeps only the title. Import
-  keeps pasted lines and flags the new column order. Warn before a kind
-  change resets incompatible draft fields.
+- Changing kind on Add keeps only the title.
 - Forms work without JavaScript. htmx improves a form; it never replaces one.
 
 ## Copy

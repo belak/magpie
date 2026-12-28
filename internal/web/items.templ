@@ -32,8 +32,7 @@ templ itemPage(d itemPageData) {
 	@itemCollection(d)
 }
 
-// itemCollection is the copies and wishlist tables, shared by the item page
-// and the add page. A form opens in the row it was opened from, or under
+// itemCollection is the copies and wishlist tables. A form opens in the row it was opened from, or under
 // its table's header. Every request replaces the whole region, so the
 // tables' shared seasons stay in sync.
 templ itemCollection(d itemPageData) {
@@ -45,100 +44,38 @@ templ itemCollection(d itemPageData) {
 		data-focus?={ d.Focus && d.Editor == nil }
 		hx-target="#item-collection"
 		hx-swap="outerHTML"
-		if d.Draft != nil {
-			hx-sync="closest #item-collection:replace"
-			if d.Kind.Seasonal() {
-				hx-post={ draftPath }
-				hx-trigger="change from:#kind-details"
-			}
-		} else {
-			hx-sync="closest #item-collection:drop"
-		}
+		hx-sync="closest #item-collection:drop"
 	>
-		if d.Draft != nil {
-			@draftFields(*d.Draft)
-		}
 		@copiesPanel(d)
-		if d.Draft == nil || !d.Draft.NoWishlist {
-			@wishlistPanel(d)
-		}
+		@wishlistPanel(d)
 	</div>
-}
-
-const draftPath = "/items/new/collection"
-
-// draftFields carry the add page's unsaved entries between requests.
-templ draftFields(d addDraft) {
-	@hiddenField("default_format", d.CopyDefaults.Format)
-	if d.CopyDefaults.Ripped {
-		@hiddenField("default_ripped", "on")
-	}
-	@hiddenField("default_wish_format", d.WishFormat)
-	for _, c := range d.Copies {
-		@hiddenField(draftField("copy", c.Index, "shown"), "1")
-		@hiddenField(draftField("copy", c.Index, "season"), c.Season)
-		@hiddenField(draftField("copy", c.Index, "format"), c.Format)
-		if c.Ripped {
-			@hiddenField(draftField("copy", c.Index, "ripped"), "on")
-		}
-		@hiddenField(draftField("copy", c.Index, "notes"), c.Notes)
-	}
-	for _, w := range d.Wishes {
-		@hiddenField(draftField("wish", w.Index, "shown"), "1")
-		@hiddenField(draftField("wish", w.Index, "season"), w.Season)
-		@hiddenField(draftField("wish", w.Index, "format"), w.Format)
-		@hiddenField(draftField("wish", w.Index, "note"), w.Note)
-	}
 }
 
 templ hiddenField(name, value string) {
 	<input type="hidden" name={ name } value={ value }/>
 }
 
-// draftButton takes a step in the add page's draft.
-templ draftButton(step, class string) {
-	<button type="button" class={ class } name="draft" value={ step } hx-post={ draftPath }>
-		{ children... }
-	</button>
-}
-
 // addLink opens a form for a new entry. what is "copy" or "wish"; season is
 // 0 unless it's a copy for a season's row.
 templ addLink(d itemPageData, what string, season int, context string) {
-	if d.Draft != nil {
-		<button type="button" class="link" name="draft" value={ addStep(what, season) } hx-post={ draftPath } data-collection-open={ addStep(what, season) }>
-			Add<span class="sr-only">{ context }</span>
-		</button>
-	} else {
-		<a href={ newEntryURL(what, d.View.Item.ID, season) } hx-get={ string(newEntryURL(what, d.View.Item.ID, season)) } data-collection-open={ addStep(what, season) }>
-			Add<span class="sr-only">{ context }</span>
-		</a>
-	}
+	<a href={ newEntryURL(what, d.View.Item.ID, season) } hx-get={ string(newEntryURL(what, d.View.Item.ID, season)) } data-collection-open={ addStep(what, season) }>
+		Add<span class="sr-only">{ context }</span>
+	</a>
 }
 
 // editLink opens an entry's form.
-templ editLink(d itemPageData, what string, id int64, context string) {
-	if d.Draft != nil {
-		<button type="button" class="link" name="draft" value={ draftEditStep(what, id) } hx-post={ draftPath } data-collection-open={ draftEditStep(what, id) }>
-			Edit<span class="sr-only">{ context }</span>
-		</button>
-	} else {
-		<a href={ templ.SafeURL(entryURL(what, id, "/edit")) } hx-get={ entryURL(what, id, "/edit") } data-collection-open={ entryURL(what, id, "/edit") }>
-			Edit<span class="sr-only">{ context }</span>
-		</a>
-	}
+templ editLink(what string, id int64, context string) {
+	<a href={ templ.SafeURL(entryURL(what, id, "/edit")) } hx-get={ entryURL(what, id, "/edit") } data-collection-open={ entryURL(what, id, "/edit") }>
+		Edit<span class="sr-only">{ context }</span>
+	</a>
 }
 
+// addStep names an Add link, to return focus to it once its form closes.
 func addStep(what string, season int) string {
 	if season > 0 {
 		return what + ".new." + strconv.Itoa(season)
 	}
 	return what + ".new"
-}
-
-// draftEditStep turns a drawn entry's ID back into its index.
-func draftEditStep(what string, id int64) string {
-	return what + ".edit." + strconv.FormatInt(id-1, 10)
 }
 
 func newEntryURL(what string, itemID int64, season int) templ.SafeURL {
@@ -184,7 +121,7 @@ func (e collectionEditor) button() string {
 	return "Add to wishlist"
 }
 
-// action is where the item page's form posts.
+// action is where the form posts.
 func (e collectionEditor) action() string {
 	if e.Copy != nil {
 		return e.Copy.Action
@@ -199,48 +136,24 @@ func (e collectionEditor) what() string {
 	return "wish"
 }
 
-// collectionForm is the open form. The add page is already a form, so there
-// it's a group of fields.
+// collectionForm is the open form.
 templ collectionForm(d itemPageData) {
-	if d.Draft != nil {
-		<div class="collection-editor" role="group" aria-label={ d.Editor.label() } tabindex="-1" data-focus?={ d.Focus }>
-			@hiddenField("editing", d.Editor.what())
+	<form class="collection-editor" aria-label={ d.Editor.label() } tabindex="-1" data-focus?={ d.Focus } method="post" action={ templ.SafeURL(d.Editor.action()) } hx-post={ d.Editor.action() }>
+		@collectionFields(*d.Editor)
+		<div class="inline-actions">
+			<button type="submit" class="primary">{ d.Editor.button() }</button>
+			<a href={ itemURL(d.View.Item.ID, "") } hx-get={ itemPath(d.View.Item.ID, "") }>Cancel</a>
 			if d.Editor.ID != 0 {
-				@hiddenField("editing_index", strconv.FormatInt(d.Editor.ID-1, 10))
-			}
-			@collectionFields(*d.Editor)
-			<div class="inline-actions">
-				@draftButton("save", "primary") {
-					{ d.Editor.button() }
-				}
-				@draftButton("cancel", "link") {
-					Cancel
-				}
-				if d.Editor.ID != 0 {
-					@draftButton("remove", "link danger-link") {
+				<a class="danger-link" href={ templ.SafeURL(entryURL(d.Editor.what(), d.Editor.ID, "/delete")) }>
+					if d.Editor.Copy != nil {
+						Delete copy
+					} else {
 						Remove
 					}
-				}
-			</div>
+				</a>
+			}
 		</div>
-	} else {
-		<form class="collection-editor" aria-label={ d.Editor.label() } tabindex="-1" data-focus?={ d.Focus } method="post" action={ templ.SafeURL(d.Editor.action()) } hx-post={ d.Editor.action() }>
-			@collectionFields(*d.Editor)
-			<div class="inline-actions">
-				<button type="submit" class="primary">{ d.Editor.button() }</button>
-				<a href={ itemURL(d.View.Item.ID, "") } hx-get={ itemPath(d.View.Item.ID, "") }>Cancel</a>
-				if d.Editor.ID != 0 {
-					<a class="danger-link" href={ templ.SafeURL(entryURL(d.Editor.what(), d.Editor.ID, "/delete")) }>
-						if d.Editor.Copy != nil {
-							Delete copy
-						} else {
-							Remove
-						}
-					</a>
-				}
-			</div>
-		</form>
-	}
+	</form>
 }
 
 templ collectionFields(e collectionEditor) {
@@ -289,9 +202,7 @@ templ copiesPanel(d itemPageData) {
 							if d.tracksRipped() {
 								<th>Ripped</th>
 							}
-							if d.Draft == nil {
-								<th>Owner</th>
-							}
+							<th>Owner</th>
 							<th></th>
 						</tr>
 					</thead>
@@ -366,9 +277,7 @@ templ wishlistPanel(d itemPageData) {
 								<th>S</th>
 							}
 							<th>Looking for</th>
-							if d.Draft == nil {
-								<th>For</th>
-							}
+							<th>For</th>
 							<th></th>
 						</tr>
 					</thead>
@@ -400,12 +309,10 @@ templ wishRow(d itemPageData, g catalog.Group, w catalog.Want) {
 				<div class="muted">{ w.Note }</div>
 			}
 		</td>
-		if d.Draft == nil {
-			<td>{ d.householdName(w.HouseholdID) }</td>
-		}
+		<td>{ d.householdName(w.HouseholdID) }</td>
 		<td class="actions">
 			if w.HouseholdID == d.Household.ID {
-				@editLink(d, "wish", w.ID, " wishlist entry"+seasonContext(g)+": "+lookingFor(w))
+				@editLink("wish", w.ID, " wishlist entry"+seasonContext(g)+": "+lookingFor(w))
 			}
 		</td>
 	</tr>
@@ -430,12 +337,10 @@ templ CopyRow(d itemPageData, g catalog.Group, c catalog.Copy) {
 				}
 			</td>
 		}
-		if d.Draft == nil {
-			<td>{ d.householdName(c.HouseholdID) }</td>
-		}
+		<td>{ d.householdName(c.HouseholdID) }</td>
 		<td class="actions">
 			if c.HouseholdID == d.Household.ID {
-				@editLink(d, "copy", c.ID, " copy"+seasonContext(g)+": "+formatText(c))
+				@editLink("copy", c.ID, " copy"+seasonContext(g)+": "+formatText(c))
 			} else if d.offersOwn(g, c) {
 				@addLink(d, "copy", g.Season, " your own copy"+seasonContext(g))
 			}

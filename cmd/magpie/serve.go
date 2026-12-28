@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"sync"
 
 	"github.com/belak/x/httpx"
 	"github.com/belak/x/slogx"
@@ -11,7 +10,6 @@ import (
 	"github.com/peterbourgon/ff/v4"
 
 	"github.com/belak/magpie/internal/catalog"
-	"github.com/belak/magpie/internal/importer"
 	"github.com/belak/magpie/internal/kind/movie"
 	"github.com/belak/magpie/internal/kind/music"
 	"github.com/belak/magpie/internal/kind/other"
@@ -80,28 +78,6 @@ func newServeCommand(rootFlags *ff.FlagSet, root *rootConfig) *ff.Command {
 				logger.Info("indexed items for search", slogx.Int("items", n))
 			}
 
-			// Movies and music can be imported, when they have a lookup.
-			importLookups := map[string]catalog.Lookup{}
-			for _, name := range []string{m.Name(), mu.Name()} {
-				if l, ok := lookups[name]; ok {
-					importLookups[name] = l
-				}
-			}
-			imports := importer.New(importer.Config{
-				DB: database, Catalog: svc,
-				Kinds:   map[string]importer.Kind{m.Name(): m, mu.Name(): mu},
-				Lookups: importLookups,
-				Logger:  logger,
-			})
-			var matchers sync.WaitGroup
-			matchers.Go(func() { imports.Run(ctx) })
-			// Stop the matchers and wait for them before the database
-			// closes, including when startup fails below.
-			defer func() {
-				cancel()
-				matchers.Wait()
-			}()
-
 			handler, err := web.New(web.Config{
 				Catalog: svc,
 				Kinds:   kinds,
@@ -112,7 +88,6 @@ func newServeCommand(rootFlags *ff.FlagSet, root *rootConfig) *ff.Command {
 					DevUser:     *devUser,
 				},
 				Lookups: lookups,
-				Import:  imports,
 				Version: ver,
 				Logger:  logger,
 			})

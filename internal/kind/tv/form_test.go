@@ -11,30 +11,6 @@ import (
 	"github.com/belak/magpie/internal/kind/tv"
 )
 
-func TestParseRanges(t *testing.T) {
-	cases := map[string][]int{
-		"":          {},
-		"4":         {4},
-		"1-3, 5-6":  {1, 2, 3, 5, 6},
-		"S1-3,s5":   {1, 2, 3, 5},
-		" 3, 1 ,2 ": {1, 2, 3},
-		"1-2, 2-3":  {1, 2, 3},
-	}
-	for in, want := range cases {
-		got, err := tv.ParseRanges(in)
-		assert.NoError(t, err, in)
-		assert.Equal(t, want, got, in)
-	}
-	for _, bad := range []string{"x", "3-1", "0", "1-", "-2", "1-100000", "1--2"} {
-		_, err := tv.ParseRanges(bad)
-		assert.Error(t, err, bad)
-	}
-}
-
-func TestFormRanges(t *testing.T) {
-	assert.Equal(t, "1-3, 5-6", tv.FormRanges([]int{1, 2, 3, 5, 6}))
-}
-
 func TestTVParseCopy(t *testing.T) {
 	out, err := tv.New().ParseCopy(catalog.Item{}, url.Values{"season": {"4"}, "ripped": {"on"}})
 	assert.NoError(t, err)

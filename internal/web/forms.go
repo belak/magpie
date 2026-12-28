@@ -37,16 +37,6 @@ func (e formErrors) add(err error) {
 	}
 }
 
-// errorMessage is err's text for the person, without a validation error's
-// field name.
-func errorMessage(err error) string {
-	var verr *catalog.ValidationError
-	if errors.As(err, &verr) {
-		return verr.Message
-	}
-	return err.Error()
-}
-
 // otherThan returns messages for fields the form doesn't show, so they can
 // go at the top of the form.
 func (e formErrors) otherThan(fields ...string) string {

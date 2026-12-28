@@ -117,14 +117,14 @@ func (s *server) setupPage(w http.ResponseWriter, r *http.Request) {
 	data := setupData{itemFormData: form}
 	data.Title = strings.TrimSpace(q.Get("title"))
 	if pick := q.Get("pick"); pick != "" {
-		found := s.lookup(r, form.Kind, "", nil, url.Values{"pick": {pick}})
+		found := s.lookup(r, form.Kind, url.Values{"pick": {pick}})
 		if found.Existing != nil {
 			s.setupExisting(w, r, found.Existing.ID)
 			return
 		}
 		data.Message = found.Message
 		if found.Picked != nil {
-			prefill(&data.itemFormData, *found.Picked)
+			data.prefill(*found.Picked)
 			data.Match, data.MatchLookup = found.Picked, found.Lookup
 		}
 	}

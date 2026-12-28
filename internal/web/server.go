@@ -17,7 +17,6 @@ import (
 	"github.com/belak/x/slogx"
 
 	"github.com/belak/magpie/internal/catalog"
-	"github.com/belak/magpie/internal/importer"
 )
 
 //go:embed static
@@ -28,7 +27,6 @@ type Config struct {
 	Catalog  *catalog.Service
 	Kinds    *catalog.Registry         // every kind must implement KindForm
 	Lookups  map[string]catalog.Lookup // keyed by kind name; missing means no lookup
-	Import   *importer.Importer        // nil turns the import pages off
 	Identity IdentityConfig
 	Version  string
 	Logger   *slog.Logger
@@ -79,14 +77,11 @@ func New(cfg Config) (http.Handler, error) {
 		r.Handle("POST /upgrades/{id}/dismiss", s.dismissUpgrade)
 		r.Handle("GET /missing-seasons", s.missingSeasonsPage)
 		r.Handle("GET /duplicates", s.duplicatesPage)
-		r.Handle("GET /items/new", s.newItemPage)
-		r.Handle("POST /items/new", s.applyItemMatch)
+		r.Handle("GET /items/new", s.matchPage)
 		r.Handle("GET /items/new/setup", s.setupPage)
 		r.Handle("POST /items/new/setup", s.saveSetup)
 		r.Handle("POST /items/new/undo", s.undoSave)
 		r.Handle("POST /items/new/keep", s.keepWishes)
-		r.Handle("POST /items/new/collection", s.draftCollection)
-		r.Handle("POST /items", s.createItem)
 		r.Handle("GET /items/{id}", s.itemPage)
 		r.Handle("GET /items/{id}/edit", s.editItemPage)
 		r.Handle("POST /items/{id}", s.updateItem)
@@ -105,22 +100,13 @@ func New(cfg Config) (http.Handler, error) {
 		r.Handle("POST /copies/{id}", s.updateCopy)
 		r.Handle("GET /copies/{id}/delete", s.deleteCopy)
 		r.Handle("POST /copies/{id}/delete", s.deleteCopy)
-		r.Handle("GET /import", s.importPage)
-		r.Handle("POST /import", s.importPaste)
-		r.Handle("GET /import/status", s.importStatus)
-		r.Handle("POST /import/confirm", s.importConfirm)
-		r.Handle("POST /import/clear-finished", s.importClearFinished)
-		r.Handle("GET /import/clear", s.importClear)
-		r.Handle("POST /import/clear", s.importClear)
-		r.Handle("POST /import/{id}/confirm", s.importConfirmOne)
-		r.Handle("POST /import/{id}/skip", s.importSkip)
 	})
 
 	return http.NewCrossOriginProtection().Handler(r), nil
 }
 
 func (s *server) toolsPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, s.page(r, "Tools", toolsPage(len(s.importKinds()) > 0)))
+	s.render(w, r, http.StatusOK, s.page(r, "Tools", toolsPage()))
 }
 
 // page wraps body in the layout for the current viewer.

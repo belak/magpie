@@ -197,12 +197,6 @@ func TestAdminMergeAndSplitHouseholds(t *testing.T) {
 		_, err = svc.CreateItem(ctx, catalog.ItemInput{Kind: "movie", Title: name + " movie"},
 			[]catalog.CopyInput{{HouseholdID: h.ID, Format: "DVD"}}, []catalog.WantInput{{HouseholdID: h.ID}})
 		assert.NoError(t, err)
-		// Both queue one shared line, and one of their own.
-		for _, key := range []string{"shared", name} {
-			_, err = database.ExecContext(ctx, `INSERT INTO import_lines
-				(household_id, kind, title, dedup_key, reason) VALUES (?, 'movie', ?, ?, ?)`, h.ID, key, key, name)
-			assert.NoError(t, err)
-		}
 	}
 	alex, sam := ids[0], ids[1]
 
@@ -230,11 +224,6 @@ func TestAdminMergeAndSplitHouseholds(t *testing.T) {
 	} {
 		assert.Contains(t, out, want)
 	}
-	var lines, shared int
-	assert.NoError(t, database.QueryRowContext(ctx, `SELECT count(*),
-		sum(dedup_key = 'shared' AND reason = 'Alex') FROM import_lines`).Scan(&lines, &shared))
-	assert.Equal(t, 3, lines)
-	assert.Equal(t, 1, shared)
 
 	// Split Sam back out.
 	_, err = runAdmin(t, "rename-household", path, alex, "The Smiths")

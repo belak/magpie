@@ -15,7 +15,6 @@
   --modus-blue-warmer: #3548cf;
   --modus-red: #a60000;
   --modus-green: #006800;
-  --modus-yellow: #6f5500;
   --modus-magenta: #721045;
 }
 
@@ -31,7 +30,6 @@
     --modus-blue-warmer: #79a8ff;
     --modus-red: #ff5f59;
     --modus-green: #44bc44;
-    --modus-yellow: #d0bc00;
     --modus-magenta: #feacd0;
   }
 }
@@ -49,7 +47,6 @@
   --color-focus: var(--modus-blue-warmer);
   --color-danger: var(--modus-red);
   --color-success: var(--modus-green);
-  --color-warning: var(--modus-yellow);
   --color-wish: var(--modus-magenta);
 
   --space: 0.75rem;
@@ -551,25 +548,6 @@ td.editor-cell {
   font-size: 0.85rem;
 }
 
-/* A list of one-tap choices inside a panel, like households to join. */
-.choice + .choice {
-  border-top: 1px solid var(--color-rule);
-}
-
-.choice button {
-  display: block;
-  width: 100%;
-  padding: 0.6rem;
-  background: none;
-  border: 0;
-  color: var(--color-link);
-  text-align: left;
-}
-
-.choice button:hover {
-  background: var(--color-bg-alt);
-}
-
 /* The add page's lookup: a search row, then matches as panel rows. */
 .lookup-row {
   display: flex;
@@ -1022,18 +1000,9 @@ a.pick strong {
   background: var(--color-bg-alt);
 }
 
-.result.match .pick button {
-  margin-top: 0.4rem;
-}
-
 .result.match > .provider {
   font-size: 0.8rem;
   white-space: nowrap;
-}
-
-/* An empty-table row hides once an inline editor is added beneath it. */
-tbody:has(form) > tr.empty {
-  display: none;
 }
 
 .table-scroll {
@@ -1098,55 +1067,4 @@ footer.site {
   border-top: 1px solid var(--color-rule);
   color: var(--color-text-muted);
   font-size: 0.8rem;
-}
-
-/* ---- Import ---- */
-
-/* A line's note: a year that differs, or a match already in the
-   catalog. */
-.note {
-  color: var(--color-warning);
-  font-size: 0.85rem;
-}
-
-.import-confirm td {
-  vertical-align: middle;
-}
-
-.import-confirm .provider {
-  margin-left: 0.4rem;
-  font-size: 0.8rem;
-  white-space: nowrap;
-}
-
-.import-confirm input[type="checkbox"] {
-  display: grid;
-}
-
-form.inline {
-  display: inline;
-}
-
-.import-actions {
-  display: flex;
-  gap: 1rem;
-  font-size: 0.85rem;
-}
-
-td.actions > * + * {
-  margin-left: 0.6rem;
-}
-
-.import-list > summary {
-  padding: 0.35rem 0.6rem;
-  background: var(--color-bg-alt);
-  color: var(--color-text-muted);
-  font-size: 0.72rem;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-
-.import-list[open] > summary {
-  border-bottom: 1px solid var(--color-border);
 }

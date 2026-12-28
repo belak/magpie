@@ -1,13 +1,15 @@
 package web
 
 import (
-	"github.com/belak/magpie/internal/catalog"
 	"net/url"
+
+	"github.com/belak/magpie/internal/catalog"
 )
 
 templ matchPageView(d matchPageData) {
 	<h1>Add an item</h1>
 	@kindSwitch(d.Kinds, d.Kind, "match-search")
+	@countRegion()
 	<section class="panel">
 		<header><span>Find it on { d.Lookup.ProviderLabel() }</span></header>
 		<form id="match-search" class="body" method="get" action="/items/new">
@@ -50,6 +52,12 @@ templ kindSwitch(kinds []catalog.Kind, current catalog.Kind, form string) {
 	</div>
 }
 
+// matchFragment replaces the matches while searching.
+templ matchFragment(d matchPageData) {
+	@matchResults(d)
+	@announceCount(d.countText())
+}
+
 templ matchResults(d matchPageData) {
 	<div id="match-results">
 		if d.Pending {
@@ -65,7 +73,7 @@ templ matchResults(d matchPageData) {
 			<noscript><div class="result muted">Press Search to look it up.</div></noscript>
 		}
 		if d.Message != "" {
-			<div class="result muted" role="status">{ d.Message }</div>
+			<div class="result muted">{ d.Message }</div>
 		}
 		for _, row := range d.Rows {
 			<div class="result match">

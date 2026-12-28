@@ -13,7 +13,7 @@ import "strings"
 func isToolPath(path string) bool {
 	section, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
 	switch section {
-	case "upgrades", "import", "rip-needed", "missing-seasons", "duplicates":
+	case "upgrades", "rip-needed", "missing-seasons", "duplicates":
 		return true
 	}
 	return false
@@ -77,7 +77,7 @@ func Layout(title, path string, v viewer, version string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if path == "/items/new" || path == "/items/new/setup" || path == "/items" {
+		if path == "/items/new" || path == "/items/new/setup" {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, " aria-current=\"page\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err

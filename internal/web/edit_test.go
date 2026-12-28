@@ -14,21 +14,6 @@ import (
 	"github.com/belak/magpie/internal/catalog"
 )
 
-func TestAddItemValidationKeepsInput(t *testing.T) {
-	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	rec := postForm(srv, "/items", "sub-kaleb", url.Values{
-		"kind": {"movie"}, "title": {"Rocky IV"}, "year": {"86"},
-	})
-	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
-	assert.Contains(t, rec.Body.String(), `value="Rocky IV"`)
-	assert.Contains(t, rec.Body.String(), "four-digit year")
-
-	rec = postForm(srv, "/items", "sub-kaleb", url.Values{
-		"kind": {"movie"}, "title": {"Rocky IV"}, "year": {"nineteen"},
-	})
-	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
-}
-
 func TestEditItem(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Harry Potter and the Sorcerer's Stone"}, nil, nil)
