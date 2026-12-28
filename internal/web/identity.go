@@ -17,7 +17,7 @@ type IdentityConfig struct {
 	DevUser     string
 }
 
-// viewer is the signed-in user and their household, if they have one.
+// viewer is the signed-in user and their household.
 type viewer struct {
 	User      catalog.User
 	Household catalog.Household
@@ -31,7 +31,7 @@ func viewerFrom(ctx context.Context) viewer {
 }
 
 // identity loads the user named by the proxy headers, or rejects the
-// request when there are none.
+// request when there are none. A user without a household gets their own.
 func (s *server) identity(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := s.cfg.Identity
@@ -54,23 +54,14 @@ func (s *server) identity(next http.Handler) http.Handler {
 		v := viewer{User: user}
 		if user.HouseholdID != nil {
 			v.Household, err = s.cfg.Catalog.Household(r.Context(), *user.HouseholdID)
-			if err != nil {
-				s.fail(w, r, err)
-				return
-			}
+		} else {
+			v.Household, err = s.cfg.Catalog.EnsureHousehold(r.Context(), user.ID)
+		}
+		if err != nil {
+			s.fail(w, r, err)
+			return
 		}
 
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), viewerKey{}, v)))
-	})
-}
-
-// requireHousehold sends unassigned users to the pending page.
-func (s *server) requireHousehold(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if viewerFrom(r.Context()).Household.ID == 0 {
-			http.Redirect(w, r, "/household", http.StatusSeeOther)
-			return
-		}
-		next.ServeHTTP(w, r)
 	})
 }

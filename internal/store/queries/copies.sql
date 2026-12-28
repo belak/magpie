@@ -23,3 +23,6 @@ UPDATE copies SET household_id = ? WHERE id = ?;
 
 -- name: ListCopiesForItems :many
 SELECT * FROM copies WHERE item_id IN (sqlc.slice('item_ids')) ORDER BY id;
+
+-- name: MoveCopies :exec
+UPDATE copies SET household_id = sqlc.arg(to_id) WHERE household_id = sqlc.arg(from_id);

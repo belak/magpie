@@ -85,53 +85,71 @@ magpie serve --db /var/lib/magpie/magpie.db
 | `--log-format`   | `MAGPIE_LOG_FORMAT`    | `json`                           |
 | `--log-level`    | `MAGPIE_LOG_LEVEL`     | `info`                           |
 
-### Household membership
+### Households
 
-Have each new user sign in once. Magpie creates their local account and
-shows a pending page with their user ID. Until an operator assigns them
-to a household, they can't browse or make changes. Existing memberships
-are kept.
+Each new user gets their own household the first time they sign in, named
+after them, and can start using Magpie right away. Anyone the proxy lets
+in can browse the catalog and edit shared titles, so limit who can sign in
+there. Members can't change households themselves; an operator does it.
 
 Run these commands locally on the host with the database, as the same user
 as the server. Each command requires the path of an existing database on
-the command line, and applies any pending migrations to it. `users` lists
-local user IDs and current household IDs (or `pending`):
+the command line, and applies any pending migrations to it. Changes show
+up the next time a page loads.
 
 ```sh
 magpie admin users /var/lib/magpie/magpie.db
 magpie admin households /var/lib/magpie/magpie.db
-magpie admin create-household /var/lib/magpie/magpie.db 'North Shelf'
+magpie admin rename-household /var/lib/magpie/magpie.db 2 'North Shelf'
+```
+
+`users` and `households` list the IDs the other commands take. Identify
+people by email or subject, since a name may not be verified.
+
+To put someone and everything they've added into another household, merge
+theirs into it:
+
+```sh
+magpie admin merge-households /var/lib/magpie/magpie.db 3 2 MERGE
+```
+
+This moves household `3`'s members, copies, wishlist entries, and import
+lines into household `2`, then deletes household `3`. If both queued the
+same import line, household `2`'s is kept. It needs the literal `MERGE`,
+because Magpie doesn't record who came from where.
+
+To move one person and leave the collection behind, use `assign` with
+their user ID and the destination household:
+
+```sh
 magpie admin assign /var/lib/magpie/magpie.db 5 2
 ```
 
-In the example, `5` is the user's local ID and `2` is the destination
-household ID. Use the IDs from your database, not a name or email. Identify
-people by email or subject, since a name may not be verified.
-`assign` also reassigns existing members. After assignment, the user can
-reload the pending page and enter the catalog without signing in again.
-
-For local development, `just run` starts the server with `--dev-user dev`.
-Open `http://127.0.0.1:8080` once to create the `dev:dev` account, then
-run `just build` in a second terminal. Use `tmp/magpie admin` with
-`dev/magpie.db` in the commands above to create a household and assign the
-dev user. Reload the browser to enter the catalog.
-
-### Catalog maintenance
-
-Only a local operator can transfer a copy or delete a shared title:
+To split a household, create a new one, assign people to it, and transfer
+what's theirs. `collection` lists a household's copy and wishlist IDs:
 
 ```sh
-magpie admin transfer-copy /var/lib/magpie/magpie.db 12 2
+magpie admin create-household /var/lib/magpie/magpie.db 'South Shelf'
+magpie admin assign /var/lib/magpie/magpie.db 5 4
+magpie admin collection /var/lib/magpie/magpie.db 2
+magpie admin transfer-copy /var/lib/magpie/magpie.db 12 4
+magpie admin transfer-wish /var/lib/magpie/magpie.db 8 4
+```
+
+Transfers don't change a copy's format, notes, or ripped status, or a
+wishlist entry's details.
+
+### Deleting a shared title
+
+Only a local operator can delete a shared title:
+
+```sh
 magpie admin delete-item /var/lib/magpie/magpie.db 7 DELETE
 ```
 
-The first command moves copy `12` to household `2` without changing its
-format, notes, or ripped status. Item IDs appear in their URLs (`/items/7`),
-and copy IDs appear in their owners' edit URLs (`/copies/12/edit`). To find
-copy IDs for a title directly in SQLite, open the database read-only and
-run `SELECT id, household_id, format FROM copies WHERE item_id = 7;`.
-The second command needs the literal `DELETE` and removes item `7` and
-**every household's copies and wishlist entries** for that title.
+It needs the literal `DELETE` and removes item `7` and **every household's
+copies and wishlist entries** for that title. Item IDs appear in their
+URLs (`/items/7`).
 
 ## Looking things up
 

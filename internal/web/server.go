@@ -64,10 +64,7 @@ func New(cfg Config) (http.Handler, error) {
 		http.FileServer(http.FS(fsx.NoListFS{FS: static}))).ServeHTTP)
 
 	r.Group(func(r *httpx.Router) {
-		r.Use(s.identity)
-		r.Handle("GET /household", s.householdPage)
-
-		r.Use(s.requireHousehold, parseForm)
+		r.Use(s.identity, parseForm)
 		r.Handle("GET /{$}", s.home)
 		r.Handle("GET /tools", s.toolsPage)
 		r.Handle("GET /rip-needed", s.ripNeededPage)

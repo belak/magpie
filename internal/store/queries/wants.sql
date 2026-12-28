@@ -19,3 +19,9 @@ SELECT * FROM wants WHERE item_id = ? ORDER BY id;
 
 -- name: ListWantsForItems :many
 SELECT * FROM wants WHERE item_id IN (sqlc.slice('item_ids')) ORDER BY id;
+
+-- name: TransferWant :execrows
+UPDATE wants SET household_id = ? WHERE id = ?;
+
+-- name: MoveWants :exec
+UPDATE wants SET household_id = sqlc.arg(to_id) WHERE household_id = sqlc.arg(from_id);

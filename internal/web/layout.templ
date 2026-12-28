@@ -29,32 +29,28 @@ templ Layout(title, path string, v viewer, version string) {
 							aria-current="page"
 						}
 					>Magpie</a>
-					if v.Household.ID != 0 {
-						<div class="links">
-							<a href="/items/new"
-								if path == "/items/new" || path == "/items" {
-									aria-current="page"
-								}
-							>Add item</a>
-							<a href="/tools"
-								if path == "/tools" {
-									aria-current="page"
-								}
-								if isToolPath(path) {
-									aria-current="location"
-								}
-							>Tools</a>
-						</div>
-					}
+					<div class="links">
+						<a href="/items/new"
+							if path == "/items/new" || path == "/items" {
+								aria-current="page"
+							}
+						>Add item</a>
+						<a href="/tools"
+							if path == "/tools" {
+								aria-current="page"
+							}
+							if isToolPath(path) {
+								aria-current="location"
+							}
+						>Tools</a>
+					</div>
 				</nav>
 			</header>
 			<main>
 				{ children... }
 			</main>
 			<footer class="site">
-				if v.Household.ID != 0 {
-					<span>{ v.Household.Name }</span> ·
-				}
+				<span>{ v.Household.Name }</span> ·
 				<span>magpie { version }</span>
 			</footer>
 		</body>

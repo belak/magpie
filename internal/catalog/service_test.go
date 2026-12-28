@@ -337,3 +337,47 @@ func TestDeleteItemRemovesExternal(t *testing.T) {
 	_, err = svc.ItemByExternalID(t.Context(), "tmdb", "603")
 	assert.IsError(t, err, catalog.ErrNotFound)
 }
+
+func TestEnsureHousehold(t *testing.T) {
+	svc, _ := newService(t)
+	ctx := t.Context()
+	for _, tt := range []struct{ subject, email, name, want string }{
+		{"sub-a", "alex@example.com", "Alex Smith", "Alex Smith"},
+		{"sub-b", "alex@example.com", "Alex Smith", "Alex Smith 2"},
+		{"sub-c", "alex@example.org", "", "alex"},
+		{"sub-d", "", " ", "Household"},
+		{"sub-e", "", "", "Household 2"},
+	} {
+		u, err := svc.EnsureUser(ctx, tt.subject, tt.email, tt.name)
+		assert.NoError(t, err)
+		first, err := svc.EnsureHousehold(ctx, u.ID)
+		assert.NoError(t, err)
+		assert.Equal(t, tt.want, first.Name)
+		again, err := svc.EnsureHousehold(ctx, u.ID)
+		assert.NoError(t, err)
+		assert.Equal(t, first, again)
+	}
+	_, err := svc.EnsureHousehold(ctx, 999)
+	assert.IsError(t, err, catalog.ErrNotFound)
+}
+
+func TestEnsureHouseholdConcurrentFirstRequests(t *testing.T) {
+	svc, _ := newService(t)
+	before, err := svc.Households(t.Context())
+	assert.NoError(t, err)
+	u, err := svc.EnsureUser(t.Context(), "sub-new", "", "New Person")
+	assert.NoError(t, err)
+	errs := make(chan error, 50)
+	for range 50 {
+		go func() {
+			_, err := svc.EnsureHousehold(t.Context(), u.ID)
+			errs <- err
+		}()
+	}
+	for range 50 {
+		assert.NoError(t, <-errs)
+	}
+	after, err := svc.Households(t.Context())
+	assert.NoError(t, err)
+	assert.Equal(t, len(before)+1, len(after))
+}

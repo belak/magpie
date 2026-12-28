@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -176,4 +177,90 @@ func TestAdminRequiresDatabasePath(t *testing.T) {
 	assert.Contains(t, err.Error(), "DB_PATH")
 	_, err = os.Stat(path)
 	assert.True(t, os.IsNotExist(err))
+}
+
+func TestAdminMergeAndSplitHouseholds(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "magpie.db")
+	ctx := t.Context()
+	database, err := store.Open(ctx, path)
+	assert.NoError(t, err)
+	t.Cleanup(func() { _ = database.Close() })
+	svc := catalog.NewService(database, catalog.NewRegistry(movie.New()))
+	var users []catalog.User
+	var ids []string
+	for _, name := range []string{"Alex", "Sam"} {
+		u, err := svc.EnsureUser(ctx, "sub-"+name, "", name)
+		assert.NoError(t, err)
+		h, err := svc.EnsureHousehold(ctx, u.ID)
+		assert.NoError(t, err)
+		users, ids = append(users, u), append(ids, strconv.FormatInt(h.ID, 10))
+		_, err = svc.CreateItem(ctx, catalog.ItemInput{Kind: "movie", Title: name + " movie"},
+			[]catalog.CopyInput{{HouseholdID: h.ID, Format: "DVD"}}, []catalog.WantInput{{HouseholdID: h.ID}})
+		assert.NoError(t, err)
+		// Both queue one shared line, and one of their own.
+		for _, key := range []string{"shared", name} {
+			_, err = database.ExecContext(ctx, `INSERT INTO import_lines
+				(household_id, kind, title, dedup_key, reason) VALUES (?, 'movie', ?, ?, ?)`, h.ID, key, key, name)
+			assert.NoError(t, err)
+		}
+	}
+	alex, sam := ids[0], ids[1]
+
+	for _, args := range [][]string{{alex, alex, "MERGE"}, {sam, "999", "MERGE"}, {"999", alex, "MERGE"}, {sam, alex, "yes"}, {sam, alex}} {
+		_, err := runAdmin(t, append([]string{"merge-households", path}, args...)...)
+		assert.Error(t, err)
+	}
+	houses, err := svc.Households(ctx)
+	assert.NoError(t, err)
+	assert.Equal(t, 2, len(houses))
+
+	_, err = runAdmin(t, "merge-households", path, sam, alex, "MERGE")
+	assert.NoError(t, err)
+	out, err := runAdmin(t, "households", path)
+	assert.NoError(t, err)
+	assert.Equal(t, alex+"\t\"Alex\"\n", out)
+	members, err := svc.Users(ctx)
+	assert.NoError(t, err)
+	assert.Equal(t, *members[0].HouseholdID, *members[1].HouseholdID)
+	out, err = runAdmin(t, "collection", path, alex)
+	assert.NoError(t, err)
+	for _, want := range []string{
+		"copy\t1\t\"Alex movie\"\t\"DVD\"", "copy\t2\t\"Sam movie\"\t\"DVD\"",
+		"wish\t1\t\"Alex movie\"", "wish\t2\t\"Sam movie\"",
+	} {
+		assert.Contains(t, out, want)
+	}
+	var lines, shared int
+	assert.NoError(t, database.QueryRowContext(ctx, `SELECT count(*),
+		sum(dedup_key = 'shared' AND reason = 'Alex') FROM import_lines`).Scan(&lines, &shared))
+	assert.Equal(t, 3, lines)
+	assert.Equal(t, 1, shared)
+
+	// Split Sam back out.
+	_, err = runAdmin(t, "rename-household", path, alex, "The Smiths")
+	assert.NoError(t, err)
+	out, err = runAdmin(t, "create-household", path, "Sam")
+	assert.NoError(t, err)
+	split, _, _ := strings.Cut(out, "\t")
+	for _, args := range [][]string{
+		{"assign", path, strconv.FormatInt(users[1].ID, 10), split},
+		{"transfer-copy", path, "2", split},
+		{"transfer-wish", path, "2", split},
+	} {
+		_, err := runAdmin(t, args...)
+		assert.NoError(t, err)
+	}
+	out, err = runAdmin(t, "collection", path, split)
+	assert.NoError(t, err)
+	assert.Contains(t, out, "copy\t2\t")
+	assert.Contains(t, out, "wish\t2\t")
+	out, err = runAdmin(t, "collection", path, alex)
+	assert.NoError(t, err)
+	assert.NotContains(t, out, "Sam movie")
+
+	_, err = runAdmin(t, "rename-household", path, split, "The Smiths")
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "taken")
+	_, err = runAdmin(t, "transfer-wish", path, "999", split)
+	assert.IsError(t, err, catalog.ErrNotFound)
 }

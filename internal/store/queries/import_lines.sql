@@ -31,3 +31,7 @@ DELETE FROM import_lines WHERE household_id = ? AND state IN (sqlc.slice('states
 
 -- name: DeleteImportLines :execrows
 DELETE FROM import_lines WHERE household_id = ?;
+
+-- name: MoveImportLines :exec
+UPDATE OR IGNORE import_lines SET household_id = sqlc.arg(to_id)
+WHERE household_id = sqlc.arg(from_id);

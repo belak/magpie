@@ -9,6 +9,12 @@ Physical location is independent of ownership.
 
 ## Policy
 
+**Changed 2026-12-28:** new users now get their own household on first
+sign-in instead of waiting for an operator, so the pending page is gone.
+Operators can also rename and merge households and transfer wishlist
+entries. The README has the current behavior; the rest of this plan is as
+first written.
+
 | Action | Who can do it |
 | --- | --- |
 | Browse the catalog and see who owns a copy | Any assigned member |

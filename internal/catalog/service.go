@@ -153,6 +153,108 @@ func (s *Service) SetUserHousehold(ctx context.Context, userID, householdID int6
 	return nil
 }
 
+// EnsureHousehold gives a user without a household one of their own, named
+// after them. A user who already has one keeps it.
+func (s *Service) EnsureHousehold(ctx context.Context, userID int64) (Household, error) {
+	var out Household
+	err := s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
+		user, err := q.GetUser(ctx, userID)
+		if err != nil {
+			return notFound(err, "get user")
+		}
+		if user.HouseholdID != nil {
+			row, err := q.GetHousehold(ctx, *user.HouseholdID)
+			if err != nil {
+				return notFound(err, "get household")
+			}
+			out = Household{ID: row.ID, Name: row.Name}
+			return nil
+		}
+
+		base := defaultHouseholdName(user)
+		row, err := q.CreateHousehold(ctx, base)
+		for n := 2; store.IsUniqueViolation(err); n++ {
+			row, err = q.CreateHousehold(ctx, fmt.Sprintf("%s %d", base, n))
+		}
+		if err != nil {
+			return fmt.Errorf("create household: %w", err)
+		}
+		if _, err := q.SetUserHousehold(ctx, db.SetUserHouseholdParams{HouseholdID: &row.ID, ID: userID}); err != nil {
+			return fmt.Errorf("set user household: %w", err)
+		}
+		out = Household{ID: row.ID, Name: row.Name}
+		return nil
+	})
+	return out, err
+}
+
+// defaultHouseholdName is the user's name, or the part of their email
+// before the @, since every member can see it.
+func defaultHouseholdName(user db.User) string {
+	if name := strings.TrimSpace(user.Name); name != "" {
+		return name
+	}
+	local, _, _ := strings.Cut(user.Email, "@")
+	if local = strings.TrimSpace(local); local != "" {
+		return local
+	}
+	return "Household"
+}
+
+// RenameHousehold changes a household's name. It is for local operators.
+func (s *Service) RenameHousehold(ctx context.Context, id int64, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return &ValidationError{Field: "name", Message: "a name is required"}
+	}
+	n, err := db.New(s.db).RenameHousehold(ctx, db.RenameHouseholdParams{Name: name, ID: id})
+	if store.IsUniqueViolation(err) {
+		return &ValidationError{Field: "name", Message: "that name is taken"}
+	}
+	if err != nil {
+		return fmt.Errorf("rename household: %w", err)
+	}
+	if n == 0 {
+		return &ValidationError{Field: "household", Message: "unknown household"}
+	}
+	return nil
+}
+
+// MergeHouseholds moves everything from one household into another, then
+// deletes the first. A line queued by both keeps the destination's version.
+// It is for local operators.
+func (s *Service) MergeHouseholds(ctx context.Context, from, to int64) error {
+	if from == to {
+		return &ValidationError{Field: "household", Message: "pick two different households"}
+	}
+	return s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
+		for _, id := range []int64{from, to} {
+			if err := s.checkHousehold(ctx, q, id); err != nil {
+				return err
+			}
+		}
+		if err := q.MoveUsers(ctx, db.MoveUsersParams{ToID: &to, FromID: &from}); err != nil {
+			return fmt.Errorf("move users: %w", err)
+		}
+		if err := q.MoveCopies(ctx, db.MoveCopiesParams{ToID: to, FromID: from}); err != nil {
+			return fmt.Errorf("move copies: %w", err)
+		}
+		if err := q.MoveWants(ctx, db.MoveWantsParams{ToID: to, FromID: from}); err != nil {
+			return fmt.Errorf("move wants: %w", err)
+		}
+		if err := q.MoveImportLines(ctx, db.MoveImportLinesParams{ToID: to, FromID: from}); err != nil {
+			return fmt.Errorf("move import lines: %w", err)
+		}
+		if _, err := q.DeleteImportLines(ctx, from); err != nil {
+			return fmt.Errorf("delete duplicate import lines: %w", err)
+		}
+		if _, err := q.DeleteHousehold(ctx, from); err != nil {
+			return fmt.Errorf("delete household: %w", err)
+		}
+		return nil
+	})
+}
+
 func userFromRow(row db.User) User {
 	return User{
 		ID: row.ID, Subject: row.Subject, Email: row.Email, Name: row.Name,
@@ -410,6 +512,23 @@ func (s *Service) GetWant(ctx context.Context, id int64) (Want, error) {
 		return Want{}, notFound(err, "get want")
 	}
 	return wantFromRow(row), nil
+}
+
+// TransferWant changes only the owner of a wishlist entry. It is for local
+// operators.
+func (s *Service) TransferWant(ctx context.Context, id, householdID int64) error {
+	q := db.New(s.db)
+	if err := s.checkHousehold(ctx, q, householdID); err != nil {
+		return err
+	}
+	n, err := q.TransferWant(ctx, db.TransferWantParams{ID: id, HouseholdID: householdID})
+	if err != nil {
+		return fmt.Errorf("transfer want: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // UpdateWant edits a wishlist entry in the given household without moving it.

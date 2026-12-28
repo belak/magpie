@@ -32,7 +32,7 @@ func newAdminCommand(rootFlags *ff.FlagSet, out io.Writer) *ff.Command {
 					return err
 				}
 				defer database.Close()
-				return exec(ctx, catalog.NewService(database, nil), args[1:])
+				return exec(ctx, catalog.NewService(database, catalog.NewRegistry()), args[1:])
 			},
 		}
 	}
@@ -81,6 +81,20 @@ func newAdminCommand(rootFlags *ff.FlagSet, out io.Writer) *ff.Command {
 					}
 					return svc.SetUserHousehold(ctx, uid, hid)
 				}),
+			command("rename-household", " HOUSEHOLD_ID NAME", "rename a household", 2,
+				func(ctx context.Context, svc *catalog.Service, args []string) error {
+					id, err := adminID("household", args[0])
+					if err != nil {
+						return err
+					}
+					return svc.RenameHousehold(ctx, id, args[1])
+				}),
+			command("merge-households", " FROM_ID INTO_ID MERGE", "move everything into another household and delete the first", 3, mergeHouseholds),
+			command("collection", " HOUSEHOLD_ID", "list a household's copies and wishlist entries with their IDs", 1,
+				func(ctx context.Context, svc *catalog.Service, args []string) error {
+					return listCollection(ctx, svc, out, args[0])
+				}),
+			command("transfer-wish", " WISH_ID HOUSEHOLD_ID", "move a wishlist entry to another household", 2, transferWish),
 			command("transfer-copy", " COPY_ID HOUSEHOLD_ID", "move a copy to another household", 2, transferCopy),
 			command("delete-item", " ITEM_ID DELETE", "delete a shared title and all its copies and wishlist entries", 2, deleteItem),
 		},
@@ -127,6 +141,73 @@ func transferCopy(ctx context.Context, svc *catalog.Service, args []string) erro
 		return err
 	}
 	return svc.TransferCopy(ctx, id, hid)
+}
+
+func transferWish(ctx context.Context, svc *catalog.Service, args []string) error {
+	id, err := adminID("wish", args[0])
+	if err != nil {
+		return err
+	}
+	hid, err := adminID("household", args[1])
+	if err != nil {
+		return err
+	}
+	return svc.TransferWant(ctx, id, hid)
+}
+
+func mergeHouseholds(ctx context.Context, svc *catalog.Service, args []string) error {
+	if args[2] != "MERGE" {
+		return fmt.Errorf("pass MERGE to confirm moving everything and deleting the first household")
+	}
+	from, err := adminID("household", args[0])
+	if err != nil {
+		return err
+	}
+	to, err := adminID("household", args[1])
+	if err != nil {
+		return err
+	}
+	return svc.MergeHouseholds(ctx, from, to)
+}
+
+func listCollection(ctx context.Context, svc *catalog.Service, out io.Writer, rawID string) error {
+	id, err := adminID("household", rawID)
+	if err != nil {
+		return err
+	}
+	if _, err := svc.Household(ctx, id); err != nil {
+		return err
+	}
+	views, err := svc.Search(ctx, catalog.SearchQuery{})
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintln(out, "TYPE\tID\tTITLE\tFORMAT\tDETAILS"); err != nil {
+		return err
+	}
+	row := func(kind string, id int64, title, format string, details []byte) error {
+		_, err := fmt.Fprintf(out, "%s\t%d\t%q\t%q\t%s\n", kind, id, title, format, details)
+		return err
+	}
+	for _, v := range views {
+		for _, c := range v.Copies {
+			if c.HouseholdID != id {
+				continue
+			}
+			if err := row("copy", c.ID, v.Item.Title, c.Format, c.Details); err != nil {
+				return err
+			}
+		}
+		for _, w := range v.Wants {
+			if w.HouseholdID != id {
+				continue
+			}
+			if err := row("wish", w.ID, v.Item.Title, w.Format, w.Details); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func deleteItem(ctx context.Context, svc *catalog.Service, args []string) error {
