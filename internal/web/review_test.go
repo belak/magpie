@@ -41,6 +41,29 @@ func TestFilteredListIsNotCappedAt50(t *testing.T) {
 	assert.NotContains(t, body, "Movie 54")
 }
 
+func TestTextSearchSortsBySortTitle(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	titles := []string{
+		"Austin Powers: International Man of Mystery",
+		"Austin Powers: The Spy Who Shagged Me",
+		"Austin Powers in Goldmember",
+	}
+	for i, title := range titles {
+		_, err := svc.CreateItem(t.Context(), catalog.ItemInput{
+			Kind: "movie", Title: title, SortTitle: fmt.Sprintf("Austin Powers %d", i+1),
+		}, nil, nil)
+		assert.NoError(t, err)
+	}
+
+	body := get(srv, "/?q=austin+powers", "sub-kaleb").Body.String()
+	last := -1
+	for _, title := range titles {
+		at := strings.Index(body, title)
+		assert.True(t, at > last, "%q is missing or out of order", title)
+		last = at
+	}
+}
+
 func TestEmptySearchListsEverything(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	for i := range 1005 {

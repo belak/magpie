@@ -61,8 +61,8 @@ func (r searchResult) clearFiltersURL() templ.SafeURL {
 	return templ.SafeURL("/?" + url.Values{"q": {r.Text}}.Encode())
 }
 
-// textSearchLimit caps text searches to the best matches. Lists without
-// search text show everything.
+// textSearchLimit caps text searches to the best matches, which are then
+// shown by sort title. Lists without search text show everything.
 const textSearchLimit = 50
 
 type searchForm struct {
@@ -146,6 +146,12 @@ func (s *server) search(r *http.Request, form searchForm) (searchResult, error) 
 	if form.Text != "" && len(views) > textSearchLimit {
 		res.Truncated = true
 		views = views[:textSearchLimit]
+	}
+	if form.Text != "" {
+		// Sort after truncating so the cap still keeps the best matches.
+		slices.SortStableFunc(views, func(a, b catalog.ItemView) int {
+			return strings.Compare(strings.ToLower(a.Item.SortTitle), strings.ToLower(b.Item.SortTitle))
+		})
 	}
 
 	for _, v := range views {
