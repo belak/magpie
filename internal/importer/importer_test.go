@@ -84,7 +84,7 @@ func (f *fixture) queue(t *testing.T, l Line) int64 {
 	n, err := f.im.Add(t.Context(), f.home, "movie", "DVD", true, []Line{l})
 	assert.NoError(t, err)
 	assert.Equal(t, 1, n)
-	entries, err := f.im.Entries(t.Context())
+	entries, err := f.im.Entries(t.Context(), f.home)
 	assert.NoError(t, err)
 	return entries[len(entries)-1].ID
 }
@@ -98,7 +98,7 @@ func (f *fixture) step(t *testing.T) bool {
 
 func (f *fixture) entry(t *testing.T, id int64) Entry {
 	t.Helper()
-	e, err := f.im.Entry(t.Context(), id)
+	e, err := f.im.Entry(t.Context(), f.home, id)
 	assert.NoError(t, err)
 	return e
 }
@@ -228,7 +228,7 @@ func TestConfirm(t *testing.T) {
 	id := f.queue(t, Line{Year: year(2001), Title: "Harry Potter 1: The Sorcerer's Stone"})
 	assert.True(t, f.step(t))
 
-	e, err := f.im.Confirm(t.Context(), f.entry(t, id), *f.entry(t, id).Match)
+	e, err := f.im.Confirm(t.Context(), f.home, id, nil)
 	assert.NoError(t, err)
 	assert.Equal(t, StateAdded, e.State)
 	got := f.entry(t, id)
@@ -261,7 +261,7 @@ func TestConfirmExistingItem(t *testing.T) {
 	assert.True(t, ok)
 	assert.False(t, hasCopy)
 	assert.Equal(t, item.ID, existing.ID)
-	e, err = f.im.Confirm(t.Context(), e, *e.Match)
+	e, err = f.im.Confirm(t.Context(), f.home, id, nil)
 	assert.NoError(t, err)
 	assert.Equal(t, StateAdded, e.State)
 	assert.Equal(t, item.ID, *e.ItemID)
@@ -273,7 +273,7 @@ func TestConfirmExistingItem(t *testing.T) {
 	_, hasCopy, _, err = f.im.Existing(t.Context(), e)
 	assert.NoError(t, err)
 	assert.True(t, hasCopy)
-	e, err = f.im.Confirm(t.Context(), e, *e.Match)
+	e, err = f.im.Confirm(t.Context(), f.home, id, nil)
 	assert.NoError(t, err)
 	assert.Equal(t, StateHad, e.State)
 	view, err := f.svc.GetItem(t.Context(), item.ID)
@@ -281,17 +281,79 @@ func TestConfirmExistingItem(t *testing.T) {
 	assert.Equal(t, 2, len(view.Copies))
 }
 
-func TestSkipAndMarkAdded(t *testing.T) {
+func TestMatcherDoesNotOverwriteHandledLine(t *testing.T) {
 	f := newFixture(t)
-	item, err := f.svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "The Matrix"}, nil, nil)
-	assert.NoError(t, err)
-	id := f.queue(t, Line{Year: year(1999), Title: "The Matrix"})
+	ctx := t.Context()
+	id := f.queue(t, Line{Year: year(1993), Title: "The Firm"})
+	pending := f.entry(t, id)
+	assert.NoError(t, f.im.Skip(ctx, f.home, id))
 
-	assert.NoError(t, f.im.Skip(t.Context(), f.entry(t, id)))
+	proposal := match("37233", "The Firm", "1993", "")
+	pending.State, pending.Match = StateProposed, &proposal
+	assert.NoError(t, f.m.save(ctx, pending, 0, time.Time{}))
+	assert.Equal(t, StateSkipped, f.entry(t, id).State)
+}
+
+func TestImportRollsBackCatalogWriteWhenQueueUpdateFails(t *testing.T) {
+	for _, existing := range []bool{false, true} {
+		name := "new title"
+		if existing {
+			name = "existing title"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			ctx := t.Context()
+			proposal := match("37233", "The Firm", "1993", "")
+			if existing {
+				_, err := f.svc.CreateItem(ctx, catalog.ItemInput{
+					Kind: "movie", Title: "The Firm",
+					External: &catalog.ExternalRef{Provider: proposal.Provider, ID: proposal.ID},
+				}, nil, nil)
+				assert.NoError(t, err)
+			}
+			id := f.queue(t, Line{Year: year(1993), Title: "The Firm"})
+			_, err := f.im.cfg.DB.ExecContext(ctx, `
+				CREATE TRIGGER reject_added BEFORE UPDATE OF state ON import_lines
+				WHEN NEW.state = 'added' BEGIN SELECT RAISE(ABORT, 'queue update rejected'); END;
+			`)
+			assert.NoError(t, err)
+
+			if existing {
+				_, err = f.im.Confirm(ctx, f.home, id, &proposal)
+			} else {
+				err = f.im.AddManual(ctx, f.home, id,
+					catalog.ItemInput{Kind: "movie", Title: "The Firm"},
+					[]catalog.CopyInput{{Format: "DVD"}})
+			}
+			assert.Error(t, err)
+			assert.Contains(t, err.Error(), "queue update rejected")
+			assert.Equal(t, StatePending, f.entry(t, id).State)
+			views, err := f.svc.Search(ctx, catalog.SearchQuery{})
+			assert.NoError(t, err)
+			if existing {
+				assert.Equal(t, 1, len(views))
+				assert.Equal(t, 0, len(views[0].Copies))
+			} else {
+				assert.Equal(t, 0, len(views))
+			}
+		})
+	}
+}
+
+func TestSkipAndAddManual(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	id := f.queue(t, Line{Year: year(1999), Title: "The Matrix"})
+	assert.NoError(t, f.im.Skip(ctx, f.home, id))
 	assert.Equal(t, StateSkipped, f.entry(t, id).State)
 
-	assert.NoError(t, f.im.MarkAdded(t.Context(), f.entry(t, id), item.ID))
+	in := catalog.ItemInput{Kind: "movie", Title: "The Matrix"}
+	copies := []catalog.CopyInput{{HouseholdID: f.other, Format: "DVD"}}
+	assert.NoError(t, f.im.AddManual(ctx, f.home, id, in, copies))
 	got := f.entry(t, id)
 	assert.Equal(t, StateAdded, got.State)
-	assert.Equal(t, item.ID, *got.ItemID)
+	view, err := f.svc.GetItem(ctx, *got.ItemID)
+	assert.NoError(t, err)
+	assert.Equal(t, "The Matrix", view.Item.Title)
+	assert.Equal(t, f.home, view.Copies[0].HouseholdID)
 }

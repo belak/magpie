@@ -88,14 +88,12 @@ func (s *server) importKind(name string) (catalog.Kind, bool) {
 	return nil, false
 }
 
-// importLine loads an import line by ID; ok is false when there's no such
-// line or import is off.
-func (s *server) importLine(r *http.Request, id int64) (importer.Entry, bool) {
-	if s.cfg.Import == nil || id == 0 {
-		return importer.Entry{}, false
+// importLine loads a line from the signed-in household's queue.
+func (s *server) importLine(r *http.Request, id int64) (importer.Entry, error) {
+	if s.cfg.Import == nil || id <= 0 {
+		return importer.Entry{}, catalog.ErrNotFound
 	}
-	e, err := s.cfg.Import.Entry(r.Context(), id)
-	return e, err == nil
+	return s.cfg.Import.Entry(r.Context(), viewerFrom(r.Context()).Household.ID, id)
 }
 
 func (s *server) importData(r *http.Request, kindName string) (importPageData, bool, error) {
@@ -103,7 +101,7 @@ func (s *server) importData(r *http.Request, kindName string) (importPageData, b
 	if !ok {
 		return importPageData{}, false, nil
 	}
-	entries, err := s.cfg.Import.Entries(r.Context())
+	entries, err := s.cfg.Import.Entries(r.Context(), viewerFrom(r.Context()).Household.ID)
 	if err != nil {
 		return importPageData{}, false, err
 	}
@@ -248,22 +246,39 @@ func (s *server) importConfirm(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	var confirmed, failed int
+	ctx := r.Context()
+	householdID := viewerFrom(ctx).Household.ID
+	ids := make([]int64, 0, len(r.PostForm["line"]))
 	for _, raw := range r.PostForm["line"] {
-		e, ok := s.importLine(r, parseID(raw))
-		if !ok || e.State != importer.StateProposed || e.Match == nil {
-			continue
+		if id := parseID(raw); id > 0 {
+			ids = append(ids, id)
 		}
-		if _, err := s.cfg.Import.Confirm(r.Context(), e, *e.Match); err != nil {
-			s.cfg.Logger.Warn("import confirm failed", slogx.String("line", raw), slogx.Err(err))
-			if err := s.cfg.Import.NoMatch(r.Context(), e, "Couldn't add the match: "+err.Error()); err != nil {
+	}
+	proposals, err := s.cfg.Import.ProposedIDs(ctx, householdID, ids)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	var confirmed, failed int
+	for _, id := range proposals {
+		_, err := s.cfg.Import.Confirm(ctx, householdID, id, nil)
+		switch {
+		case err == nil:
+			confirmed++
+		case errors.Is(err, catalog.ErrNotFound):
+			continue
+		default:
+			s.cfg.Logger.Warn("import confirm failed", slogx.Int64("line", id), slogx.Err(err))
+			err := s.cfg.Import.NoMatch(ctx, householdID, id, "Couldn't add the match: "+err.Error())
+			if errors.Is(err, catalog.ErrNotFound) {
+				continue
+			}
+			if err != nil {
 				s.fail(w, r, err)
 				return
 			}
 			failed++
-			continue
 		}
-		confirmed++
 	}
 	q := url.Values{"confirmed": {strconv.Itoa(confirmed)}}
 	if failed > 0 {
@@ -276,9 +291,9 @@ func (s *server) importConfirm(w http.ResponseWriter, r *http.Request) {
 // when that match is already in the catalog: the line's copy goes on the
 // existing item.
 func (s *server) importConfirmOne(w http.ResponseWriter, r *http.Request) {
-	e, ok := s.importLine(r, parseID(r.PathValue("id")))
-	if !ok {
-		http.NotFound(w, r)
+	e, err := s.importLine(r, parseID(r.PathValue("id")))
+	if err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	lookup, ok := s.cfg.Import.Lookup(e.Kind)
@@ -303,7 +318,8 @@ func (s *server) importConfirmOne(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, lookup.ProviderLabel()+" didn't answer. Go back and try again.", http.StatusBadGateway)
 		return
 	}
-	if _, err := s.cfg.Import.Confirm(r.Context(), e, m); err != nil {
+	householdID := viewerFrom(r.Context()).Household.ID
+	if _, err := s.cfg.Import.Confirm(r.Context(), householdID, e.ID, &m); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -315,7 +331,7 @@ func (s *server) importClearFinished(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	n, err := s.cfg.Import.ClearFinished(r.Context())
+	n, err := s.cfg.Import.ClearFinished(r.Context(), viewerFrom(r.Context()).Household.ID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -329,8 +345,9 @@ func (s *server) importClear(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	householdID := viewerFrom(r.Context()).Household.ID
 	if r.PostFormValue("confirm") != "yes" {
-		entries, err := s.cfg.Import.Entries(r.Context())
+		entries, err := s.cfg.Import.Entries(r.Context(), householdID)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -347,7 +364,7 @@ func (s *server) importClear(w http.ResponseWriter, r *http.Request) {
 		})))
 		return
 	}
-	n, err := s.cfg.Import.Clear(r.Context())
+	n, err := s.cfg.Import.Clear(r.Context(), householdID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -356,12 +373,12 @@ func (s *server) importClear(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) importSkip(w http.ResponseWriter, r *http.Request) {
-	e, ok := s.importLine(r, parseID(r.PathValue("id")))
-	if !ok {
+	if s.cfg.Import == nil {
 		http.NotFound(w, r)
 		return
 	}
-	if err := s.cfg.Import.Skip(r.Context(), e); err != nil {
+	householdID := viewerFrom(r.Context()).Household.ID
+	if err := s.cfg.Import.Skip(r.Context(), householdID, parseID(r.PathValue("id"))); err != nil {
 		s.fail(w, r, err)
 		return
 	}

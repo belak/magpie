@@ -109,7 +109,7 @@ func TestImportKindSwitchDoesNotQueueLines(t *testing.T) {
 	assert.Contains(t, body, `name="ripped" checked`)
 	assert.Contains(t, body, "Check the column order before queuing them.")
 	assert.NotContains(t, body, " selected>")
-	entries, err := imports.Entries(t.Context())
+	entries, err := imports.Entries(t.Context(), 1)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(entries))
 }
@@ -131,7 +131,7 @@ func TestImportPaste(t *testing.T) {
 	// The paste's settings stay for the next one.
 	assert.Contains(t, body, `<option value="Blu-ray" selected>`)
 
-	entries, err := imports.Entries(t.Context())
+	entries, err := imports.Entries(t.Context(), 1)
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(entries))
 	assert.Equal(t, "Blu-ray", entries[0].Format)
@@ -154,6 +154,11 @@ func queueAndMatch(t *testing.T, imports *importer.Importer, text string) []impo
 	_, err := imports.Add(t.Context(), 1, "movie", "DVD", false, lines)
 	assert.NoError(t, err)
 
+	return matchQueues(t, imports, 1)[1]
+}
+
+func matchQueues(t *testing.T, imports *importer.Importer, households ...int64) map[int64][]importer.Entry {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {
@@ -166,14 +171,18 @@ func queueAndMatch(t *testing.T, imports *importer.Importer, text string) []impo
 	}()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		entries, err := imports.Entries(t.Context())
-		assert.NoError(t, err)
+		queues := make(map[int64][]importer.Entry, len(households))
 		pending := false
-		for _, e := range entries {
-			pending = pending || e.State == importer.StatePending
+		for _, householdID := range households {
+			entries, err := imports.Entries(t.Context(), householdID)
+			assert.NoError(t, err)
+			queues[householdID] = entries
+			for _, e := range entries {
+				pending = pending || e.State == importer.StatePending
+			}
 		}
 		if !pending {
-			return entries
+			return queues
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -204,7 +213,7 @@ func TestImportConfirm(t *testing.T) {
 	assert.Equal(t, "/import?confirmed=1", rec.Header().Get("Location"))
 	assert.Contains(t, get(srv, "/import?confirmed=1", "sub-kaleb").Body.String(), "Added 1 line.")
 
-	got, err := imports.Entry(t.Context(), entries[0].ID)
+	got, err := imports.Entry(t.Context(), 1, entries[0].ID)
 	assert.NoError(t, err)
 	assert.Equal(t, importer.StateAdded, got.State)
 	view, err := svc.GetItem(t.Context(), *got.ItemID)
@@ -213,7 +222,7 @@ func TestImportConfirm(t *testing.T) {
 	assert.Equal(t, int64(1993), *view.Item.Year)
 	assert.Equal(t, "DVD", view.Copies[0].Format)
 
-	got, err = imports.Entry(t.Context(), entries[1].ID)
+	got, err = imports.Entry(t.Context(), 1, entries[1].ID)
 	assert.NoError(t, err)
 	assert.Equal(t, importer.StateProposed, got.State)
 }
@@ -275,7 +284,7 @@ func TestImportEditProposed(t *testing.T) {
 	})
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
 	assert.Equal(t, "/import", rec.Header().Get("Location"))
-	got, err := imports.Entry(t.Context(), e.ID)
+	got, err := imports.Entry(t.Context(), 1, e.ID)
 	assert.NoError(t, err)
 	assert.Equal(t, importer.StateAdded, got.State)
 	view, err := svc.GetItem(t.Context(), *got.ItemID)
@@ -283,6 +292,7 @@ func TestImportEditProposed(t *testing.T) {
 	assert.Equal(t, "The Firm (1993)", view.Item.Title)
 	assert.Equal(t, "Firm 1", view.Item.SortTitle)
 	assert.Equal(t, "Blu-ray", view.Copies[0].Format)
+	assert.Equal(t, int64(1), view.Copies[0].HouseholdID)
 }
 
 func TestImportNoMatchAddByHand(t *testing.T) {
@@ -335,6 +345,9 @@ func TestImportOffWithoutImporter(t *testing.T) {
 	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	assert.Equal(t, http.StatusNotFound, get(srv, "/import", "sub-kaleb").Code)
 	assert.Equal(t, http.StatusNotFound, postForm(srv, "/import/1/skip", "sub-kaleb", nil).Code)
+	assert.Equal(t, http.StatusNotFound, postForm(srv, "/items", "sub-kaleb", url.Values{
+		"kind": {"movie"}, "title": {"The Firm"}, "import": {"1"},
+	}).Code)
 	assert.NotContains(t, get(srv, "/", "sub-kaleb").Body.String(), `href="/import"`)
 }
 
@@ -352,7 +365,7 @@ func TestImportClear(t *testing.T) {
 	assert.Equal(t, "/import?cleared=1", rec.Header().Get("Location"))
 	assert.Contains(t, get(srv, "/import?cleared=1", "sub-kaleb").Body.String(),
 		"Removed 1 line from the queue. Items already added stay in the catalog.")
-	left, err := imports.Entries(t.Context())
+	left, err := imports.Entries(t.Context(), 1)
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(left))
 	views, err := svc.Search(t.Context(), catalog.SearchQuery{})
@@ -365,13 +378,13 @@ func TestImportClear(t *testing.T) {
 	assert.Contains(t, page, "2 lines, including any still to match")
 	rec = postForm(srv, "/import/clear", "sub-kaleb", nil)
 	assert.Equal(t, http.StatusOK, rec.Code)
-	left, err = imports.Entries(t.Context())
+	left, err = imports.Entries(t.Context(), 1)
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(left))
 
 	rec = postForm(srv, "/import/clear", "sub-kaleb", url.Values{"confirm": {"yes"}})
 	assert.Equal(t, "/import?cleared=2", rec.Header().Get("Location"))
-	left, err = imports.Entries(t.Context())
+	left, err = imports.Entries(t.Context(), 1)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(left))
 	views, err = svc.Search(t.Context(), catalog.SearchQuery{})

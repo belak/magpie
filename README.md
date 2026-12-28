@@ -48,7 +48,9 @@ just generate  # after editing .sql or .templ files; generated code is committed
 ## Bulk import
 
 Open **Tools → Bulk import** (`/import`) to paste lines from a spreadsheet:
-`year, title` for movies or `year, artist, title` for music. Choose one
+`year, title` for movies or `year, artist, title` for music. Only members
+of your household can see or manage your queue. Confirming a line can
+reuse a shared title, but adds the copy to your household. Choose one
 format and ripped setting for the whole paste. The year is optional,
 though lines without one match far less often. Magpie looks each line up
 in the background and proposes a match when exactly one result has the

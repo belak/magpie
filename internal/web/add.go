@@ -99,12 +99,15 @@ func (s *server) newItemPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if err := s.loadAddImport(r, q, &data); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	data.Title = q.Get("title")
-	// Adding an import line: keep it, and its copy, through lookups.
+	// Keep the import line and its copy settings through lookups.
 	keep := url.Values{}
-	if e, ok := s.importLine(r, parseID(q.Get("import"))); ok {
-		data.Import = &e
-		keep.Set("import", strconv.FormatInt(e.ID, 10))
+	if data.Import != nil {
+		keep.Set("import", strconv.FormatInt(data.Import.ID, 10))
 		for _, k := range []string{"format", "ripped"} {
 			if q.Has(k) {
 				keep.Set(k, q.Get(k))
@@ -145,6 +148,10 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unknown kind.", http.StatusBadRequest)
 		return
 	}
+	if err := s.loadAddImport(r, r.Form, &data); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	in, errs := s.readAddDraft(r, &data)
 	copies, copiesOK := parseCopies(data.Form, data.provisional(), data.Household.ID, data.Copies)
 	if len(errs) > 0 || !copiesOK {
@@ -153,7 +160,13 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	item, err := s.cfg.Catalog.CreateItem(r.Context(), in, copies, nil)
+	var item catalog.Item
+	var err error
+	if data.Import != nil {
+		err = s.cfg.Import.AddManual(r.Context(), data.Household.ID, data.Import.ID, in, copies)
+	} else {
+		item, err = s.cfg.Catalog.CreateItem(r.Context(), in, copies, nil)
+	}
 	if err != nil {
 		errs, ok := formErrorsFor(err)
 		if !ok {
@@ -165,11 +178,6 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if data.Import != nil {
-		// Added from the import: record it and go back to the list.
-		if err := s.cfg.Import.MarkAdded(r.Context(), *data.Import, item.ID); err != nil {
-			s.fail(w, r, err)
-			return
-		}
 		http.Redirect(w, r, "/import", http.StatusSeeOther)
 		return
 	}
@@ -189,6 +197,10 @@ func (s *server) applyItemMatch(w http.ResponseWriter, r *http.Request) {
 	data, ok := s.addForm(r, r.PostFormValue("kind"))
 	if !ok || s.cfg.Lookups[data.Kind.Name()] == nil {
 		http.NotFound(w, r)
+		return
+	}
+	if err := s.loadAddImport(r, r.Form, &data); err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	ref := r.PostFormValue("pick")
@@ -213,7 +225,7 @@ func (s *server) applyItemMatch(w http.ResponseWriter, r *http.Request) {
 // switchItemKind carries only fields shared by every kind.
 func (s *server) switchItemKind(w http.ResponseWriter, r *http.Request, kind string) {
 	data, ok := s.addForm(r, kind)
-	if !ok || r.PostFormValue("import") != "" {
+	if !ok || r.Form.Has("import") {
 		http.NotFound(w, r)
 		return
 	}
@@ -227,12 +239,31 @@ func (s *server) switchItemKind(w http.ResponseWriter, r *http.Request, kind str
 	s.render(w, r, http.StatusOK, s.page(r, "Add an item", addItemForm(data)))
 }
 
+// loadAddImport distinguishes a plain add from a stale or foreign import.
+func (s *server) loadAddImport(r *http.Request, form url.Values, data *itemFormData) error {
+	ids, present := form["import"]
+	if !present {
+		return nil
+	}
+	if len(ids) != 1 {
+		return catalog.ErrNotFound
+	}
+	e, err := s.importLine(r, parseID(ids[0]))
+	if err != nil {
+		return err
+	}
+	if e.Kind != data.Kind.Name() {
+		return catalog.ErrNotFound
+	}
+	data.Import = &e
+	return nil
+}
+
 func (s *server) readAddDraft(r *http.Request, data *itemFormData) (catalog.ItemInput, formErrors) {
 	in, errs := readItemForm(r.PostForm, data)
 	keep := url.Values{}
-	if e, ok := s.importLine(r, parseID(r.PostFormValue("import"))); ok {
-		data.Import = &e
-		keep.Set("import", strconv.FormatInt(e.ID, 10))
+	if data.Import != nil {
+		keep.Set("import", strconv.FormatInt(data.Import.ID, 10))
 		for _, field := range []string{"format", "ripped"} {
 			if value := r.PostFormValue("default_" + field); value != "" {
 				keep.Set(field, value)

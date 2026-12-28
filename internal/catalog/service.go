@@ -16,13 +16,18 @@ import (
 // Service reads and writes the catalog, validating kind data through the
 // registry.
 type Service struct {
-	db    *sql.DB
+	db    db.DBTX
 	kinds *Registry
 }
 
 // NewService builds a Service over an opened, migrated database.
 func NewService(database *sql.DB, kinds *Registry) *Service {
 	return &Service{db: database, kinds: kinds}
+}
+
+// WithTx uses the caller's transaction for catalog reads and writes.
+func (s *Service) WithTx(tx *sql.Tx) *Service {
+	return &Service{db: tx, kinds: s.kinds}
 }
 
 // ItemInput is what a person edits on an item.
@@ -575,7 +580,10 @@ func (s *Service) index(ctx context.Context, tx *sql.Tx, kind Kind, item Item) e
 }
 
 func (s *Service) tx(ctx context.Context, fn func(*sql.Tx, *db.Queries) error) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	if tx, ok := s.db.(*sql.Tx); ok {
+		return fn(tx, db.New(tx))
+	}
+	tx, err := s.db.(*sql.DB).BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
 	}

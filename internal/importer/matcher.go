@@ -113,10 +113,18 @@ func (m *matcher) match(ctx context.Context, row db.ImportLine) error {
 	best, reason := decide(e.Line, matches, m.lookup.ProviderLabel())
 	if best == nil {
 		e.State, e.Reason = StateNoMatch, reason
-		return m.im.save(ctx, e, row.Attempts, time.Time{})
+		return m.save(ctx, e, row.Attempts, time.Time{})
 	}
 	e.State, e.Reason, e.Match = StateProposed, yearNote(e.Line, *best, m.lookup.ProviderLabel()), best
-	return m.im.save(ctx, e, row.Attempts, time.Time{})
+	return m.save(ctx, e, row.Attempts, time.Time{})
+}
+
+func (m *matcher) save(ctx context.Context, e Entry, attempts int64, due time.Time) error {
+	err := save(ctx, db.New(m.im.cfg.DB), e, StatePending, attempts, due)
+	if errors.Is(err, catalog.ErrNotFound) {
+		return nil // The line was cleared or handled during the lookup.
+	}
+	return err
 }
 
 // search looks title up, with the line's artist for music.
@@ -162,10 +170,10 @@ func (m *matcher) failed(ctx context.Context, e Entry, attempts int64, err error
 		slogx.Int64("attempt", attempts), slogx.Err(err))
 	if attempts >= maxAttempts {
 		e.State, e.Reason = StateNoMatch, "Lookups kept failing: "+err.Error()
-		return m.im.save(ctx, e, attempts, time.Time{})
+		return m.save(ctx, e, attempts, time.Time{})
 	}
 	due := now.Add(lineBackoff << (attempts - 1))
-	return m.im.save(ctx, e, attempts, due)
+	return m.save(ctx, e, attempts, due)
 }
 
 // sleep waits for d, a wake, or ctx; it reports false when ctx is done.

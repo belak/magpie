@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -107,22 +108,39 @@ func (im *Importer) Add(ctx context.Context, householdID int64, kind, format str
 	return added, nil
 }
 
-// Entries lists every queued line, oldest first.
-func (im *Importer) Entries(ctx context.Context) ([]Entry, error) {
-	rows, err := db.New(im.cfg.DB).ListImportLines(ctx)
+// Entries lists a household's queued lines, oldest first.
+func (im *Importer) Entries(ctx context.Context, householdID int64) ([]Entry, error) {
+	rows, err := db.New(im.cfg.DB).ListImportLines(ctx, householdID)
 	if err != nil {
 		return nil, fmt.Errorf("list import lines: %w", err)
 	}
-	out := make([]Entry, len(rows))
-	for i, r := range rows {
-		out[i] = entryFromRow(r)
-	}
-	return out, nil
+	return entriesFromRows(rows), nil
 }
 
-// Entry gets one queued line.
-func (im *Importer) Entry(ctx context.Context, id int64) (Entry, error) {
-	row, err := db.New(im.cfg.DB).GetImportLine(ctx, id)
+// ProposedIDs filters the selection to the given household's proposals.
+func (im *Importer) ProposedIDs(ctx context.Context, householdID int64, ids []int64) ([]int64, error) {
+	var own []int64
+	q := db.New(im.cfg.DB)
+	// Bound SQL parameters even for a submission larger than the page shows.
+	for batch := range slices.Chunk(ids, 500) {
+		selected, err := q.ListProposedImportIDs(ctx, db.ListProposedImportIDsParams{
+			HouseholdID: householdID, Ids: batch,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("list import proposals: %w", err)
+		}
+		own = append(own, selected...)
+	}
+	return own, nil
+}
+
+// Entry gets one queued line from the given household.
+func (im *Importer) Entry(ctx context.Context, householdID, id int64) (Entry, error) {
+	return getEntry(ctx, db.New(im.cfg.DB), householdID, id)
+}
+
+func getEntry(ctx context.Context, q *db.Queries, householdID, id int64) (Entry, error) {
+	row, err := q.GetImportLine(ctx, db.GetImportLineParams{ID: id, HouseholdID: householdID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return Entry{}, catalog.ErrNotFound
 	}
@@ -132,16 +150,70 @@ func (im *Importer) Entry(ctx context.Context, id int64) (Entry, error) {
 	return entryFromRow(row), nil
 }
 
-// Confirm adds e as m: a new item from m's values with e's copy, or e's
-// copy on the item already holding m. When e's household already has a
-// copy there, nothing is added and e is marked had.
-func (im *Importer) Confirm(ctx context.Context, e Entry, m catalog.Match) (Entry, error) {
-	state, itemID, err := im.add(ctx, e, m)
+// Confirm adds a household's copy to the matched title, creating it if needed.
+// With a nil match, it uses the line's current proposal. If the household
+// already has a copy, it only marks the line as had.
+func (im *Importer) Confirm(ctx context.Context, householdID, id int64, match *catalog.Match) (Entry, error) {
+	var saved Entry
+	err := im.editEntry(ctx, householdID, id, func(q *db.Queries, svc *catalog.Service, e Entry) error {
+		if match == nil {
+			if e.State != StateProposed || e.Match == nil {
+				return catalog.ErrNotFound
+			}
+			match = e.Match
+		}
+		state, itemID, err := im.add(ctx, svc, e, *match)
+		if err != nil {
+			return err
+		}
+		previous := e.State
+		e.State, e.Reason, e.Match, e.ItemID = state, "", match, &itemID
+		saved = e
+		return save(ctx, q, e, previous, 0, time.Time{})
+	})
+	return saved, err
+}
+
+// AddManual creates a title and records the imported line in one transaction.
+func (im *Importer) AddManual(ctx context.Context, householdID, id int64, in catalog.ItemInput, copies []catalog.CopyInput) error {
+	return im.editEntry(ctx, householdID, id, func(q *db.Queries, svc *catalog.Service, e Entry) error {
+		if in.Kind != e.Kind {
+			return catalog.ErrNotFound
+		}
+		inputs := slices.Clone(copies)
+		for i := range inputs {
+			inputs[i].HouseholdID = householdID
+		}
+		item, err := svc.CreateItem(ctx, in, inputs, nil)
+		if err != nil {
+			return err
+		}
+		previous := e.State
+		e.State, e.Reason, e.ItemID = StateAdded, "", &item.ID
+		return save(ctx, q, e, previous, 0, time.Time{})
+	})
+}
+
+// editEntry checks the household within the transaction that changes the
+// queue and catalog, so a concurrent clear can't invalidate the check.
+func (im *Importer) editEntry(ctx context.Context, householdID, id int64, edit func(*db.Queries, *catalog.Service, Entry) error) error {
+	tx, err := im.cfg.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return e, err
+		return fmt.Errorf("begin import transaction: %w", err)
 	}
-	e.State, e.Reason, e.Match, e.ItemID = state, "", &m, &itemID
-	return e, im.save(ctx, e, 0, time.Time{})
+	defer func() { _ = tx.Rollback() }()
+	q := db.New(tx)
+	e, err := getEntry(ctx, q, householdID, id)
+	if err != nil {
+		return err
+	}
+	if err := edit(q, im.cfg.Catalog.WithTx(tx), e); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit import transaction: %w", err)
+	}
+	return nil
 }
 
 // Existing returns the item already holding e's proposed match, and
@@ -171,47 +243,53 @@ func (im *Importer) Existing(ctx context.Context, e Entry) (item catalog.Item, h
 
 // ClearFinished removes added and already-had lines, returning how many.
 // Their items stay in the catalog.
-func (im *Importer) ClearFinished(ctx context.Context) (int, error) {
-	n, err := db.New(im.cfg.DB).DeleteImportLinesInStates(ctx, []string{StateAdded, StateHad})
+func (im *Importer) ClearFinished(ctx context.Context, householdID int64) (int, error) {
+	n, err := db.New(im.cfg.DB).DeleteImportLinesInStates(ctx, db.DeleteImportLinesInStatesParams{
+		HouseholdID: householdID, States: []string{StateAdded, StateHad},
+	})
 	if err != nil {
 		return 0, fmt.Errorf("clear finished import lines: %w", err)
 	}
 	return int(n), nil
 }
 
-// Clear removes every line, returning how many. Items already added stay
-// in the catalog.
-func (im *Importer) Clear(ctx context.Context) (int, error) {
-	n, err := db.New(im.cfg.DB).DeleteAllImportLines(ctx)
+// Clear removes all of a household's lines. Items stay in the catalog.
+func (im *Importer) Clear(ctx context.Context, householdID int64) (int, error) {
+	n, err := db.New(im.cfg.DB).DeleteImportLines(ctx, householdID)
 	if err != nil {
 		return 0, fmt.Errorf("clear import lines: %w", err)
 	}
 	return int(n), nil
 }
 
-// NoMatch moves e to the no-match list with reason, clearing any
-// proposal.
-func (im *Importer) NoMatch(ctx context.Context, e Entry, reason string) error {
+// NoMatch moves a failed proposal to the no-match list if it is still pending
+// confirmation.
+func (im *Importer) NoMatch(ctx context.Context, householdID, id int64, reason string) error {
+	q := db.New(im.cfg.DB)
+	e, err := getEntry(ctx, q, householdID, id)
+	if err != nil {
+		return err
+	}
+	if e.State != StateProposed {
+		return catalog.ErrNotFound
+	}
 	e.State, e.Reason, e.Match = StateNoMatch, reason, nil
-	return im.save(ctx, e, 0, time.Time{})
+	return save(ctx, q, e, StateProposed, 0, time.Time{})
 }
 
-// Skip marks e skipped.
-func (im *Importer) Skip(ctx context.Context, e Entry) error {
-	e.State = StateSkipped
-	return im.save(ctx, e, 0, time.Time{})
-}
-
-// MarkAdded records that e was added by hand as itemID.
-func (im *Importer) MarkAdded(ctx context.Context, e Entry, itemID int64) error {
-	e.State, e.Reason, e.ItemID = StateAdded, "", &itemID
-	return im.save(ctx, e, 0, time.Time{})
+// Skip marks a household's line skipped.
+func (im *Importer) Skip(ctx context.Context, householdID, id int64) error {
+	return im.editEntry(ctx, householdID, id, func(q *db.Queries, _ *catalog.Service, e Entry) error {
+		previous := e.State
+		e.State = StateSkipped
+		return save(ctx, q, e, previous, 0, time.Time{})
+	})
 }
 
 // add saves m as an item with e's copy, or adds e's copy to the item
 // already holding m. It reports StateHad without adding when e's
 // household already has a copy there.
-func (im *Importer) add(ctx context.Context, e Entry, m catalog.Match) (string, int64, error) {
+func (im *Importer) add(ctx context.Context, svc *catalog.Service, e Entry, m catalog.Match) (string, int64, error) {
 	kind, ok := im.cfg.Kinds[e.Kind]
 	if !ok {
 		return "", 0, fmt.Errorf("import kind %q has no form", e.Kind)
@@ -226,10 +304,10 @@ func (im *Importer) add(ctx context.Context, e Entry, m catalog.Match) (string, 
 	}
 	copyIn := catalog.CopyInput{HouseholdID: e.HouseholdID, Format: e.Format, Details: copyDetails}
 
-	existing, err := im.cfg.Catalog.ItemByExternalID(ctx, m.Provider, m.ID)
+	existing, err := svc.ItemByExternalID(ctx, m.Provider, m.ID)
 	switch {
 	case err == nil:
-		view, err := im.cfg.Catalog.GetItem(ctx, existing.ID)
+		view, err := svc.GetItem(ctx, existing.ID)
 		if err != nil {
 			return "", 0, err
 		}
@@ -238,7 +316,7 @@ func (im *Importer) add(ctx context.Context, e Entry, m catalog.Match) (string, 
 				return StateHad, existing.ID, nil
 			}
 		}
-		if _, err := im.cfg.Catalog.AddCopy(ctx, existing.ID, copyIn); err != nil {
+		if _, err := svc.AddCopy(ctx, existing.ID, copyIn); err != nil {
 			return "", 0, err
 		}
 		return StateAdded, existing.ID, nil
@@ -254,7 +332,7 @@ func (im *Importer) add(ctx context.Context, e Entry, m catalog.Match) (string, 
 	if y, err := strconv.ParseInt(m.Values.Get("year"), 10, 64); err == nil {
 		year = &y
 	}
-	item, err := im.cfg.Catalog.CreateItem(ctx, catalog.ItemInput{
+	item, err := svc.CreateItem(ctx, catalog.ItemInput{
 		Kind: e.Kind, Title: m.Values.Get("title"), Year: year, Details: details,
 		External: &catalog.ExternalRef{Provider: m.Provider, ID: m.ID},
 	}, []catalog.CopyInput{copyIn}, nil)
@@ -264,23 +342,35 @@ func (im *Importer) add(ctx context.Context, e Entry, m catalog.Match) (string, 
 	return StateAdded, item.ID, nil
 }
 
-// save writes e's state, with the attempts so far and when it's next due.
-func (im *Importer) save(ctx context.Context, e Entry, attempts int64, dueAt time.Time) error {
+// save writes e's state if the line still has the previous state.
+func save(ctx context.Context, q *db.Queries, e Entry, previous string, attempts int64, dueAt time.Time) error {
 	var due int64
 	if !dueAt.IsZero() {
 		due = dueAt.Unix()
 	}
 	params := db.UpdateImportLineParams{
-		State: e.State, Reason: e.Reason, Attempts: attempts, DueAt: due, ItemID: e.ItemID, ID: e.ID,
+		State: e.State, Reason: e.Reason, Attempts: attempts, DueAt: due, ItemID: e.ItemID,
+		ID: e.ID, HouseholdID: e.HouseholdID, PreviousState: previous,
 	}
 	if m := e.Match; m != nil {
 		params.MatchProvider, params.MatchID, params.MatchValues = m.Provider, m.ID, m.Values.Encode()
 	}
-	err := db.New(im.cfg.DB).UpdateImportLine(ctx, params)
+	n, err := q.UpdateImportLine(ctx, params)
 	if err != nil {
 		return fmt.Errorf("update import line: %w", err)
 	}
+	if n == 0 {
+		return catalog.ErrNotFound
+	}
 	return nil
+}
+
+func entriesFromRows(rows []db.ImportLine) []Entry {
+	out := make([]Entry, len(rows))
+	for i, row := range rows {
+		out[i] = entryFromRow(row)
+	}
+	return out
 }
 
 func entryFromRow(r db.ImportLine) Entry {
