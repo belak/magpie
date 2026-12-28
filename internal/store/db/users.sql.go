@@ -9,7 +9,41 @@ import (
 	"context"
 )
 
-const setUserHousehold = `-- name: SetUserHousehold :exec
+const listUsers = `-- name: ListUsers :many
+SELECT id, subject, email, name, household_id, created_at FROM users ORDER BY id
+`
+
+func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
+	rows, err := q.db.QueryContext(ctx, listUsers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []User
+	for rows.Next() {
+		var i User
+		if err := rows.Scan(
+			&i.ID,
+			&i.Subject,
+			&i.Email,
+			&i.Name,
+			&i.HouseholdID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setUserHousehold = `-- name: SetUserHousehold :execrows
 UPDATE users SET household_id = ? WHERE id = ?
 `
 
@@ -18,9 +52,12 @@ type SetUserHouseholdParams struct {
 	ID          int64
 }
 
-func (q *Queries) SetUserHousehold(ctx context.Context, arg SetUserHouseholdParams) error {
-	_, err := q.db.ExecContext(ctx, setUserHousehold, arg.HouseholdID, arg.ID)
-	return err
+func (q *Queries) SetUserHousehold(ctx context.Context, arg SetUserHouseholdParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setUserHousehold, arg.HouseholdID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const upsertUser = `-- name: UpsertUser :one
