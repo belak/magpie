@@ -126,3 +126,42 @@ func TestMigrationSplitsTVWants(t *testing.T) {
 	_, err = q.CreateWant(ctx, db.CreateWantParams{ItemID: 3, HouseholdID: 1, Details: "{}"})
 	assert.NoError(t, err)
 }
+
+func TestImportQueriesRequireMatchingHousehold(t *testing.T) {
+	ctx := t.Context()
+	q := db.New(storetest.Open(t))
+	owner, err := q.CreateHousehold(ctx, "Owner")
+	assert.NoError(t, err)
+	other, err := q.CreateHousehold(ctx, "Other")
+	assert.NoError(t, err)
+	_, err = q.AddImportLine(ctx, db.AddImportLineParams{
+		HouseholdID: owner.ID, Kind: "movie", Title: "The Firm", DedupKey: "firm",
+	})
+	assert.NoError(t, err)
+	lines, err := q.ListImportLines(ctx, owner.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, 1, len(lines))
+	id := lines[0].ID
+
+	update := db.UpdateImportLineParams{
+		ID: id, HouseholdID: other.ID, State: "proposed", PreviousState: "pending",
+	}
+	n, err := q.UpdateImportLine(ctx, update)
+	assert.NoError(t, err)
+	assert.Equal(t, int64(0), n)
+	update.HouseholdID = owner.ID
+	n, err = q.UpdateImportLine(ctx, update)
+	assert.NoError(t, err)
+	assert.Equal(t, int64(1), n)
+
+	ids, err := q.ListProposedImportIDs(ctx, db.ListProposedImportIDsParams{
+		HouseholdID: other.ID, Ids: []int64{id},
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, 0, len(ids))
+	ids, err = q.ListProposedImportIDs(ctx, db.ListProposedImportIDsParams{
+		HouseholdID: owner.ID, Ids: []int64{id},
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, []int64{id}, ids)
+}
