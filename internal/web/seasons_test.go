@@ -274,7 +274,7 @@ func TestUndoEarlierPass(t *testing.T) {
 const pickRockford = "/items/new/setup?kind=tv&pick=tmdb:tv/2390"
 
 // tiles counts a page's seasons.
-func tiles(body string) int { return strings.Count(body, `name="season" `) }
+func tiles(body string) int { return strings.Count(body, `type="checkbox" name="season" `) }
 
 func noItems(t *testing.T, svc *catalog.Service) {
 	t.Helper()

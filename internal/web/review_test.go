@@ -118,8 +118,7 @@ func TestInlineCopySaveRefreshesTable(t *testing.T) {
 	req.Header.Set("HX-Request", "true")
 	body := do(srv, req, "sub-kaleb").Body.String()
 	assert.Contains(t, body, `id="copies"`)
-	assert.Contains(t, body, fmt.Sprintf(`href="/items/%d/copies/new?season=1"`, item.ID))
-	assert.NotContains(t, body, fmt.Sprintf(`href="/items/%d/copies/new?season=3"`, item.ID))
+	assert.Contains(t, body, "<td>1-2</td>")
 	assert.Contains(t, body, "<td>3</td><td>DVD </td>")
 }
 

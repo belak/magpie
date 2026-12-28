@@ -37,6 +37,7 @@ type setupData struct {
 	Nonce        string // tells one visit to the page from the next
 	Message      string
 	Seasons      []seasonTile // a show's seasons, if it lists them
+	Unlisted     []int        // chosen seasons that Seasons doesn't have
 	Saved        *receipt     // the save this page confirms, for a show
 	// Namesake is an item that a title entered by hand may be, and Pressed
 	// the button that found it.
@@ -241,14 +242,14 @@ func (s *server) readSetup(w http.ResponseWriter, r *http.Request, form url.Valu
 	data.Format, data.Note, data.Pressed = form.Get("format"), form.Get("note"), form.Get("save")
 	if data.Kind.Seasonal() {
 		chosen := readSeasons(form)
-		unlisted := data.choose(chosen)
+		data.choose(chosen)
 		switch {
 		case data.Seasons == nil:
 			if data.Pressed != showSeasons || data.Existing == nil {
 				data.Errors.add(errNoCount)
 			}
 		case data.Pressed != showSeasons:
-			data.Errors.add(checkSeasons(chosen, unlisted))
+			data.Errors.add(checkSeasons(chosen, data.Unlisted))
 		}
 	}
 	return data, in, true

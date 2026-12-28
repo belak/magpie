@@ -456,18 +456,10 @@ func (s *Service) Undo(ctx context.Context, householdID int64, saved Saved) erro
 		if !saved.Created {
 			return nil
 		}
-		copies, err := q.ListCopiesForItem(ctx, itemID)
-		if err != nil {
-			return fmt.Errorf("list copies: %w", err)
+		if err := deleteUnusedItem(ctx, tx, q, itemID); !errors.Is(err, ErrInUse) {
+			return err
 		}
-		wants, err := q.ListWantsForItem(ctx, itemID)
-		if err != nil {
-			return fmt.Errorf("list wants: %w", err)
-		}
-		if len(copies) > 0 || len(wants) > 0 {
-			return nil
-		}
-		return deleteItem(ctx, tx, q, itemID)
+		return nil
 	})
 }
 
@@ -554,7 +546,31 @@ func (s *Service) UpdateItem(ctx context.Context, id int64, in ItemInput) (Item,
 	return item, err
 }
 
-// DeleteItem removes an item with its copies, wants, and search text.
+// DeleteUnusedItem removes an item, or returns ErrInUse if any household has
+// a copy or wish on it.
+func (s *Service) DeleteUnusedItem(ctx context.Context, id int64) error {
+	return s.tx(ctx, func(tx *sql.Tx, q *db.Queries) error {
+		return deleteUnusedItem(ctx, tx, q, id)
+	})
+}
+
+func deleteUnusedItem(ctx context.Context, tx *sql.Tx, q *db.Queries, id int64) error {
+	copies, err := q.ListCopiesForItem(ctx, id)
+	if err != nil {
+		return fmt.Errorf("list copies: %w", err)
+	}
+	wants, err := q.ListWantsForItem(ctx, id)
+	if err != nil {
+		return fmt.Errorf("list wants: %w", err)
+	}
+	if len(copies) > 0 || len(wants) > 0 {
+		return ErrInUse
+	}
+	return deleteItem(ctx, tx, q, id)
+}
+
+// DeleteItem removes an item with its copies, wants, and search text. It is
+// for local operators.
 func (s *Service) DeleteItem(ctx context.Context, id int64) error {
 	return s.tx(ctx, func(tx *sql.Tx, q *db.Queries) error {
 		return deleteItem(ctx, tx, q, id)

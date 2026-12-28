@@ -86,6 +86,10 @@ type ItemView struct {
 // ErrNotFound is returned when a requested row doesn't exist.
 var ErrNotFound = errors.New("not found")
 
+// ErrInUse is returned when deleting an item that someone has a copy of or
+// a wish for.
+var ErrInUse = errors.New("item is in use")
+
 // ValidationError reports a problem with one input field.
 type ValidationError struct {
 	Field   string

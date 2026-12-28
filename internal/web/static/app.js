@@ -155,6 +155,30 @@ let collectionTop;
 
 const collectionRow = (element) => element.closest('tr, .panel');
 
+const changed = (field) => {
+  if (field.type === 'checkbox') return field.checked !== field.defaultChecked;
+  if (field.tagName !== 'SELECT') return field.value !== field.defaultValue;
+  const start = [...field.options].findIndex((option) => option.defaultSelected);
+  return field.selectedIndex !== Math.max(start, 0);
+};
+
+// The item page has one form open at a time, so ask before another replaces
+// one with changes. A form showing an error was never saved. The add page
+// keeps the open form's changes by itself.
+document.addEventListener('click', (event) => {
+  if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (!event.target.closest('[data-collection-open], [data-leaves-editor]')) return;
+
+  const form = document.querySelector('form.collection-editor');
+  if (!form) return;
+  const unsaved = form.querySelector('[role="alert"]') ||
+    [...form.querySelectorAll('input, select, textarea')].some(changed);
+  if (!unsaved || window.confirm('Discard your unsaved changes?')) return;
+  event.preventDefault();
+  event.stopPropagation(); // before htmx sees it
+  form.focus();
+}, true);
+
 document.addEventListener('htmx:beforeRequest', (event) => {
   const { elt } = event.detail;
   collectionTop = undefined;

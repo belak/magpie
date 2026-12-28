@@ -416,7 +416,8 @@ ul {
   border-bottom-style: dashed;
 }
 
-.panel.dashed td {
+.panel.dashed td,
+.panel.dashed > .result {
   border-top-style: dashed;
 }
 
@@ -604,6 +605,27 @@ a.result strong {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem 1rem;
+}
+
+/* A wish, with Got it on the right. */
+.wish-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.wish-row > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.wish-row .muted {
+  font-size: 0.85rem;
+}
+
+.wish-row > .button {
+  flex: none;
 }
 
 .tool-editor {

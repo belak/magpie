@@ -118,7 +118,7 @@ func TestHouseholdsManageOnlyTheirOwnCollection(t *testing.T) {
 			assert.Equal(t, http.StatusNotFound, rec.Code)
 		}
 		rec := postForm(srv, itemPath+"/delete", m.subject, url.Values{"confirm": {"yes"}})
-		assert.Equal(t, http.StatusNotFound, rec.Code)
+		assert.Equal(t, http.StatusConflict, rec.Code)
 	}
 	after, err := svc.GetItem(ctx, itemID)
 	assert.NoError(t, err)

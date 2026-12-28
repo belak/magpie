@@ -1,6 +1,7 @@
 package web
 
 import (
+	"net/url"
 	"strconv"
 
 	"github.com/belak/magpie/internal/catalog"
@@ -103,7 +104,7 @@ templ draftButton(step, class string) {
 }
 
 // addLink opens a form for a new entry. what is "copy" or "wish"; season is
-// 0 unless it's a copy for an unowned season's row.
+// 0 unless it's a copy for a season's row.
 templ addLink(d itemPageData, what string, season int, context string) {
 	if d.Draft != nil {
 		<button type="button" class="link" name="draft" value={ addStep(what, season) } hx-post={ draftPath } data-collection-open={ addStep(what, season) }>
@@ -296,20 +297,20 @@ templ copiesPanel(d itemPageData) {
 						</tr>
 					</thead>
 					<tbody>
-						for _, g := range d.Groups {
-							for _, c := range g.Copies {
+						for _, run := range d.copyRuns() {
+							for _, c := range run.Copies {
 								if d.editsCopy(c) {
 									@collectionFormRow(d, d.copyColumns())
 								} else {
-									@CopyRow(d, g, c)
+									@CopyRow(d, run.Group, c)
 								}
 							}
-							if len(g.Copies) == 0 && g.Season > 0 {
-								if d.addsAt(g) {
-									@collectionFormRow(d, d.copyColumns())
-								} else {
-									@unownedRow(d, g)
-								}
+							if d.addsAt(run.Group) {
+								@collectionFormRow(d, d.copyColumns())
+							} else if run.Last > 0 {
+								@unownedRun(d, run)
+							} else if len(run.Copies) == 0 && run.Season > 0 {
+								@unownedRow(d, run.Group)
 							}
 						}
 					</tbody>
@@ -326,6 +327,20 @@ templ unownedRow(d itemPageData, g catalog.Group) {
 		<td colspan={ strconv.Itoa(d.copyColumns() - 2) }>—</td>
 		<td class="actions">
 			@addLink(d, "copy", g.Season, " a copy"+seasonContext(g))
+		</td>
+	</tr>
+}
+
+// unownedRun is several seasons in a row that nobody has a copy of. It opens
+// the season grid.
+templ unownedRun(d itemPageData, run copyRun) {
+	<tr>
+		<td>{ run.Label }-{ strconv.Itoa(run.Last) }</td>
+		<td colspan={ strconv.Itoa(d.copyColumns() - 2) }>—</td>
+		<td class="actions">
+			<a href={ setupURL(url.Values{"item": {strconv.FormatInt(d.View.Item.ID, 10)}}) } data-leaves-editor>
+				Add<span class="sr-only">{ " copies for seasons " + run.Label + " to " + strconv.Itoa(run.Last) }</span>
+			</a>
 		</td>
 	</tr>
 }
@@ -422,6 +437,8 @@ templ CopyRow(d itemPageData, g catalog.Group, c catalog.Copy) {
 		<td class="actions">
 			if c.HouseholdID == d.Household.ID {
 				@editLink(d, "copy", c.ID, " copy"+seasonContext(g)+": "+formatText(c))
+			} else if d.offersOwn(g, c) {
+				@addLink(d, "copy", g.Season, " your own copy"+seasonContext(g))
 			}
 		</td>
 	</tr>

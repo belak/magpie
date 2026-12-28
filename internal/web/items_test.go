@@ -314,7 +314,7 @@ func TestItemPageUnownedSeasonsKeepTable(t *testing.T) {
 	tvItem(t, svc, "[1,2]")
 	body := get(srv, "/items/1", "sub-kaleb").Body.String()
 	assert.NotContains(t, body, "Not owned yet.")
-	assert.Contains(t, body, `href="/items/1/copies/new?season=2"`)
+	assert.Contains(t, body, "<td>1-2</td>")
 }
 
 func TestItemPageShowsCopyNotes(t *testing.T) {

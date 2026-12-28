@@ -14,7 +14,7 @@ type collectionEditor struct {
 	Copy *copyFormData
 	Wish *wishFormData
 	ID   int64 // the entry being edited, or 0 when adding
-	At   int   // the unowned season a new copy was opened from, or 0
+	At   int   // the season whose row a new copy was opened from, or 0
 }
 
 // itemPageData is everything the item page shows.
@@ -42,10 +42,51 @@ func (d itemPageData) editsWish(w catalog.Want) bool {
 	return d.Editor != nil && d.Editor.Wish != nil && d.Editor.ID == w.ID
 }
 
-// addsAt reports whether g is the unowned season whose row is showing the
-// copy form.
+// owns reports whether the viewer's household has a copy in g.
+func (d itemPageData) owns(g catalog.Group) bool {
+	return slices.ContainsFunc(g.Copies, func(c catalog.Copy) bool { return c.HouseholdID == d.Household.ID })
+}
+
+// inUse reports whether any household has a copy or wish.
+func (d itemPageData) inUse() bool { return len(d.View.Copies)+len(d.View.Wants) > 0 }
+
+// addsAt reports whether g is the season showing the form for a new copy.
 func (d itemPageData) addsAt(g catalog.Group) bool {
-	return d.Editor != nil && d.Editor.Copy != nil && d.Editor.ID == 0 && g.Season > 0 && g.Season == d.Editor.At && len(g.Copies) == 0
+	return d.Editor != nil && d.Editor.Copy != nil && d.Editor.ID == 0 && g.Season > 0 && g.Season == d.Editor.At && !d.owns(g)
+}
+
+// offersOwn reports whether c's row has the link to add your own copy: it's
+// the last of a season that only other households own.
+func (d itemPageData) offersOwn(g catalog.Group, c catalog.Copy) bool {
+	return g.Season > 0 && !d.owns(g) && !d.addsAt(g) && c.ID == g.Copies[len(g.Copies)-1].ID
+}
+
+// copyRun is one group in the copies table, or several seasons in a row that
+// nobody owns.
+type copyRun struct {
+	catalog.Group
+	Last int // the last season of several, or 0
+}
+
+// copyRuns is Groups with unowned seasons folded together. The add page
+// keeps them apart, since it has no season grid to open.
+func (d itemPageData) copyRuns() []copyRun {
+	var runs []copyRun
+	end := 0 // the last season of a run that can still grow, or 0
+	for _, g := range d.Groups {
+		folds := d.Draft == nil && g.Season > 0 && len(g.Copies) == 0 && !d.addsAt(g)
+		switch {
+		case folds && end > 0 && g.Season == end+1:
+			runs[len(runs)-1].Last = g.Season
+		default:
+			runs = append(runs, copyRun{Group: g})
+		}
+		end = 0
+		if folds {
+			end = g.Season
+		}
+	}
+	return runs
 }
 
 // addsUnderHeader reports whether a form is open for a new entry that

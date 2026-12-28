@@ -22,6 +22,7 @@ func (s *server) editItemPage(w http.ResponseWriter, r *http.Request) {
 		Year:      yearText(item),
 		Notes:     item.Notes,
 		Details:   item.Details,
+		Deletable: !d.inUse(),
 	}
 	s.render(w, r, http.StatusOK, s.page(r, "Edit "+item.Title, editItemForm(data)))
 }
@@ -32,7 +33,7 @@ func (s *server) updateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	item := d.View.Item
-	data := itemFormData{Action: itemPath(item.ID, ""), Kind: d.Kind, Form: d.Form}
+	data := itemFormData{Action: itemPath(item.ID, ""), Kind: d.Kind, Form: d.Form, Deletable: !d.inUse()}
 	in, errs := readItemForm(r.PostForm, &data)
 	if len(errs) > 0 {
 		data.Errors = errs

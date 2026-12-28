@@ -34,6 +34,11 @@ templ Layout(title, path string, v viewer, version string) {
 						}
 					>Magpie</a>
 					<div class="links">
+						<a href="/wishlist"
+							if path == "/wishlist" {
+								aria-current="page"
+							}
+						>Wishlist</a>
 						<a href="/items/new"
 							if path == "/items/new" || path == "/items/new/setup" || path == "/items" {
 								aria-current="page"

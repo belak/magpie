@@ -143,7 +143,7 @@ func TestInlineAddWishRefreshesCopySeasonGroups(t *testing.T) {
 	body := assertCollection(t, htmx(srv, "POST", "/items/1/wishlist", url.Values{
 		"household_id": {"1"}, "want_seasons": {"3"}, "want_format": {"Blu-ray"},
 	}))
-	assert.Contains(t, body, `href="/items/1/copies/new?season=3"`)
+	assert.Contains(t, body, "<td>2-3</td>")
 	assert.Contains(t, body, "<td>3</td><td>Blu-ray ")
 	assert.NotContains(t, body, "<form")
 }

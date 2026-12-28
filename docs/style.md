@@ -10,10 +10,10 @@ here. The CSS lives in `internal/web/static/style.css`.
 
 - One centered column, `max-width: 48rem`, designed at phone width first.
   Wider screens get the same column, not a second layout.
-- The header links the app name to the catalog, with Add item and Tools
-  on the right. Bulk import lives under Tools when available. Give links a
-  full-height hit area. Underline Add item or Tools when active, but not
-  the app name. The footer links the household name and shows the version.
+- The header links the app name to the catalog, with Wishlist, Add item,
+  and Tools on the right. Bulk import lives under Tools when available. Give
+  links a full-height hit area. Underline the active one, but not the app
+  name. The footer links the household name and shows the version.
   It sticks to the bottom on short pages.
 - Pages are a stack of panels with consistent vertical spacing. Page titles
   are `h1`; a dim line under the title carries kind, year, and actions like
@@ -78,6 +78,10 @@ uppercase with a little letter spacing.
   short ("Edit", "Add"), name the copy or season for screen readers, and
   give the link a padded hit area.
 - A missing row (a TV season nobody owns) shows "—" in place of its values.
+  On the item page, two or more in a row fold into one, labeled "3-9", whose
+  Add opens the season grid.
+- A season only other households own has Add on its last row, for your own
+  copy. The form opens under that row.
 - The copies and wishlist tables are the same on the item page and the
   add page. On the add page nothing is saved until the item is, Remove
   replaces Delete, and there's no owner column.
@@ -87,6 +91,8 @@ uppercase with a little letter spacing.
 - Save and Cancel sit side by side, with Delete on the right when
   available. Opening the form moves focus to it. Closing it returns focus
   to the action that opened it.
+- The item page has one form open at a time. Opening another asks before
+  discarding unsaved changes. Cancel doesn't ask.
 - Copies shows only what's owned, and the wishlist only what's been added
   to it. Neither shows the other's state, and the wishlist doesn't list
   every season.
@@ -122,6 +128,11 @@ Matches the filters left out go in a second panel, "Hidden by your
 filters", with the reason in place of the household lines: "Cedar owns
 this; you don't". It lists at most 10. With search text, the last row is
 always Add “<search text>”, which keeps the selected kind.
+
+The Wishlist page is a dashed panel with a row for each of your household's
+wishes: the title and its meta line, then the season and format, then the
+note. Got it is a plain button on the right. The kind filter above it is a
+segmented control of links, starting with All.
 
 Rip Needed lives under Tools. It lists unripped copies for your household.
 Edit copy opens the copy form inline or on a full page. Saving returns to
@@ -212,6 +223,8 @@ sentence in the panel; the form below still works.
   their own row with the label to the right.
 - Wishlist entries have a format and a separate optional note. Use Any
   format when the household doesn't have a preference.
+- The edit page of a title nobody has or wants ends with a red "Delete this
+  title" link, which opens the delete page.
 - Errors appear in red directly under the field they belong to, and the
   field's border turns red. Errors for fields the form doesn't show go at
   the top.

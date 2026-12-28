@@ -107,17 +107,16 @@ func (d setupData) long() bool { return len(d.Seasons) > longShow }
 // anyMissing reports whether there's a season neither owned nor wanted.
 func (d setupData) anyMissing() bool { return slices.ContainsFunc(d.Seasons, seasonTile.missing) }
 
-// choose selects seasons and returns the ones the show doesn't have.
-func (d *setupData) choose(seasons []int) (unlisted []int) {
+// choose selects seasons, noting the ones the show doesn't have.
+func (d *setupData) choose(seasons []int) {
 	for _, n := range seasons {
 		i := slices.IndexFunc(d.Seasons, func(t seasonTile) bool { return t.Number == n })
 		if i < 0 {
-			unlisted = append(unlisted, n)
+			d.Unlisted = append(d.Unlisted, n)
 			continue
 		}
 		d.Seasons[i].Selected = true
 	}
-	return unlisted
 }
 
 // selected lists the numbers of the selected seasons.

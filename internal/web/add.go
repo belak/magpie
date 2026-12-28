@@ -25,6 +25,7 @@ type itemFormData struct {
 	Details          json.RawMessage
 	SubmittedDetails url.Values
 	Errors           formErrors
+	Deletable        bool                 // edit page only: nobody has a copy or wish
 	External         *catalog.ExternalRef // the picked match, carried in hidden fields
 	// Add page only: what the search text or a match put in each field. A
 	// field that still holds it wasn't typed, so another match replaces it.

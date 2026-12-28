@@ -80,6 +80,12 @@ templ setupPageView(d setupData) {
 			<input type="hidden" name="separate" value={ strconv.FormatInt(d.Namesake.ID, 10) }/>
 		}
 		@formError(d.Errors.otherThan("title", "sort_title", "year", "details", "format", "seasons"))
+		if d.asksSeasons() {
+			// Selected once the grid can be shown.
+			for _, n := range d.Unlisted {
+				<input type="hidden" name="season" value={ strconv.Itoa(n) }/>
+			}
+		}
 		if d.Existing != nil && d.asksSeasons() {
 			<section class="panel">
 				<div class="body">

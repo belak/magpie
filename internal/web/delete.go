@@ -1,7 +1,9 @@
 package web
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 
 	"github.com/belak/magpie/internal/catalog"
@@ -43,6 +45,39 @@ func (d itemPageData) wishText(w catalog.Want) string {
 		return "All seasons, " + text
 	}
 	return text
+}
+
+// deleteItem deletes a title that no household has a copy of or a wish for.
+func (s *server) deleteItem(w http.ResponseWriter, r *http.Request) {
+	d, ok := s.loadItem(w, r)
+	if !ok {
+		return
+	}
+	item := d.View.Item
+	var err error
+	switch confirmed := r.PostFormValue("confirm") == "yes"; {
+	case d.inUse():
+		err = catalog.ErrInUse
+	case confirmed:
+		err = s.cfg.Catalog.DeleteUnusedItem(r.Context(), item.ID)
+	default:
+		s.render(w, r, http.StatusOK, s.page(r, "Delete "+item.Title, deletePage(deleteData{
+			Question: "Delete " + item.Title + "?",
+			Lines:    []string{item.Title + " (" + metaLine(item, d.Kind) + ")"},
+			Action:   itemPath(item.ID, "/delete"),
+			Button:   "Delete " + item.Title,
+			Cancel:   itemPath(item.ID, ""),
+		})))
+		return
+	}
+	switch {
+	case errors.Is(err, catalog.ErrInUse):
+		http.Error(w, "Someone has a copy of this title or wants one, so it can't be deleted.", http.StatusConflict)
+	case err != nil:
+		s.fail(w, r, err)
+	default:
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+	}
 }
 
 func plural(n int, one, many string) string {

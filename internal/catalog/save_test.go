@@ -267,3 +267,23 @@ func TestStartFormatSameShow(t *testing.T) {
 	assert.NoError(t, err)
 	check("Blu-ray", catalog.FormatWished)
 }
+
+func TestDeleteUnusedItem(t *testing.T) {
+	svc, h := newService(t)
+	item := addMovie(t, svc, "Gladiator")
+	want, err := svc.AddWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: h.ID})
+	assert.NoError(t, err)
+	assert.IsError(t, svc.DeleteUnusedItem(t.Context(), item.ID), catalog.ErrInUse)
+	assert.NoError(t, svc.DeleteWant(t.Context(), want.ID, h.ID))
+
+	added, err := svc.AddCopy(t.Context(), item.ID, catalog.CopyInput{HouseholdID: h.ID})
+	assert.NoError(t, err)
+	assert.IsError(t, svc.DeleteUnusedItem(t.Context(), item.ID), catalog.ErrInUse)
+	assert.NoError(t, svc.DeleteCopy(t.Context(), added.ID, h.ID))
+
+	assert.NoError(t, svc.DeleteUnusedItem(t.Context(), item.ID))
+	assert.IsError(t, svc.DeleteUnusedItem(t.Context(), item.ID), catalog.ErrNotFound)
+	found, err := svc.Search(t.Context(), catalog.SearchQuery{Text: "gladiator"})
+	assert.NoError(t, err)
+	assert.Equal(t, 0, len(found))
+}

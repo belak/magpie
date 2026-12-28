@@ -103,6 +103,9 @@ templ editItemForm(d itemFormData) {
 		</section>
 		@buttonStack("Save changes", "primary", templ.SafeURL(d.Action))
 	</form>
+	if d.Deletable {
+		<p><a class="danger-link" href={ templ.SafeURL(d.Action + "/delete") }>Delete this title</a></p>
+	}
 }
 
 // importSheetPanel shows the import line being added, as pasted. When the

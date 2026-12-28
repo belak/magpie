@@ -41,6 +41,14 @@ set in mixed formats takes one save per format. **All**, then **Wishlist
 it**, saves one wish for the whole show. A show without a season count asks
 for it first, and saves it to the shared title.
 
+**Wishlist** in the header lists what your household is looking for, with
+a filter by kind. **Got it** opens the page for adding a copy, with the
+wish's format and season filled in.
+
+An item's page lists every household's copies and wishes. On a show, a
+season only another household owns has an **Add** link for your own copy,
+and seasons nobody owns share one row that opens the season grid.
+
 Under **Tools**, **Rip Needed** lists your household's unripped copies,
 including individual TV seasons. Edit a copy inline to mark it ripped
 and remove it from the list.
@@ -202,7 +210,9 @@ a few hundred albums take several minutes.
 
 ### Deleting a shared title
 
-Only a local operator can delete a shared title:
+A title with no copies or wishes from any household has a **Delete this
+title** link on its edit page. Only a local operator can delete one that's
+in use:
 
 ```sh
 magpie admin delete-item /var/lib/magpie/magpie.db 7 DELETE
