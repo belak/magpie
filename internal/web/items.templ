@@ -29,37 +29,130 @@ templ itemPage(d itemPageData) {
 			<div class="body"><p>{ d.View.Item.Notes }</p></div>
 		</section>
 	}
-	@itemCollection(d, nil, nil, false)
+	@itemCollection(d)
 }
 
-// All editor requests replace this region, including both tables so their
-// shared season groups stay in sync after a save.
-templ itemCollection(d itemPageData, copyForm *copyFormData, wishForm *wishFormData, focusCollection bool) {
-	<div id="item-collection" role="group" aria-label="Copies and wishlist" tabindex="-1"
-		autofocus?={ focusCollection }
-		hx-target="#item-collection" hx-swap="outerHTML" hx-sync="closest #item-collection:drop">
-		if copyForm != nil {
-			@inlineCopyForm(*copyForm)
+// itemCollection is the copies and wishlist tables, shared by the item page
+// and the add page. A form opens in the row it was opened from, or under
+// its table's header. Every request replaces the whole region, so the
+// tables' shared seasons stay in sync.
+templ itemCollection(d itemPageData) {
+	<div
+		id="item-collection"
+		role="group"
+		aria-label="Copies and wishlist"
+		tabindex="-1"
+		data-focus?={ d.Focus && d.Editor == nil }
+		hx-target="#item-collection"
+		hx-swap="outerHTML"
+		if d.Draft != nil {
+			hx-sync="closest #item-collection:replace"
+			if d.Kind.Seasonal() {
+				hx-post={ draftPath }
+				hx-trigger="change from:#kind-details"
+			}
+		} else {
+			hx-sync="closest #item-collection:drop"
+		}
+	>
+		if d.Draft != nil {
+			@draftFields(*d.Draft)
 		}
 		@copiesPanel(d)
-		if wishForm != nil {
-			@inlineWishForm(*wishForm)
+		if d.Draft == nil || !d.Draft.NoWishlist {
+			@wishlistPanel(d)
 		}
-		@wishlistPanel(d)
 	</div>
 }
 
-templ collectionLink(href templ.SafeURL, label, context string) {
-	<a href={ href } hx-get={ string(href) } data-collection-open>
-		{ label }
-		if context != "" {
-			<span class="sr-only">{ context }</span>
+const draftPath = "/items/new/collection"
+
+// draftFields carry the add page's unsaved entries between requests.
+templ draftFields(d addDraft) {
+	@hiddenField("default_format", d.CopyDefaults.Format)
+	if d.CopyDefaults.Ripped {
+		@hiddenField("default_ripped", "on")
+	}
+	@hiddenField("default_wish_format", d.WishFormat)
+	for _, c := range d.Copies {
+		@hiddenField(draftField("copy", c.Index, "shown"), "1")
+		@hiddenField(draftField("copy", c.Index, "season"), c.Season)
+		@hiddenField(draftField("copy", c.Index, "format"), c.Format)
+		if c.Ripped {
+			@hiddenField(draftField("copy", c.Index, "ripped"), "on")
 		}
-	</a>
+		@hiddenField(draftField("copy", c.Index, "notes"), c.Notes)
+	}
+	for _, w := range d.Wishes {
+		@hiddenField(draftField("wish", w.Index, "shown"), "1")
+		@hiddenField(draftField("wish", w.Index, "season"), w.Season)
+		@hiddenField(draftField("wish", w.Index, "format"), w.Format)
+		@hiddenField(draftField("wish", w.Index, "note"), w.Note)
+	}
 }
 
-templ collectionCancel(id int64) {
-	<a href={ itemURL(id, "") } hx-get={ itemPath(id, "") } data-collection-cancel>Cancel</a>
+templ hiddenField(name, value string) {
+	<input type="hidden" name={ name } value={ value }/>
+}
+
+// draftButton takes a step in the add page's draft.
+templ draftButton(step, class string) {
+	<button type="button" class={ class } name="draft" value={ step } hx-post={ draftPath }>
+		{ children... }
+	</button>
+}
+
+// addLink opens a form for a new entry. what is "copy" or "wish"; season is
+// 0 unless it's for an unowned season's row.
+templ addLink(d itemPageData, what string, season int, label, context string) {
+	if d.Draft != nil {
+		<button type="button" class="link" name="draft" value={ addStep(what, season) } hx-post={ draftPath } data-collection-open={ addStep(what, season) }>
+			{ label }<span class="sr-only">{ context }</span>
+		</button>
+	} else {
+		<a href={ newEntryURL(what, d.View.Item.ID, season) } hx-get={ string(newEntryURL(what, d.View.Item.ID, season)) } data-collection-open={ addStep(what, season) }>
+			{ label }<span class="sr-only">{ context }</span>
+		</a>
+	}
+}
+
+// editLink opens an entry's form.
+templ editLink(d itemPageData, what string, id int64, context string) {
+	if d.Draft != nil {
+		<button type="button" class="link" name="draft" value={ draftEditStep(what, id) } hx-post={ draftPath } data-collection-open={ draftEditStep(what, id) }>
+			Edit<span class="sr-only">{ context }</span>
+		</button>
+	} else {
+		<a href={ templ.SafeURL(entryURL(what, id, "/edit")) } hx-get={ entryURL(what, id, "/edit") } data-collection-open={ entryURL(what, id, "/edit") }>
+			Edit<span class="sr-only">{ context }</span>
+		</a>
+	}
+}
+
+func addStep(what string, season int) string {
+	if season > 0 {
+		return what + ".new." + strconv.Itoa(season)
+	}
+	return what + ".new"
+}
+
+// draftEditStep turns a drawn entry's ID back into its index.
+func draftEditStep(what string, id int64) string {
+	return what + ".edit." + strconv.FormatInt(id-1, 10)
+}
+
+func newEntryURL(what string, itemID int64, season int) templ.SafeURL {
+	if what == "wish" {
+		return addURL("wishlist", itemID, season)
+	}
+	return addURL("collection", itemID, season)
+}
+
+func entryURL(what string, id int64, suffix string) string {
+	if what == "wish" {
+		return wishURL(id, suffix)
+	}
+	return copyURL(id, suffix)
 }
 
 func seasonContext(g catalog.Group) string {
@@ -69,12 +162,116 @@ func seasonContext(g catalog.Group) string {
 	return ""
 }
 
+func (e collectionEditor) label() string {
+	switch {
+	case e.Copy != nil && e.ID == 0:
+		return "Add a copy"
+	case e.Copy != nil:
+		return "Edit copy"
+	case e.ID == 0:
+		return "Add to wishlist"
+	}
+	return "Edit wishlist entry"
+}
+
+func (e collectionEditor) button() string {
+	switch {
+	case e.ID != 0:
+		return "Save"
+	case e.Copy != nil:
+		return "Add copy"
+	}
+	return "Add to wishlist"
+}
+
+// action is where the item page's form posts.
+func (e collectionEditor) action() string {
+	if e.Copy != nil {
+		return e.Copy.Action
+	}
+	return e.Wish.Action
+}
+
+func (e collectionEditor) what() string {
+	if e.Copy != nil {
+		return "copy"
+	}
+	return "wish"
+}
+
+// collectionForm is the open form. The add page is already a form, so there
+// it's a group of fields.
+templ collectionForm(d itemPageData) {
+	if d.Draft != nil {
+		<div class="collection-editor" role="group" aria-label={ d.Editor.label() } tabindex="-1" data-focus?={ d.Focus }>
+			@hiddenField("editing", d.Editor.what())
+			if d.Editor.ID != 0 {
+				@hiddenField("editing_index", strconv.FormatInt(d.Editor.ID-1, 10))
+			}
+			@collectionFields(*d.Editor)
+			<div class="inline-actions">
+				@draftButton("save", "primary") {
+					{ d.Editor.button() }
+				}
+				@draftButton("cancel", "link") {
+					Cancel
+				}
+				if d.Editor.ID != 0 {
+					@draftButton("remove", "link danger-link") {
+						Remove
+					}
+				}
+			</div>
+		</div>
+	} else {
+		<form class="collection-editor" aria-label={ d.Editor.label() } tabindex="-1" data-focus?={ d.Focus } method="post" action={ templ.SafeURL(d.Editor.action()) } hx-post={ d.Editor.action() }>
+			@collectionFields(*d.Editor)
+			<div class="inline-actions">
+				<button type="submit" class="primary">{ d.Editor.button() }</button>
+				<a href={ itemURL(d.View.Item.ID, "") } hx-get={ itemPath(d.View.Item.ID, "") }>Cancel</a>
+				if d.Editor.ID != 0 {
+					<a class="danger-link" href={ templ.SafeURL(entryURL(d.Editor.what(), d.Editor.ID, "/delete")) }>
+						if d.Editor.Copy != nil {
+							Delete copy
+						} else {
+							Remove
+						}
+					</a>
+				}
+			</div>
+		</form>
+	}
+}
+
+templ collectionFields(e collectionEditor) {
+	if e.At > 0 {
+		@hiddenField("at", strconv.Itoa(e.At))
+	}
+	if e.Copy != nil {
+		@copyFields(*e.Copy)
+	} else {
+		@formError(e.Wish.Errors.otherThan("format", "want_details"))
+		@wishFields(*e.Wish)
+	}
+}
+
+templ collectionFormRow(d itemPageData, columns int) {
+	<tr>
+		<td class="editor-cell" colspan={ strconv.Itoa(columns) }>
+			@collectionForm(d)
+		</td>
+	</tr>
+}
+
 templ copiesPanel(d itemPageData) {
 	<section class="panel" id="copies">
 		<header>
 			<span>Copies</span>
-			@collectionLink(addURL("collection", d.View.Item.ID, 0), "Add copy for " + d.Household.Name, "")
+			@addLink(d, "copy", 0, "Add", " a copy")
 		</header>
+		if d.addsUnderHeader() && d.Editor.Copy != nil {
+			@collectionForm(d)
+		}
 		<div class="table-scroll">
 			<table>
 				<thead>
@@ -86,23 +283,27 @@ templ copiesPanel(d itemPageData) {
 						if d.tracksRipped() {
 							<th>Ripped</th>
 						}
-						<th>Owner</th>
+						if d.Draft == nil {
+							<th>Owner</th>
+						}
 						<th></th>
 					</tr>
 				</thead>
 				<tbody>
 					for _, g := range d.Groups {
 						for _, c := range g.Copies {
-							@CopyRow(d, g, c)
+							if d.editsCopy(c) {
+								@collectionFormRow(d, d.copyColumns())
+							} else {
+								@CopyRow(d, g, c)
+							}
 						}
 						if len(g.Copies) == 0 && g.Season > 0 {
-							<tr>
-								<td>{ g.Label }</td>
-								<td colspan={ strconv.Itoa(d.copyColumns() - 2) }>—</td>
-								<td class="actions">
-									@collectionLink(addURL("collection", d.View.Item.ID, g.Season), "Add copy for " + d.Household.Name, seasonContext(g))
-								</td>
-							</tr>
+							if d.addsAt(g) {
+								@collectionFormRow(d, d.copyColumns())
+							} else {
+								@unownedRow(d, g)
+							}
 						}
 					}
 					if len(d.View.Copies) == 0 && !d.hasSeasonRows() {
@@ -114,64 +315,106 @@ templ copiesPanel(d itemPageData) {
 	</section>
 }
 
-// wishlistPanel is the wishlist table. It always has a body, so a new row
-// has somewhere to go even when the list is empty.
+// unownedRow is a season nobody has a copy of.
+templ unownedRow(d itemPageData, g catalog.Group) {
+	<tr>
+		<td>{ g.Label }</td>
+		if d.onWishlist(g) {
+			<td colspan={ strconv.Itoa(d.copyColumns() - 2) } class="muted">On wishlist</td>
+		} else {
+			<td colspan={ strconv.Itoa(d.copyColumns() - 2) }>—</td>
+		}
+		<td class="actions">
+			<div class="row-actions">
+				if !d.onWishlist(g) && (d.Draft == nil || !d.Draft.NoWishlist) {
+					@addLink(d, "wish", g.Season, "Wishlist", seasonContext(g))
+					<span class="muted" aria-hidden="true">·</span>
+				}
+				@addLink(d, "copy", g.Season, "Add", " a copy"+seasonContext(g))
+			</div>
+		</td>
+	</tr>
+}
+
+// wishlistPanel is the wishlist table, or only its header when empty.
 templ wishlistPanel(d itemPageData) {
 	<section class="panel dashed" id="wishlist">
 		<header>
 			<span>Wishlist</span>
-			@collectionLink(addURL("wishlist", d.View.Item.ID, 0), "Add to wishlist for " + d.Household.Name, "")
+			if len(d.View.Wants) == 0 {
+				<span class="empty">Nothing wishlisted yet.</span>
+			}
+			@addLink(d, "wish", 0, "Add", " to wishlist")
 		</header>
-		<div class="table-scroll">
-			<table>
-				<thead>
-					<tr>
-						if d.seasonal() {
-							<th>S</th>
-						}
-						<th>Looking for</th>
-						<th>For</th>
-						<th></th>
-					</tr>
-				</thead>
-				<tbody>
-					for _, g := range d.Groups {
-						for _, w := range g.Wants {
-							<tr>
-								if d.seasonal() {
-									<td>{ g.Label }</td>
+		if d.addsUnderHeader() && d.Editor.Wish != nil {
+			@collectionForm(d)
+		}
+		if len(d.View.Wants) > 0 {
+			<div class="table-scroll">
+				<table>
+					<thead>
+						<tr>
+							if d.seasonal() {
+								<th>S</th>
+							}
+							<th>Looking for</th>
+							if d.Draft == nil {
+								<th>For</th>
+							}
+							<th></th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, g := range d.Groups {
+							for _, w := range g.Wants {
+								if d.editsWish(w) {
+									@collectionFormRow(d, d.wishColumns())
+								} else {
+									@wishRow(d, g, w)
 								}
-								<td>
-									{ wishlistFormat(w) }
-									if w.Note != "" {
-										<div class="muted">{ w.Note }</div>
-									}
-								</td>
-								<td>{ d.householdName(w.HouseholdID) }</td>
-								<td class="actions">
-									if w.HouseholdID == d.Household.ID {
-										<a href={ templ.SafeURL(wishURL(w.ID, "/edit")) }>Edit<span class="sr-only">{ " wishlist entry" + seasonContext(g) + ": " + lookingFor(w) }</span></a>
-									}
-								</td>
-							</tr>
+							}
 						}
-					}
-					if len(d.View.Wants) == 0 {
-						<tr class="empty"><td colspan={ strconv.Itoa(d.wishColumns()) } class="muted">Nothing on the wishlist.</td></tr>
-					}
-				</tbody>
-			</table>
-		</div>
+					</tbody>
+				</table>
+			</div>
+		}
 	</section>
 }
 
-// CopyRow shows a saved copy.
+templ wishRow(d itemPageData, g catalog.Group, w catalog.Want) {
+	<tr>
+		if d.seasonal() {
+			<td>{ g.Label }</td>
+		}
+		<td>
+			{ wishlistFormat(w) }
+			if w.Note != "" {
+				<div class="muted">{ w.Note }</div>
+			}
+		</td>
+		if d.Draft == nil {
+			<td>{ d.householdName(w.HouseholdID) }</td>
+		}
+		<td class="actions">
+			if w.HouseholdID == d.Household.ID {
+				@editLink(d, "wish", w.ID, " wishlist entry"+seasonContext(g)+": "+lookingFor(w))
+			}
+		</td>
+	</tr>
+}
+
+// CopyRow shows a copy.
 templ CopyRow(d itemPageData, g catalog.Group, c catalog.Copy) {
 	<tr>
 		if d.seasonal() {
 			<td>{ g.Label }</td>
 		}
-		<td>{ formatText(c) }</td>
+		<td>
+			{ formatText(c) }
+			if c.Notes != "" {
+				<div class="muted">{ c.Notes }</div>
+			}
+		</td>
 		if d.tracksRipped() {
 			<td>
 				if d.ripped(c) {
@@ -179,10 +422,12 @@ templ CopyRow(d itemPageData, g catalog.Group, c catalog.Copy) {
 				}
 			</td>
 		}
-		<td>{ d.householdName(c.HouseholdID) }</td>
+		if d.Draft == nil {
+			<td>{ d.householdName(c.HouseholdID) }</td>
+		}
 		<td class="actions">
 			if c.HouseholdID == d.Household.ID {
-				@collectionLink(templ.SafeURL(copyURL(c.ID, "/edit")), "Edit", " copy" + seasonContext(g) + ": " + formatText(c))
+				@editLink(d, "copy", c.ID, " copy"+seasonContext(g)+": "+formatText(c))
 			}
 		</td>
 	</tr>

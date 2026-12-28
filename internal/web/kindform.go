@@ -12,6 +12,8 @@ import (
 // KindForm renders and parses a kind's form fields. Kind packages
 // implement it without importing web. Parse errors are
 // *catalog.ValidationError; errMsg is shown beside the kind's fields.
+// CopyFields and WantFields render their children, the format field, after
+// the season and before anything else.
 type KindForm interface {
 	DetailsFields(details json.RawMessage, submitted url.Values, errMsg string) templ.Component
 	ParseDetails(form url.Values) (json.RawMessage, error)

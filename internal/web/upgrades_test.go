@@ -140,7 +140,7 @@ func TestReviewUpgradeInline(t *testing.T) {
 	assert.Contains(t, body, `hx-post="`+path+`"`)
 	assert.Contains(t, body, `<option value="Blu-ray" selected>`)
 	assert.Contains(t, body, `<option value="">Any format</option>`)
-	assert.Contains(t, body, "Add to wishlist for Kaleb &amp; Sereina")
+	assert.Contains(t, body, ">Add to wishlist</button>")
 
 	rec = postForm(srv, path, "sub-other", url.Values{
 		"household_id": {"1"}, "want_format": {"4K"},

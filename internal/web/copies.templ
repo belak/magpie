@@ -30,14 +30,16 @@ templ formError(msg string) {
 	}
 }
 
-// copyFields is shared by the inline editor and the full page.
+// copyFields is shared by the inline editor and the full page. The fields
+// follow the table's column order.
 templ copyFields(d copyFormData) {
 	@formError(d.Errors.otherThan("format", "copy_notes", "copy_details"))
-	@formatSelect(d.Kind, d.Format, d.Errors["format"])
+	@d.Form.CopyFields(d.Item, d.Details, d.InvalidDetails, d.Errors["copy_details"]) {
+		@formatSelect(d.Kind, d.Format, d.Errors["format"])
+	}
 	<div class="field">
-		<label>Copy notes <input type="text" name="copy_notes" value={ d.Notes }/></label>
+		<label>Note (optional) <input type="text" name="copy_notes" value={ d.Notes }/></label>
 	</div>
-	@d.Form.CopyFields(d.Item, d.Details, d.InvalidDetails, d.Errors["copy_details"])
 }
 
 templ copyPage(d copyFormData) {
@@ -50,7 +52,7 @@ templ copyPage(d copyFormData) {
 			</div>
 		</section>
 		if d.adding() {
-			@buttonStack("Add copy for " + d.Household.Name, "primary", itemURL(d.Item.ID, ""))
+			@buttonStack("Add copy", "primary", itemURL(d.Item.ID, ""))
 		} else {
 			@buttonStack("Save copy", "primary", itemURL(d.Item.ID, ""))
 		}
@@ -58,26 +60,6 @@ templ copyPage(d copyFormData) {
 	if !d.adding() {
 		<p><a class="danger-link" href={ templ.SafeURL(d.Action + "/delete") }>Delete this copy</a></p>
 	}
-}
-
-templ inlineCopyForm(d copyFormData) {
-	<section class="panel collection-editor" aria-labelledby="collection-editor-heading">
-		<header><h2 id="collection-editor-heading" tabindex="-1" autofocus>{ d.heading() }</h2></header>
-		<form class="body" method="post" action={ templ.SafeURL(d.Action) } hx-post={ d.Action }>
-			@copyFields(d)
-			<div class="inline-actions">
-				if d.adding() {
-					<button type="submit" class="primary">Add copy for { d.Household.Name }</button>
-				} else {
-					<button type="submit" class="primary">Save</button>
-				}
-				@collectionCancel(d.Item.ID)
-				if !d.adding() {
-					<a class="danger-link" href={ templ.SafeURL(d.Action + "/delete") }>Delete copy</a>
-				}
-			</div>
-		</form>
-	</section>
 }
 
 // deletePage asks before deleting, listing everything that goes.

@@ -13,7 +13,7 @@ templ wishPage(d wishFormData) {
 			</div>
 		</section>
 		if d.WishID == 0 {
-			@buttonStack("Add to wishlist for " + d.Household.Name, "primary", itemURL(d.Item.ID, ""))
+			@buttonStack("Add to wishlist", "primary", itemURL(d.Item.ID, ""))
 		} else {
 			@buttonStack("Save changes", "primary", itemURL(d.Item.ID, ""))
 		}
@@ -23,13 +23,16 @@ templ wishPage(d wishFormData) {
 	}
 }
 
-// wishFields is shared by the inline editor and the full page.
+// wishFields is shared by the inline editor and the full page. The fields
+// follow the table's column order.
 templ wishFields(d wishFormData) {
-	@wishPreferences(d.Formats, d.Format, d.Note, d.Errors["format"])
-	@d.Form.WantFields(d.Item, d.Details, d.InvalidDetails, d.Errors["want_details"])
+	@d.Form.WantFields(d.Item, d.Details, d.InvalidDetails, d.Errors["want_details"]) {
+		@wishFormat(d.Formats, d.Format, d.Errors["format"])
+	}
+	@wishNote(d.Note)
 }
 
-templ wishPreferences(formats []string, format, note, formatError string) {
+templ wishFormat(formats []string, format, formatError string) {
 	<div class="field">
 		<label>
 			Format
@@ -42,21 +45,10 @@ templ wishPreferences(formats []string, format, note, formatError string) {
 		</label>
 		@ui.FieldError(formatError)
 	</div>
+}
+
+templ wishNote(note string) {
 	<div class="field">
 		<label>Note (optional) <input type="text" name="want_note" value={ note }/></label>
 	</div>
-}
-
-templ inlineWishForm(d wishFormData) {
-	<section class="panel dashed collection-editor" aria-labelledby="collection-editor-heading">
-		<header><h2 id="collection-editor-heading" tabindex="-1" autofocus>{ d.heading() }</h2></header>
-		<form class="body" method="post" action={ templ.SafeURL(d.Action) } hx-post={ d.Action }>
-			@formError(d.Errors.otherThan("format", "want_details"))
-			@wishFields(d)
-			<div class="inline-actions">
-				<button type="submit" class="primary">Add to wishlist for { d.Household.Name }</button>
-				@collectionCancel(d.Item.ID)
-			</div>
-		</form>
-	</section>
 }

@@ -9,9 +9,8 @@ Magpie tracks **items** (a movie, a show, an album, anything else) and the
 each TV copy is one season. Households keep a **wishlist** of items, or
 specific seasons, they're looking for. A wishlist entry can specify a
 format, a note, or neither. The add page saves an item along
-with your household's copies of it, added the same way as on the item's
-page, and "Save and add another" returns to it for the next one. Wishlist
-entries are added on the item's page. The catalog is shared: members can
+with your household's copies and wishlist entries for it, and "Save and
+add another" returns to it for the next one. The catalog is shared: members can
 add titles, edit their metadata, and see every household's copies and
 wishlist entries. On item pages and in the tools, members can add, edit,
 or remove only their own household's copies and wishlist entries. The

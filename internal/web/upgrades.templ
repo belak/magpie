@@ -2,12 +2,12 @@ package web
 
 import "strconv"
 
-templ upgradeList(household string, candidates []upgradeCandidate, state upgradeListState) {
+templ upgradeList(candidates []upgradeCandidate, state upgradeListState) {
 	<h1>Find upgrades</h1>
-	@upgradeSuggestions(household, candidates, state)
+	@upgradeSuggestions(candidates, state)
 }
 
-templ upgradeSuggestions(household string, candidates []upgradeCandidate, state upgradeListState) {
+templ upgradeSuggestions(candidates []upgradeCandidate, state upgradeListState) {
 	<div id="upgrade-suggestions" hx-target="#upgrade-suggestions" hx-swap="outerHTML" hx-sync="this:drop">
 		if state.Notice != "" {
 			<p class="notice" role="status" tabindex="-1" autofocus>{ state.Notice }</p>
@@ -19,7 +19,7 @@ templ upgradeSuggestions(household string, candidates []upgradeCandidate, state 
 			}
 			for _, c := range candidates {
 				if state.Review == c.path() {
-					@inlineUpgradeReview(household, c, state.Draft)
+					@inlineUpgradeReview(c, state.Draft)
 				} else {
 					@upgradeRow(c, state.Focus == c.path())
 				}
@@ -44,13 +44,13 @@ templ upgradeRow(c upgradeCandidate, focused bool) {
 	</div>
 }
 
-templ inlineUpgradeReview(household string, c upgradeCandidate, draft upgradeDraft) {
+templ inlineUpgradeReview(c upgradeCandidate, draft upgradeDraft) {
 	<div class="result tool-editor">
 		<h2 tabindex="-1" autofocus>Review { c.Item.Title }</h2>
 		<form method="post" action={ c.path() } hx-post={ string(c.path()) }>
 			@upgradeFields(c, draft)
 			<div class="inline-actions">
-				<button type="submit" class="primary">Add to wishlist for { household }</button>
+				<button type="submit" class="primary">Add to wishlist</button>
 				<a href="/upgrades" hx-get={ string(c.path()) } hx-vals={ `{"close":"1"}` }>Cancel</a>
 			</div>
 		</form>
@@ -60,19 +60,20 @@ templ inlineUpgradeReview(household string, c upgradeCandidate, draft upgradeDra
 templ upgradeFields(c upgradeCandidate, draft upgradeDraft) {
 	@formError(draft.Errors.otherThan("format"))
 	<p>{ c.copyText() }</p>
-	@wishPreferences(c.Formats, draft.Format, draft.Note, draft.Errors["format"])
+	@wishFormat(c.Formats, draft.Format, draft.Errors["format"])
+	@wishNote(draft.Note)
 }
 
-templ upgradeReview(household string, c upgradeCandidate, draft upgradeDraft) {
+templ upgradeReview(c upgradeCandidate, draft upgradeDraft) {
 	<h1>Review upgrade</h1>
 	<p class="meta"><a href={ itemURL(c.Item.ID, "") }>{ c.Item.Title }</a> · { c.Meta }</p>
 	<form method="post" action={ c.path() }>
 		<section class="panel dashed">
-			<header><span>Wishlist for { household }</span></header>
+			<header><span>Wishlist</span></header>
 			<div class="body">
 				@upgradeFields(c, draft)
 			</div>
 		</section>
-		@buttonStack("Add to wishlist for " + household, "primary", "/upgrades")
+		@buttonStack("Add to wishlist", "primary", "/upgrades")
 	</form>
 }

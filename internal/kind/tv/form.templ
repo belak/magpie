@@ -10,9 +10,12 @@ templ detailsFields(count, errMsg string) {
 }
 
 templ copyFields(season string, ripped bool, errMsg string) {
-	<div class="field">
-		<label>Season <input type="number" name="season" min="1" max="500" inputmode="numeric" value={ season }/></label>
-		@ui.FieldError(errMsg)
+	<div class="field-row">
+		<div class="field">
+			<label>Season <input type="number" name="season" min="1" max="500" inputmode="numeric" value={ season }/></label>
+			@ui.FieldError(errMsg)
+		</div>
+		{ children... }
 	</div>
 	<div class="field">
 		<label class="check"><input type="checkbox" name="ripped" checked?={ ripped }/> Ripped</label>
@@ -21,8 +24,11 @@ templ copyFields(season string, ripped bool, errMsg string) {
 
 // wantFields asks for one season; blank means the whole show.
 templ wantFields(seasons string, errMsg string) {
-	<div class="field">
-		<label>Season <input type="text" name="want_seasons" inputmode="numeric" placeholder="All" value={ seasons }/></label>
-		@ui.FieldError(errMsg)
+	<div class="field-row">
+		<div class="field">
+			<label>Season <input type="text" name="want_seasons" inputmode="numeric" placeholder="All" value={ seasons }/></label>
+			@ui.FieldError(errMsg)
+		</div>
+		{ children... }
 	</div>
 }

@@ -120,7 +120,7 @@ func TestInlineCopySaveRefreshesTable(t *testing.T) {
 	assert.Contains(t, body, `id="copies"`)
 	assert.Contains(t, body, fmt.Sprintf(`href="/items/%d/copies/new?season=1"`, item.ID))
 	assert.NotContains(t, body, fmt.Sprintf(`href="/items/%d/copies/new?season=3"`, item.ID))
-	assert.Contains(t, body, "<td>3</td><td>DVD</td>")
+	assert.Contains(t, body, "<td>3</td><td>DVD </td>")
 }
 
 func TestInlineCopySaveErrorKeepsEditorOpen(t *testing.T) {

@@ -127,10 +127,10 @@ func (s *server) renderUpgrades(w http.ResponseWriter, r *http.Request, state up
 	}
 	w.Header().Set("Vary", "HX-Request, HX-History-Restore-Request")
 	if isHTMX(r) && r.Header.Get("HX-History-Restore-Request") != "true" {
-		s.render(w, r, http.StatusOK, upgradeSuggestions(household.Name, candidates, state))
+		s.render(w, r, http.StatusOK, upgradeSuggestions(candidates, state))
 		return
 	}
-	s.render(w, r, http.StatusOK, s.page(r, "Find upgrades", upgradeList(household.Name, candidates, state)))
+	s.render(w, r, http.StatusOK, s.page(r, "Find upgrades", upgradeList(candidates, state)))
 }
 
 func (s *server) reviewUpgrade(w http.ResponseWriter, r *http.Request) {
@@ -197,8 +197,7 @@ func (s *server) renderUpgradeReview(w http.ResponseWriter, r *http.Request, can
 	if len(draft.Errors) > 0 {
 		status = http.StatusUnprocessableEntity
 	}
-	household := viewerFrom(r.Context()).Household.Name
-	s.render(w, r, status, s.page(r, "Review upgrade", upgradeReview(household, candidate, draft)))
+	s.render(w, r, status, s.page(r, "Review upgrade", upgradeReview(candidate, draft)))
 }
 
 func (s *server) finishUpgrade(w http.ResponseWriter, r *http.Request, saved bool) {

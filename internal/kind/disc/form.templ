@@ -3,8 +3,15 @@ package disc
 import "github.com/belak/magpie/internal/ui"
 
 templ copyFields(ripped bool, errMsg string) {
+	{ children... }
 	<div class="field">
 		<label class="check"><input type="checkbox" name="ripped" checked?={ ripped }/> Ripped</label>
 		@ui.FieldError(errMsg)
 	</div>
+}
+
+// wantFields has nothing beyond the format.
+templ wantFields(errMsg string) {
+	{ children... }
+	@ui.FieldError(errMsg)
 }

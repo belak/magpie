@@ -154,8 +154,8 @@ func TestApplyLookupMatchPreservesDraft(t *testing.T) {
 	assert.Contains(t, body, `name="default_format" value="DVD"`)
 	assert.Contains(t, body, `name="default_ripped" value="on"`)
 	assert.Contains(t, body, `name="copy.0.season" value="1"`)
-	assert.Contains(t, rowOf(t, body, "copy.0.format"), `value="Blu-ray" selected`)
-	assert.Contains(t, rowOf(t, body, "copy.0.ripped"), "checked")
+	assert.Contains(t, body, `name="copy.0.format" value="Blu-ray"`)
+	assert.Contains(t, body, `name="copy.0.ripped" value="on"`)
 	assert.Contains(t, body, "From TMDB")
 	assert.Contains(t, body, `name="external_id" value="tv/2390"`)
 	items, err := svc.Search(t.Context(), catalog.SearchQuery{})
@@ -198,6 +198,7 @@ func TestAddKindSwitchPreservesSharedDraft(t *testing.T) {
 		"year": {"1974"}, "sort_title": {"Rockford"}, "notes": {"My draft"},
 		"season_count": {"6"}, "provider": {"tmdb"}, "external_id": {"tv/2390"},
 		"copy.0.shown": {"1"}, "copy.0.format": {"DVD"},
+		"wish.0.shown": {"1"}, "wish.0.format": {"DVD"},
 	})
 	assert.Equal(t, http.StatusOK, rec.Code)
 	body = rec.Body.String()
@@ -209,9 +210,22 @@ func TestAddKindSwitchPreservesSharedDraft(t *testing.T) {
 	assert.NotContains(t, body, `name="season_count"`)
 	assert.NotContains(t, body, `name="external_id"`)
 	assert.NotContains(t, body, `name="copy.0.format"`)
+	assert.NotContains(t, body, `name="wish.0.format"`)
 	items, err := svc.Search(t.Context(), catalog.SearchQuery{})
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(items))
+}
+
+func TestPickKeepsWishes(t *testing.T) {
+	srv, _ := lookupServer(t, fakeTMDB{})
+	body := postForm(srv, "/items/new", "sub-kaleb", url.Values{
+		"kind": {"tv"}, "pick": {"tmdb:tv/2390"},
+		"wish.0.shown": {"1"}, "wish.0.season": {"2"}, "wish.0.format": {"DVD"}, "wish.0.note": {"box set"},
+	}).Body.String()
+	assert.Contains(t, body, `name="external_id" value="tv/2390"`)
+	assert.Contains(t, body, `name="wish.0.season" value="2"`)
+	assert.Contains(t, body, `name="wish.0.format" value="DVD"`)
+	assert.Contains(t, body, `name="wish.0.note" value="box set"`)
 }
 
 func TestNoLookupPanelWithoutProvider(t *testing.T) {

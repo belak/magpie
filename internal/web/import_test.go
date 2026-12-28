@@ -268,11 +268,12 @@ func TestImportEditProposed(t *testing.T) {
 
 	page := get(srv, link, "sub-kaleb").Body.String()
 	assert.Contains(t, page, "From the sheet")
+	assert.NotContains(t, page, `id="wishlist"`)
 	assert.Contains(t, page, "1994 · The Firm")
 	// Filled in from the match, with the line's copy.
 	assert.Contains(t, page, `name="title" value="The Firm"`)
 	assert.Contains(t, page, `name="year" value="1993"`)
-	assert.Contains(t, rowOf(t, page, "copy.0.format"), `<option value="DVD" selected>`)
+	assert.Contains(t, page, `name="copy.0.format" value="DVD"`)
 	assert.Contains(t, page, `formaction="/import/`+itoa(e.ID)+`/skip"`)
 	// Lookups keep the line.
 	assert.Contains(t, page, `name="import" value="`+itoa(e.ID)+`"`)

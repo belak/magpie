@@ -8,10 +8,11 @@ document.addEventListener('submit', (event) => {
     const details = [...form.querySelectorAll('#kind-details input, #kind-details select, #kind-details textarea')];
     const hasDetails = details.some((field) =>
       ['checkbox', 'radio'].includes(field.type) ? field.checked : field.value.trim());
-    if (hasDetails || form.querySelector('#new-copies select, [name="external_id"]') ||
+    if (hasDetails || form.querySelector('[name^="copy."], [name^="wish."], [name="editing"], [name="external_id"]') ||
         form.elements.default_format?.value || form.elements.default_ripped?.value ||
+        form.elements.default_wish_format?.value ||
         document.querySelector('#lookup [name="lookup"]')?.value.trim()) {
-      message = 'Change kind? Kind-specific details, lookup and copies will be reset. Title, year, sort title and notes will be kept.';
+      message = 'Change kind? Kind-specific details, lookup, copies and wishlist entries will be reset. Title, year, sort title and notes will be kept.';
     }
   } else if (form.id === 'import-paste') {
     const format = form.elements.format.value;
@@ -32,22 +33,50 @@ document.addEventListener('click', (event) => {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 });
 
+// The add page's copy and wishlist form is part of the item's form, where
+// Enter would save the item.
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' || event.isComposing || !event.target.matches('input:not([type="checkbox"])')) return;
+
+  const save = event.target.closest('.collection-editor')?.querySelector('button[name="draft"][value="save"]');
+  if (!save) return;
+  event.preventDefault();
+  save.click();
+});
+
+// What opened the current copy or wishlist form, and where its row was.
 let collectionOpener;
+let collectionTop;
+
+const collectionRow = (element) => element.closest('tr, .panel');
 
 document.addEventListener('htmx:beforeRequest', (event) => {
-  if (event.target.matches('[data-collection-open]')) {
-    collectionOpener = event.target.getAttribute('href');
-  }
+  const { elt } = event.detail;
+  collectionTop = undefined;
+  if (!elt.matches('[data-collection-open]')) return;
+
+  collectionOpener = elt.dataset.collectionOpen;
+  collectionTop = collectionRow(elt).getBoundingClientRect().top;
 });
 
 document.addEventListener('htmx:afterSettle', (event) => {
   const collection = event.target;
-  if (collection.id !== 'item-collection' || collection.querySelector('.collection-editor')) return;
+  if (collection.id !== 'item-collection') return;
 
-  if (event.detail.requestConfig?.elt?.matches('[data-collection-cancel]')) {
+  const editor = collection.querySelector('.collection-editor');
+  if (editor) {
+    if (!('focus' in editor.dataset)) return;
+    // Closing a form higher up moves the rows below it, so keep the new
+    // form where its row was.
+    if (collectionTop !== undefined) {
+      window.scrollBy(0, collectionRow(editor).getBoundingClientRect().top - collectionTop);
+    }
+    editor.focus({ preventScroll: true });
+  } else if ('focus' in collection.dataset) {
     const opener = [...collection.querySelectorAll('[data-collection-open]')]
-      .find((link) => link.getAttribute('href') === collectionOpener);
-    (opener ?? collection).focus();
+      .find((element) => element.dataset.collectionOpen === collectionOpener);
+    if (opener) opener.focus();
+    else collection.focus({ preventScroll: true });
+    collectionOpener = undefined;
   }
-  collectionOpener = undefined;
 });

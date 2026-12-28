@@ -28,7 +28,7 @@ func (Copies) ParseCopy(_ catalog.Item, form url.Values) (json.RawMessage, error
 }
 
 func (Copies) WantFields(_ catalog.Item, _ json.RawMessage, _ url.Values, errMsg string) templ.Component {
-	return ui.FieldError(errMsg)
+	return wantFields(errMsg)
 }
 
 func (Copies) ParseWants(catalog.Item, url.Values) ([]json.RawMessage, error) {

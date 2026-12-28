@@ -264,8 +264,16 @@ td.actions {
   white-space: nowrap;
 }
 
+/* Flex drops the whitespace between actions, so their padding spaces them
+   evenly. */
+.row-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
+
 #item-collection :is(header, td.actions) a,
-#new-copies :is(header, td.actions) button.link {
+#item-collection :is(header, td.actions) button.link {
   display: inline-flex;
   min-height: 2rem;
   padding: 0 0.375rem;
@@ -273,21 +281,8 @@ td.actions {
 }
 
 #item-collection .panel > header a,
-#new-copies > header button.link {
+#item-collection .panel > header button.link {
   margin: -0.35rem -0.375rem;
-}
-
-/* The add page's copies table holds controls, so center them in the row. */
-.copy-rows td {
-  vertical-align: middle;
-}
-
-.copy-rows select {
-  margin-top: 0;
-}
-
-.copy-rows input[type="checkbox"] {
-  display: grid;
 }
 
 /* Buttons that act on the page in place, styled like the item page's
@@ -369,6 +364,26 @@ ul {
   text-transform: none;
 }
 
+/* An empty wishlist is only its header. */
+.panel > header:last-child {
+  border-bottom: 0;
+}
+
+.panel > header:has(> .empty) {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+}
+
+.panel > header > .empty {
+  font-size: 0.8rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.panel > header > .empty + * {
+  justify-self: end;
+}
+
 .panel > .body {
   padding: 0.6rem;
 }
@@ -434,12 +449,26 @@ label.check {
   font-size: 1rem;
 }
 
-.collection-editor > header h2 {
-  margin: 0;
-  color: var(--color-text);
+/* A copy or wishlist form, in a table row or under a panel's header. */
+.collection-editor {
+  padding: 0.6rem;
   font-size: 1rem;
-  letter-spacing: normal;
-  text-transform: none;
+}
+
+.collection-editor:focus {
+  outline: none;
+}
+
+.collection-editor + .table-scroll {
+  border-top: 1px solid var(--color-rule);
+}
+
+.panel.dashed > .collection-editor + .table-scroll {
+  border-top-style: dashed;
+}
+
+td.editor-cell {
+  padding: 0;
 }
 
 .inline-actions {
@@ -663,7 +692,7 @@ form[role="search"] ::placeholder {
 
 @media (max-width: 30rem) {
   #item-collection :is(header, td.actions) a,
-  #new-copies :is(header, td.actions) button.link {
+  #item-collection :is(header, td.actions) button.link {
     min-height: 2.5rem;
   }
 

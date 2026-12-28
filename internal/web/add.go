@@ -27,53 +27,18 @@ type itemFormData struct {
 	Errors           formErrors
 	External         *catalog.ExternalRef // the picked match, carried in hidden fields
 	Lookup           lookupData
-	// Add page only: the copies to save with the item, what new ones
-	// start as, and the item "add another" just saved.
-	Household    catalog.Household
-	Copies       []newCopy
-	CopyDefaults copyDefaults
-	Added        *catalog.Item
-	Import       *importer.Entry // the import line being added, if any
+	// Add page only: the copies and wishlist entries to save with the
+	// item, and the item "add another" just saved.
+	Household catalog.Household
+	Draft     addDraft
+	Added     *catalog.Item
+	Import    *importer.Entry // the import line being added, if any
 }
 
-// provisional is the item the form describes, for laying out copy rows
+// provisional is the item the form describes, for laying out its copies
 // before it's saved.
 func (d itemFormData) provisional() catalog.Item {
 	return catalog.Item{Kind: d.Kind.Name(), Details: d.Details}
-}
-
-// copyGroups lays out the add page's copies table.
-func (d itemFormData) copyGroups() []newCopyGroup {
-	return groupCopies(d.Kind, d.provisional(), d.Copies)
-}
-
-// hasSeasonRows reports whether the add page's copies table lists seasons,
-// which then show their own gap rows.
-func (d itemFormData) hasSeasonRows() bool {
-	for _, g := range d.copyGroups() {
-		if g.Season > 0 {
-			return true
-		}
-	}
-	return false
-}
-
-// copyColumns is how many columns the add page's copies table has.
-func (d itemFormData) copyColumns() int {
-	n := 2 // format and actions
-	if d.Kind.Seasonal() {
-		n++
-	}
-	if d.tracksRipped() {
-		n++
-	}
-	return n
-}
-
-// tracksRipped reports whether the copies table needs a Ripped column.
-func (d itemFormData) tracksRipped() bool {
-	_, applies := d.Kind.Ripped(nil)
-	return applies
 }
 
 // addForm builds the add form's data from a kind name, defaulting to the
@@ -132,17 +97,21 @@ func (s *server) newItemPage(w http.ResponseWriter, r *http.Request) {
 			data.Added = &view.Item
 		}
 	}
-	data.CopyDefaults = copyDefaults{Format: q.Get("format"), Ripped: q.Get("ripped") != ""}
+	data.Draft = addDraft{
+		CopyDefaults: copyDefaults{Format: q.Get("format"), Ripped: q.Get("ripped") != ""},
+		WishFormat:   q.Get("wish_format"),
+		NoWishlist:   data.Import != nil,
+	}
 	// An import line starts with its copy.
 	if data.Import != nil && !data.Kind.Seasonal() {
-		data.Copies = addCopy(nil, "", data.CopyDefaults)
+		data.Draft.addCopy("")
 	}
 	s.render(w, r, http.StatusOK, s.page(r, "Add an item", addItemForm(data)))
 }
 
-// createItem saves the item and any copies added on the page, for the
-// viewer's household. Wishlist entries are added on the item page. "Add and add
-// another" returns to a fresh add page for the same kind.
+// createItem saves the item and any copies and wishlist entries added on
+// the page, for the viewer's household. "Save and add another" returns to a
+// fresh add page for the same kind.
 func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 	data, ok := s.addForm(r, r.PostFormValue("kind"))
 	if !ok {
@@ -153,9 +122,15 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	in, errs := s.readAddDraft(r, &data)
-	copies, copiesOK := parseCopies(data.Form, data.provisional(), data.Household.ID, data.Copies)
-	if len(errs) > 0 || !copiesOK {
+	in, errs := s.readAddItem(r, &data)
+	// A form still open counts as added.
+	draftOK := data.Draft.closeEditor(data.Form, data.provisional())
+	var copies []catalog.CopyInput
+	var wants []catalog.WantInput
+	if draftOK {
+		copies, wants, draftOK = data.Draft.inputs(data.Form, data.provisional(), data.Household.ID)
+	}
+	if len(errs) > 0 || !draftOK {
 		data.Errors = errs
 		s.render(w, r, http.StatusUnprocessableEntity, s.page(r, "Add an item", addItemForm(data)))
 		return
@@ -166,7 +141,7 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 	if data.Import != nil {
 		err = s.cfg.Import.AddManual(r.Context(), data.Household.ID, data.Import.ID, in, copies)
 	} else {
-		item, err = s.cfg.Catalog.CreateItem(r.Context(), in, copies, nil)
+		item, err = s.cfg.Catalog.CreateItem(r.Context(), in, copies, wants)
 	}
 	if errors.Is(err, importer.ErrFinished) {
 		// A repeated submit: the first one already added the line.
@@ -188,7 +163,7 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.PostFormValue("then") == "another" {
-		http.Redirect(w, r, addAnotherURL(data.Kind.Name(), item.ID, lastDefaults(data.Copies)), http.StatusSeeOther)
+		http.Redirect(w, r, addAnotherURL(data.Kind.Name(), item.ID, lastDefaults(data.Draft.Copies), lastWishFormat(data.Draft.Wishes)), http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, itemPath(item.ID, ""), http.StatusSeeOther)
@@ -218,7 +193,7 @@ func (s *server) applyItemMatch(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	_, data.Errors = s.readAddDraft(r, &data)
+	_, data.Errors = s.readAddItem(r, &data)
 	data.Lookup.Message = match.Message
 	if m := match.Picked; m != nil {
 		data.Lookup.Picked = m
@@ -265,7 +240,9 @@ func (s *server) loadAddImport(r *http.Request, form url.Values, data *itemFormD
 	return nil
 }
 
-func (s *server) readAddDraft(r *http.Request, data *itemFormData) (catalog.ItemInput, formErrors) {
+// readAddItem fills data from the add form and returns the item input
+// along with any parse errors.
+func (s *server) readAddItem(r *http.Request, data *itemFormData) (catalog.ItemInput, formErrors) {
 	in, errs := readItemForm(r.PostForm, data)
 	keep := url.Values{}
 	if data.Import != nil {
@@ -287,22 +264,22 @@ func (s *server) readAddDraft(r *http.Request, data *itemFormData) (catalog.Item
 			data.Lookup.Picked = &catalog.Match{Provider: provider, ID: externalID, Title: data.Title}
 		}
 	}
-	data.CopyDefaults = copyDefaults{
-		Format: r.PostFormValue("default_format"), Ripped: r.PostFormValue("default_ripped") != "",
-	}
-	data.Copies = readCopies(r.PostForm)
+	data.Draft = readAddDraft(r.PostForm, data.Import != nil)
 	return in, errs
 }
 
 // addAnotherURL is the add page after an "add another", noting what was
-// added and starting new copies like the last ones.
-func addAnotherURL(kind string, added int64, defaults copyDefaults) string {
+// added and starting new copies and wishlist entries like the last ones.
+func addAnotherURL(kind string, added int64, defaults copyDefaults, wishFormat string) string {
 	q := url.Values{"kind": {kind}, "added": {strconv.FormatInt(added, 10)}}
 	if defaults.Format != "" {
 		q.Set("format", defaults.Format)
 	}
 	if defaults.Ripped {
 		q.Set("ripped", "on")
+	}
+	if wishFormat != "" {
+		q.Set("wish_format", wishFormat)
 	}
 	return "/items/new?" + q.Encode()
 }

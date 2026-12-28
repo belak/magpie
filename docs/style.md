@@ -79,9 +79,19 @@ uppercase with a little letter spacing.
   short ("Edit", "Add"), name the copy or season for screen readers, and
   give the link a padded hit area.
 - A missing row (a TV season nobody owns) shows "—" in place of its values.
-- Inline editors open above the table. Save and Cancel sit side by side,
-  with Delete on the right when available. Opening the editor moves focus
-  to its heading. Cancel returns focus to the action that opened it.
+- The copies and wishlist tables are the same on the item page and the
+  add page. On the add page nothing is saved until the item is, Remove
+  replaces Delete, and there's no owner column.
+- A form opens where it was asked for: in place of the row, or under the
+  header for a header's Add. Nothing above it moves. Its fields follow the
+  table's column order, with the note last.
+- Save and Cancel sit side by side, with Delete on the right when
+  available. Opening the form moves focus to it. Closing it returns focus
+  to the action that opened it.
+- A season nobody owns offers Wishlist and Add in its row, and says "On
+  wishlist" once it is. Don't list seasons again in the wishlist.
+- An empty wishlist is only its header, with "Nothing wishlisted yet."
+  centered in it. There's nothing to expand, so it has no toggle.
 - Without JavaScript, every in-place editor is a link to a full page with
   the same fields.
 
@@ -158,6 +168,8 @@ works.
 - A form ends with full-width buttons stacked below its last panel, with
   the main action on top. On Add, Cancel is a plain link below the save
   actions. Inline editors put Save and Cancel side by side.
+- Saving on Add includes a copy or wishlist form that's still open, and so
+  does opening another one. Import lines have no wishlist table.
 - Changing kind on Add keeps title, year, sort title, and notes. Import
   keeps pasted lines and flags the new column order. Warn before a kind
   change resets incompatible draft fields.
@@ -167,7 +179,8 @@ works.
 
 - Plain and direct. No jokes, mascots, exclamation marks, or reassurance.
 - Buttons say what they do: "Add to collection", "Add to wishlist",
-  "Delete Rocky IV", never just "Submit" or "OK".
+  "Delete Rocky IV", never just "Submit" or "OK". Don't name the viewer's
+  household on them.
 - The wanted list is the **wishlist** everywhere a person can see it.
 - Name the viewer's household "Yours" in copies and wishlist tables;
   other households go by name.

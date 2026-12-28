@@ -77,7 +77,7 @@ func (s *server) addCopyPage(w http.ResponseWriter, r *http.Request) {
 	data.Details, _ = d.Form.ParseCopy(d.View.Item, r.URL.Query())
 	w.Header().Add("Vary", "HX-Request")
 	if isHTMX(r) {
-		s.render(w, r, http.StatusOK, itemCollection(d, &data, nil, false))
+		s.renderEditor(w, r, d, collectionEditor{Copy: &data, At: int(parseID(r.URL.Query().Get("season")))})
 		return
 	}
 	s.render(w, r, http.StatusOK, s.page(r, data.heading(), copyPage(data)))
@@ -94,7 +94,7 @@ func (s *server) addCopy(w http.ResponseWriter, r *http.Request) {
 		_, err = s.cfg.Catalog.AddCopy(r.Context(), d.View.Item.ID, in)
 	}
 	if err != nil {
-		s.copyFormError(w, r, d, data, err)
+		s.copyFormError(w, r, d, data, 0, err)
 		return
 	}
 	if isHTMX(r) {
@@ -132,7 +132,7 @@ func (s *server) editCopyPage(w http.ResponseWriter, r *http.Request) {
 	data := editCopyForm(d, c, copyURL(c.ID, ""))
 	w.Header().Add("Vary", "HX-Request")
 	if isHTMX(r) {
-		s.render(w, r, http.StatusOK, itemCollection(d, &data, nil, false))
+		s.renderEditor(w, r, d, collectionEditor{Copy: &data, ID: c.ID})
 		return
 	}
 	s.render(w, r, http.StatusOK, s.page(r, data.heading(), copyPage(data)))
@@ -146,10 +146,10 @@ func (s *server) updateCopy(w http.ResponseWriter, r *http.Request) {
 	data := editCopyForm(d, c, copyURL(c.ID, ""))
 	in, err := readCopyForm(r, &data)
 	if err == nil {
-		c, err = s.cfg.Catalog.UpdateCopy(r.Context(), c.ID, d.Household.ID, in)
+		_, err = s.cfg.Catalog.UpdateCopy(r.Context(), c.ID, d.Household.ID, in)
 	}
 	if err != nil {
-		s.copyFormError(w, r, d, data, err)
+		s.copyFormError(w, r, d, data, c.ID, err)
 		return
 	}
 	if isHTMX(r) {
@@ -182,8 +182,9 @@ func (s *server) deleteCopy(w http.ResponseWriter, r *http.Request) {
 }
 
 // copyFormError returns the collection with validation feedback as a 200
-// so htmx swaps it using the same target as a successful save.
-func (s *server) copyFormError(w http.ResponseWriter, r *http.Request, d itemPageData, data copyFormData, err error) {
+// so htmx swaps it using the same target as a successful save. copyID is 0
+// when adding.
+func (s *server) copyFormError(w http.ResponseWriter, r *http.Request, d itemPageData, data copyFormData, copyID int64, err error) {
 	errs, ok := formErrorsFor(err)
 	if !ok {
 		s.fail(w, r, err)
@@ -191,7 +192,7 @@ func (s *server) copyFormError(w http.ResponseWriter, r *http.Request, d itemPag
 	}
 	data.Errors = errs
 	if isHTMX(r) {
-		s.render(w, r, http.StatusOK, itemCollection(d, &data, nil, false))
+		s.renderEditor(w, r, d, collectionEditor{Copy: &data, ID: copyID, At: int(parseID(r.PostFormValue("at")))})
 		return
 	}
 	s.render(w, r, http.StatusUnprocessableEntity, s.page(r, data.heading(), copyPage(data)))

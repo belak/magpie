@@ -9,6 +9,9 @@ page and lets the add page loop, replacing "Add page is item only" in
 
 ## The change
 
+The table is replaced by `2026-12-28-add-page-wishlist-design.md`: the add
+page now shares the item page's tables and forms.
+
 - **Your copies on the add page.** Below the item fields, a "Your copies"
   table that works like the item page's. It starts empty: "Not owned yet."
   with an Add in the header, or for TV a gap row per season with its own

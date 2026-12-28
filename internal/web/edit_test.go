@@ -68,7 +68,7 @@ func TestEditCopyHTMXReturnsCollectionEditor(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
 	assert.Contains(t, body, `id="copies"`)
-	assert.Contains(t, body, `<td>DVD</td><td><span class="ripped">✓</span></td>`)
+	assert.Contains(t, body, `<td>DVD </td><td><span class="ripped">✓</span></td>`)
 
 	rec = postForm(srv, path, "sub-kaleb", url.Values{"household_id": {"1"}, "format": {"Laserdisc"}})
 	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
@@ -122,7 +122,7 @@ func TestInlineCopySaveReturnsCollection(t *testing.T) {
 	req.Header.Set("HX-Request", "true")
 	body := do(srv, req, "sub-kaleb").Body.String()
 	assert.Contains(t, body, `id="copies"`)
-	assert.Contains(t, body, "<td>1</td><td>Blu-ray</td>")
+	assert.Contains(t, body, "<td>1</td><td>Blu-ray </td>")
 }
 
 func TestEditWishlistFormatAndNote(t *testing.T) {

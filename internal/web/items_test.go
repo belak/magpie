@@ -67,7 +67,7 @@ func TestItemPage(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
 	assert.Contains(t, body, "Downton Abbey")
-	assert.Contains(t, body, "<td>4</td><td>DVD</td>")
+	assert.Contains(t, body, "<td>4</td><td>DVD </td>")
 }
 
 func TestItemNotesAppearBeforeCopies(t *testing.T) {
@@ -199,7 +199,17 @@ func TestItemPageMovieNotOwned(t *testing.T) {
 	assert.NoError(t, err)
 	body := get(srv, fmt.Sprintf("/items/%d", item.ID), "sub-kaleb").Body.String()
 	assert.Contains(t, body, "Not owned yet.")
-	assert.Contains(t, body, "Nothing on the wishlist.")
+	// An empty wishlist is only its header.
+	assert.Contains(t, body, `<span class="empty">Nothing wishlisted yet.</span>`)
+	assert.Equal(t, 1, strings.Count(body, "<table>"))
+}
+
+func TestItemPageShowsCopyNotes(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "The Firm"},
+		[]catalog.CopyInput{{HouseholdID: 1, Format: "DVD", Notes: "box set"}}, nil)
+	assert.NoError(t, err)
+	assert.Contains(t, get(srv, "/items/1", "sub-kaleb").Body.String(), `<td>DVD <div class="muted">box set</div></td>`)
 }
 
 func TestSearchNothingFoundOneButton(t *testing.T) {

@@ -55,9 +55,9 @@ func (d missingDraft) heading() string {
 
 func (d missingDraft) button() string {
 	if d.Wish != nil {
-		return "Add to wishlist for " + d.Wish.Household.Name
+		return "Add to wishlist"
 	}
-	return "Add copy for " + d.Copy.Household.Name
+	return "Add copy"
 }
 
 type missingListState struct {

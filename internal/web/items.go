@@ -2,10 +2,20 @@ package web
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/belak/magpie/internal/catalog"
 )
+
+// collectionEditor is the open copy or wishlist form. Exactly one of Copy
+// and Wish is set.
+type collectionEditor struct {
+	Copy *copyFormData
+	Wish *wishFormData
+	ID   int64 // the entry being edited, or 0 when adding
+	At   int   // the unowned season it was opened from, or 0
+}
 
 // itemPageData is everything the item page shows.
 type itemPageData struct {
@@ -18,6 +28,39 @@ type itemPageData struct {
 	Groups     []catalog.Group
 	Lookup     catalog.Lookup        // nil when the kind has no lookup
 	Refs       []catalog.ExternalRef // matches at Lookup's provider; only the full page loads them
+	Editor     *collectionEditor     // nil when no form is open
+	Focus      bool                  // move focus to the open form, or to the tables
+	Draft      *addDraft             // set on the add page, where nothing is saved yet
+}
+
+// editsCopy reports whether c's row is showing its form.
+func (d itemPageData) editsCopy(c catalog.Copy) bool {
+	return d.Editor != nil && d.Editor.Copy != nil && d.Editor.ID == c.ID
+}
+
+func (d itemPageData) editsWish(w catalog.Want) bool {
+	return d.Editor != nil && d.Editor.Wish != nil && d.Editor.ID == w.ID
+}
+
+// addsAt reports whether g is the unowned season whose row is showing a
+// form.
+func (d itemPageData) addsAt(g catalog.Group) bool {
+	return d.Editor != nil && d.Editor.ID == 0 && g.Season > 0 && g.Season == d.Editor.At && len(g.Copies) == 0
+}
+
+// addsUnderHeader reports whether a form is open for a new entry that
+// isn't tied to a season's row.
+func (d itemPageData) addsUnderHeader() bool {
+	return d.Editor != nil && d.Editor.ID == 0 && !slices.ContainsFunc(d.Groups, d.addsAt)
+}
+
+// onWishlist reports whether the viewer's household wants g's season, on
+// its own or as part of the whole show.
+func (d itemPageData) onWishlist(g catalog.Group) bool {
+	return slices.ContainsFunc(d.Groups, func(o catalog.Group) bool {
+		return (o.Season == g.Season || o.Season == 0) &&
+			slices.ContainsFunc(o.Wants, func(w catalog.Want) bool { return w.HouseholdID == d.Household.ID })
+	})
 }
 
 // seasonal reports whether the tables need a season column.
@@ -62,7 +105,10 @@ func (d itemPageData) tracksRipped() bool {
 // copyColumns is how many columns the copies table has, for rows that span
 // it.
 func (d itemPageData) copyColumns() int {
-	n := 3 // format, owner, actions
+	n := 2 // format and actions
+	if d.Draft == nil {
+		n++ // owner
+	}
 	if d.seasonal() {
 		n++
 	}
@@ -74,10 +120,14 @@ func (d itemPageData) copyColumns() int {
 
 // wishColumns is how many columns the wishlist table has.
 func (d itemPageData) wishColumns() int {
-	if d.seasonal() {
-		return 4
+	n := 2 // looking for and actions
+	if d.Draft == nil {
+		n++ // for
 	}
-	return 3
+	if d.seasonal() {
+		n++
+	}
+	return n
 }
 
 // groupOf finds the group holding a copy.
@@ -153,7 +203,8 @@ func (s *server) itemPage(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Add("Vary", "HX-Request, HX-History-Restore-Request")
 	if isHTMX(r) && r.Header.Get("HX-History-Restore-Request") != "true" {
-		s.render(w, r, http.StatusOK, itemCollection(data, nil, nil, true))
+		data.Focus = true
+		s.render(w, r, http.StatusOK, itemCollection(data))
 		return
 	}
 	if data.Lookup != nil {
@@ -182,5 +233,12 @@ func (s *server) renderSavedCollection(w http.ResponseWriter, r *http.Request, i
 	if !ok {
 		return
 	}
-	s.render(w, r, http.StatusOK, itemCollection(data, nil, nil, true))
+	data.Focus = true
+	s.render(w, r, http.StatusOK, itemCollection(data))
+}
+
+// renderEditor shows both tables with a form open in them.
+func (s *server) renderEditor(w http.ResponseWriter, r *http.Request, d itemPageData, editor collectionEditor) {
+	d.Editor, d.Focus = &editor, true
+	s.render(w, r, http.StatusOK, itemCollection(d))
 }

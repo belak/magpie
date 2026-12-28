@@ -61,14 +61,14 @@ func TestHouseholdsManageOnlyTheirOwnCollection(t *testing.T) {
 			assert.Contains(t, browse.Body.String(), "The Firm")
 		}
 		for _, route := range []struct{ path, label string }{
-			{"/copies", "Add copy for "},
-			{"/wishlist", "Add to wishlist for "},
+			{"/copies", ">Add copy</button>"},
+			{"/wishlist", ">Add to wishlist</button>"},
 		} {
 			for _, form := range []string{
 				get(srv, itemPath+route.path+"/new"+filter, m.subject).Body.String(),
 				getHTMX(srv, itemPath+route.path+"/new"+filter, m.subject).Body.String(),
 			} {
-				assert.Contains(t, form, route.label+m.name)
+				assert.Contains(t, form, route.label)
 				assert.NotContains(t, form, `name="household_id"`)
 			}
 			rec := postForm(srv, itemPath+route.path+filter, m.subject, url.Values{
@@ -100,7 +100,8 @@ func TestHouseholdsManageOnlyTheirOwnCollection(t *testing.T) {
 		} {
 			assert.Contains(t, body, "<td>"+other.name+"</td>")
 			assert.Contains(t, body, other.name+" wish")
-			assert.Contains(t, body, `href="`+ownCopy+`/edit"`)
+			// Its Edit link, or its form when open.
+			assert.Contains(t, body, `="`+ownCopy)
 			assert.Contains(t, body, `href="`+ownWish+`/edit"`)
 			assert.NotContains(t, body, foreignCopy+"/")
 			assert.NotContains(t, body, foreignWish+"/")

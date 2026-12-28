@@ -80,7 +80,7 @@ func (s *server) addWishPage(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Add("Vary", "HX-Request")
 	if isHTMX(r) {
-		s.render(w, r, http.StatusOK, itemCollection(d, nil, &data, false))
+		s.renderEditor(w, r, d, collectionEditor{Wish: &data, At: int(parseID(q.Get("season")))})
 		return
 	}
 	s.render(w, r, http.StatusOK, s.page(r, data.heading(), wishPage(data)))
@@ -146,6 +146,11 @@ func (s *server) editWishPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := editWishForm(d, wish)
+	w.Header().Add("Vary", "HX-Request")
+	if isHTMX(r) {
+		s.renderEditor(w, r, d, collectionEditor{Wish: &data, ID: wish.ID})
+		return
+	}
 	s.render(w, r, http.StatusOK, s.page(r, data.heading(), wishPage(data)))
 }
 
@@ -164,6 +169,10 @@ func (s *server) updateWish(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		s.wishFormError(w, r, d, data, err)
+		return
+	}
+	if isHTMX(r) {
+		s.renderSavedCollection(w, r, wish.ItemID)
 		return
 	}
 	http.Redirect(w, r, itemPath(wish.ItemID, ""), http.StatusSeeOther)
@@ -198,8 +207,8 @@ func (s *server) wishFormError(w http.ResponseWriter, r *http.Request, d itemPag
 		return
 	}
 	data.Errors = errs
-	if isHTMX(r) && data.WishID == 0 {
-		s.render(w, r, http.StatusOK, itemCollection(d, nil, &data, false))
+	if isHTMX(r) {
+		s.renderEditor(w, r, d, collectionEditor{Wish: &data, ID: data.WishID, At: int(parseID(r.PostFormValue("at")))})
 		return
 	}
 	s.render(w, r, http.StatusUnprocessableEntity, s.page(r, data.heading(), wishPage(data)))
