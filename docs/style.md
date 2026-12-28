@@ -12,9 +12,9 @@ here. The CSS lives in `internal/web/static/style.css`.
   Wider screens get the same column, not a second layout.
 - The header links the app name to the catalog, with Add item and Tools
   on the right. Bulk import lives under Tools when available. Give links a
-  full-height hit area and underline the current page or section. The
-  footer links the household name and shows the version. It sticks to the
-  bottom on short pages.
+  full-height hit area. Underline Add item or Tools when active, but not
+  the app name. The footer links the household name and shows the version.
+  It sticks to the bottom on short pages.
 - Pages are a stack of panels with consistent vertical spacing. Page titles
   are `h1`; a dim line under the title carries kind, year, and actions like
   "Edit". Item Notes sit above Copies, below the title and metadata.

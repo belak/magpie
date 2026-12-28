@@ -743,7 +743,7 @@ header.site .links a {
   padding-inline: 0.45rem;
 }
 
-header.site [aria-current] {
+header.site .links a[aria-current] {
   text-decoration: underline;
   text-decoration-thickness: 2px;
 }
