@@ -2,15 +2,20 @@ package importer
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/belak/magpie/internal/catalog"
 	"github.com/belak/magpie/internal/kind/movie"
+	"github.com/belak/magpie/internal/kind/music"
 	"github.com/belak/magpie/internal/kind/tv"
+	"github.com/belak/magpie/internal/provider"
 	"github.com/belak/magpie/internal/store/storetest"
 )
 
@@ -51,17 +56,21 @@ func newSheetFixture(t *testing.T) *sheetFixture {
 		"https://tmdb/movie/1": match("movie/1", "The Philadelphia Story", "1940", ""),
 		"https://tmdb/tv/2":    match("tv/2", "Futurama", "1999", "3"),
 	}}
+	album := match("abc", "Greatest Hits", "1994", "")
+	album.Provider = "musicbrainz"
+	album.Values.Set("artist", "Benny Goodman")
+	lookup.matches["https://mb/abc"] = album
 	database := storetest.Open(t)
-	mv, show := movie.New(), tv.New()
-	svc := catalog.NewService(database, catalog.NewRegistry(mv, show))
+	mv, show, mu := movie.New(), tv.New(), music.New()
+	svc := catalog.NewService(database, catalog.NewRegistry(mv, show, mu))
 	h, err := svc.CreateHousehold(t.Context(), "Home")
 	assert.NoError(t, err)
 	return &sheetFixture{
 		svc: svc, lookup: lookup, home: h.ID,
 		sheet: &Sheet{
 			DB: database, Catalog: svc,
-			Kinds:   map[string]Kind{"movie": mv, "tv": show},
-			Lookups: map[string]catalog.Lookup{"movie": lookup, "tv": lookup},
+			Kinds:   map[string]Kind{"movie": mv, "tv": show, "music": mu},
+			Lookups: map[string]catalog.Lookup{"movie": lookup, "tv": lookup, "music": lookup},
 		},
 	}
 }
@@ -148,7 +157,7 @@ func TestSheetSkipsRowsNeedingAnAnswer(t *testing.T) {
 	f := newSheetFixture(t)
 	res, err := f.run(t, "5,movie,Philadelpha,https://tmdb/movie/1,DVD,TRUE,,,,which one?\n"+
 		"6,movie,Mystery,,DVD,TRUE,,,,\n"+
-		"7,music,Gold,https://mb/1,CD,FALSE,,,,\n", true)
+		"7,other,Workout,https://tmdb/movie/1,DVD,FALSE,,,,\n", true)
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(res.Skipped))
 	assert.Equal(t, "which one?", res.Skipped[0].Reason)
@@ -170,6 +179,89 @@ func TestSheetReusesHandAddedItem(t *testing.T) {
 	got, err := f.svc.ItemByExternalID(t.Context(), "tmdb", "movie/1")
 	assert.NoError(t, err)
 	assert.Equal(t, item.ID, got.ID)
+}
+
+func TestSheetAddsAlbums(t *testing.T) {
+	f := newSheetFixture(t)
+	res, err := f.run(t, "5,music,Hits,https://mb/abc,CD,FALSE,,,,\n"+
+		"6,music,Hits,https://mb/abc,Vinyl,FALSE,,,,\n", true)
+	assert.NoError(t, err)
+	assert.Equal(t, 1, res.NewItems)
+	assert.Equal(t, 2, res.NewCopies)
+	item, err := f.svc.ItemByExternalID(t.Context(), "musicbrainz", "abc")
+	assert.NoError(t, err)
+	assert.Equal(t, `{"artist":"Benny Goodman"}`, string(item.Details))
+}
+
+func TestSheetReusesHandAddedAlbumByArtist(t *testing.T) {
+	for _, tt := range []struct {
+		name, artist string
+		newItems     int
+	}{
+		{"same artist", "benny goodman", 0},
+		{"another artist", "Peggy Lee", 1},
+		{"no artist", "", 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newSheetFixture(t)
+			year := int64(1994)
+			details, err := json.Marshal(music.Details{Artist: tt.artist})
+			assert.NoError(t, err)
+			_, err = f.svc.CreateItem(t.Context(), catalog.ItemInput{
+				Kind: "music", Title: "Greatest Hits", Year: &year, Details: details,
+			}, nil, nil)
+			assert.NoError(t, err)
+
+			res, err := f.run(t, "5,music,Hits,https://mb/abc,CD,FALSE,,,,\n", true)
+			assert.NoError(t, err)
+			assert.Equal(t, tt.newItems, res.NewItems)
+		})
+	}
+}
+
+// busyLookup refuses the first refusals fetches, then answers.
+type busyLookup struct {
+	fakeLookup
+	refusals int
+}
+
+func (l *busyLookup) Fetch(_ context.Context, ref string) (catalog.Match, error) {
+	l.calls++
+	if l.calls <= l.refusals {
+		return catalog.Match{}, &provider.RateLimitedError{Provider: "musicbrainz", RetryAfter: 3 * time.Second}
+	}
+	return catalog.Match{Provider: "musicbrainz", ID: ref}, nil
+}
+
+func TestSheetWaitsOutABusyProvider(t *testing.T) {
+	rows := make([]SheetRow, 6)
+	for i := range rows {
+		rows[i] = SheetRow{Kind: "music", Link: string(rune('a' + i))}
+	}
+	for _, tt := range []struct {
+		name                    string
+		refusals                int
+		groups, skipped, called int
+	}{
+		{"keeps trying", 5, 6, 0, 11},
+		{"skips a row that gets no answer", 6, 5, 1, 11},
+		{"stops asking after three in a row", 1000, 0, 6, 18},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := &busyLookup{refusals: tt.refusals}
+				s := &Sheet{Lookups: map[string]catalog.Lookup{"music": l}}
+				groups, skipped, err := s.group(t.Context(), rows)
+				assert.NoError(t, err)
+				assert.Equal(t, tt.groups, len(groups))
+				assert.Equal(t, tt.skipped, len(skipped))
+				assert.Equal(t, tt.called, l.calls)
+				if tt.skipped > 0 {
+					assert.Contains(t, skipped[0].Reason, "import again")
+				}
+			})
+		})
+	}
 }
 
 func TestSheetWritesNothingOnError(t *testing.T) {

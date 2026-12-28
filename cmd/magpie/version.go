@@ -19,3 +19,8 @@ func newVersionCommand() *ff.Command {
 		},
 	}
 }
+
+// userAgent identifies Magpie to MusicBrainz, which asks for a contact.
+func userAgent() string {
+	return "Magpie/" + versionx.Get(version) + " ( https://github.com/belak/magpie )"
+}

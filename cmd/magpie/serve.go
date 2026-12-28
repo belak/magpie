@@ -56,7 +56,7 @@ func newServeCommand(rootFlags *ff.FlagSet, root *rootConfig) *ff.Command {
 
 			ver := versionx.Get(version)
 			lookups := map[string]catalog.Lookup{
-				mu.Name(): music.NewLookup(musicbrainz.New("Magpie/" + ver + " ( https://github.com/belak/magpie )")),
+				mu.Name(): music.NewLookup(musicbrainz.New(userAgent())),
 			}
 			if *tmdbToken != "" {
 				client := tmdb.New(*tmdbToken)

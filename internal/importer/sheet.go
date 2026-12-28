@@ -15,7 +15,16 @@ import (
 	"time"
 
 	"github.com/belak/magpie/internal/catalog"
+	"github.com/belak/magpie/internal/provider"
 	"github.com/belak/magpie/internal/store/db"
+)
+
+const (
+	// fetchAttempts is how often a link is tried before its row is skipped.
+	fetchAttempts = 6
+	// maxUnanswered is how many rows in a row can go unanswered before a
+	// kind's provider is left alone.
+	maxUnanswered = 3
 )
 
 // SheetRow is one reviewed spreadsheet row: a copy, or one per season for
@@ -165,7 +174,8 @@ type sheetGroup struct {
 // Import adds each row's copies to the household, creating titles that
 // aren't in the catalog. Copies the household already has, by format and
 // season, count toward the sheet's, so importing again only adds what's
-// missing. Any error leaves the catalog as it was, and so does a preview,
+// missing. Rows whose provider doesn't answer are skipped, to import again
+// later. Any error leaves the catalog as it was, and so does a preview,
 // with apply false.
 func (s *Sheet) Import(ctx context.Context, householdID int64, rows []SheetRow, apply bool) (SheetResult, error) {
 	var res SheetResult
@@ -212,6 +222,7 @@ func (s *Sheet) group(ctx context.Context, rows []SheetRow) ([]*sheetGroup, []Sh
 		problem error
 	)
 	byLink := map[string]*sheetGroup{}
+	unanswered := map[string]int{} // rows in a row, by kind
 	for _, row := range rows {
 		lookup, ok := s.Lookups[row.Kind]
 		switch {
@@ -227,14 +238,24 @@ func (s *Sheet) group(ctx context.Context, rows []SheetRow) ([]*sheetGroup, []Sh
 		}
 		g, ok := byLink[row.Link]
 		if !ok {
+			if unanswered[row.Kind] >= maxUnanswered {
+				skipped = append(skipped, SheetSkip{row, "not looked up, since the ones before got no answer; import again later"})
+				continue
+			}
 			m, err := fetch(ctx, lookup, row.Link)
 			if ctx.Err() != nil {
 				return nil, nil, ctx.Err()
 			}
-			if err != nil {
+			if badLink(err) {
 				problem = errors.Join(problem, fmt.Errorf("%s: %s: %w", row, row.Link, err))
 				continue
 			}
+			if err != nil {
+				unanswered[row.Kind]++
+				skipped = append(skipped, SheetSkip{row, fmt.Sprintf("no answer; import again later: %v", err)})
+				continue
+			}
+			unanswered[row.Kind] = 0
 			g = &sheetGroup{kind: row.Kind, match: m}
 			byLink[row.Link] = g
 			groups = append(groups, g)
@@ -244,26 +265,36 @@ func (s *Sheet) group(ctx context.Context, rows []SheetRow) ([]*sheetGroup, []Sh
 	return groups, skipped, problem
 }
 
+// badLink reports whether err is an answer: the link leads nowhere.
+func badLink(err error) bool {
+	return errors.Is(err, catalog.ErrNotFound) || errors.Is(err, catalog.ErrWrongRef)
+}
+
 // fetch gets a match, trying again when the provider fails rather than
 // answers.
 func fetch(ctx context.Context, l catalog.Lookup, link string) (catalog.Match, error) {
 	for attempt := 1; ; attempt++ {
 		m, err := l.Fetch(ctx, link)
-		if err == nil || errors.Is(err, catalog.ErrNotFound) || errors.Is(err, catalog.ErrWrongRef) || attempt == 3 {
+		if err == nil || badLink(err) || attempt == fetchAttempts {
 			return m, err
 		}
-		if !sleep(ctx, time.Duration(attempt)*2*time.Second, nil) {
+		wait := time.Duration(attempt) * 2 * time.Second
+		var limited *provider.RateLimitedError
+		if errors.As(err, &limited) {
+			wait = max(wait, min(limited.RetryAfter, time.Minute))
+		}
+		if !sleep(ctx, wait, nil) {
 			return catalog.Match{}, ctx.Err()
 		}
 	}
 }
 
-func titleKey(kind, title, year string) string {
-	return kind + "|" + normalize(title) + "|" + year
+func titleKey(kind, title, year, artist string) string {
+	return strings.Join([]string{kind, normalize(title), year, normalize(artist)}, "|")
 }
 
-// titleIndex finds items by kind, title, and year, to spot ones added by
-// hand without a match.
+// titleIndex finds items by kind, title, year, and any artist, to spot
+// ones added by hand without a match.
 func titleIndex(ctx context.Context, svc *catalog.Service) (map[string]catalog.Item, error) {
 	views, err := svc.Search(ctx, catalog.SearchQuery{})
 	if err != nil {
@@ -271,9 +302,15 @@ func titleIndex(ctx context.Context, svc *catalog.Service) (map[string]catalog.I
 	}
 	index := make(map[string]catalog.Item, len(views))
 	for _, v := range views {
-		if v.Item.Year != nil {
-			index[titleKey(v.Item.Kind, v.Item.Title, strconv.FormatInt(*v.Item.Year, 10))] = v.Item
+		if v.Item.Year == nil {
+			continue
 		}
+		var d struct {
+			Artist string `json:"artist"`
+		}
+		_ = json.Unmarshal(v.Item.Details, &d)
+		year := strconv.FormatInt(*v.Item.Year, 10)
+		index[titleKey(v.Item.Kind, v.Item.Title, year, d.Artist)] = v.Item
 	}
 	return index, nil
 }
@@ -339,13 +376,14 @@ func (s *Sheet) addGroup(ctx context.Context, tx *sql.Tx, svc *catalog.Service, 
 }
 
 // findItem finds the item holding g's match, or one added by hand with the
-// same title and year, which then takes the match.
+// same title, year, and any artist, which then takes the match.
 func findItem(ctx context.Context, tx *sql.Tx, svc *catalog.Service, byTitle map[string]catalog.Item, g *sheetGroup) (catalog.Item, bool, error) {
 	item, err := svc.ItemByExternalID(ctx, g.match.Provider, g.match.ID)
 	if err == nil || !errors.Is(err, catalog.ErrNotFound) {
 		return item, err == nil, err
 	}
-	item, ok := byTitle[titleKey(g.kind, g.match.Values.Get("title"), g.match.Values.Get("year"))]
+	v := g.match.Values
+	item, ok := byTitle[titleKey(g.kind, v.Get("title"), v.Get("year"), v.Get("artist"))]
 	if !ok {
 		return catalog.Item{}, false, nil
 	}

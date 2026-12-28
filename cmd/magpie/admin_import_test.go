@@ -40,6 +40,17 @@ func TestAdminImport(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NotContains(t, out, "Preview only")
 
+	// Albums are on MusicBrainz, which doesn't need a token.
+	t.Setenv("MAGPIE_TMDB_TOKEN", "")
+	albums := filepath.Join(dir, "albums.csv")
+	assert.NoError(t, os.WriteFile(albums, []byte(
+		"kind,title,link,format,ripped,follow_up\n"+
+			"music,Greatest Hits,,CD,FALSE,which one?\n"), 0o600))
+	out, err = runAdmin(t, "import", path, "1", albums)
+	assert.NoError(t, err)
+	assert.Contains(t, out, "which one?")
+	t.Setenv("MAGPIE_TMDB_TOKEN", "unused")
+
 	_, err = runAdmin(t, "import", path, "99", sheet)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "household 99")

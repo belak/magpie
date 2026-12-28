@@ -149,9 +149,9 @@ wishlist entry's details.
 
 ### Importing a reviewed spreadsheet
 
-`import` adds a CSV of movies and shows, each with its TMDB link, to a
-household. It needs `MAGPIE_TMDB_TOKEN`, and only previews unless given
-`--apply`:
+`import` adds a CSV of movies, shows, and albums, each with its TMDB or
+MusicBrainz link, to a household. Movies and shows need
+`MAGPIE_TMDB_TOKEN`. It only previews unless given `--apply`:
 
 ```sh
 magpie admin import /var/lib/magpie/magpie.db 2 review.csv
@@ -160,10 +160,10 @@ magpie admin import --apply /var/lib/magpie/magpie.db 2 review.csv
 
 The CSV needs a header row with these columns; any others are ignored:
 
-- `kind`: `movie` or `tv`. Other kinds are skipped.
-- `title`: only used in messages. The saved title comes from TMDB.
-- `link`: the TMDB page.
-- `format`: such as `DVD`, `Blu-ray`, `4K`, or `Digital`.
+- `kind`: `movie`, `tv`, or `music`. Other kinds are skipped.
+- `title`: only used in messages. The saved title comes from the link.
+- `link`: the TMDB page, or the MusicBrainz release group or release.
+- `format`: such as `DVD`, `Blu-ray`, `4K`, `CD`, or `Vinyl`.
 - `ripped`: `TRUE`, `FALSE`, or `PARTIAL`.
 - `seasons` (optional): seasons owned, like `1,5-13`. Blank means every
   season. Each season becomes its own copy.
@@ -174,7 +174,9 @@ The CSV needs a header row with these columns; any others are ignored:
 
 Copies the household already has, by format and season, aren't added
 again, so it's safe to rerun after filling in more rows. If any row has a
-problem, nothing is saved.
+problem, nothing is saved. A row whose site doesn't answer is skipped
+instead; run it again to add it. MusicBrainz allows one lookup a second, so
+a few hundred albums take several minutes.
 
 ### Deleting a shared title
 
