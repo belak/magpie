@@ -22,6 +22,16 @@ document.addEventListener('submit', (event) => {
   if (message && !window.confirm(message)) event.preventDefault();
 });
 
+document.addEventListener('click', (event) => {
+  if (!event.target.matches('.search-clear')) return;
+
+  const input = event.target.form.elements.q;
+  input.value = '';
+  input.focus();
+  // The form's htmx trigger listens for input events.
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+});
+
 let collectionOpener;
 
 document.addEventListener('htmx:beforeRequest', (event) => {

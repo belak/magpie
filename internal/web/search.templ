@@ -16,8 +16,9 @@ templ searchPage(form searchForm, res searchResult) {
 		hx-target="#results"
 		hx-replace-url="true"
 	>
-		<div class="field">
+		<div class="field search-text">
 			<label><span>Search</span> <input type="search" name="q" value={ form.Text } placeholder="Search" autocomplete="off" autofocus/></label>
+			<button type="button" class="search-clear" aria-label="Clear search"></button>
 		</div>
 		<div class="search-filters">
 			<div class="field">
