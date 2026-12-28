@@ -114,6 +114,10 @@ your household's copies, one item or season at a time. Review opens a
 wishlist form with the suggested format selected, inline or on a full
 page. Only confirming it adds the entry.
 
+Missing seasons, under Tools, lists one season per row for shows your
+household owns part of. Wishlist and Add copy open their forms inline or
+on a full page, with the season filled in.
+
 ## Hover
 
 Anything that responds to a click responds to hover: links underline,

@@ -1,0 +1,90 @@
+package web
+
+import "strconv"
+
+templ missingSeasonList(missing []missingSeason, state missingListState) {
+	<h1>{ missingSeasonsTitle }</h1>
+	@missingSeasonRows(missing, state)
+}
+
+templ missingSeasonRows(missing []missingSeason, state missingListState) {
+	<div id="missing-seasons" hx-target="#missing-seasons" hx-swap="outerHTML" hx-sync="this:drop">
+		if state.Notice != "" {
+			<p class="notice" role="status" tabindex="-1" autofocus>{ state.Notice }</p>
+		}
+		<section class="panel">
+			<header><span>From shows you own</span></header>
+			if len(missing) == 0 {
+				<div class="body"><p class="muted">No missing seasons for your household.</p></div>
+			}
+			for _, m := range missing {
+				if a := state.Draft.action(); a != "" && (a == m.path("wishlist") || a == m.path("copy")) {
+					@inlineMissingSeason(state.Draft)
+				} else {
+					@missingSeasonRow(m, state.Focus)
+				}
+			}
+		</section>
+	</div>
+}
+
+templ missingSeasonRow(m missingSeason, focus string) {
+	<div class="result tool-row">
+		<div>
+			<strong><a href={ itemURL(m.Item.ID, "") }>{ m.Item.Title }</a></strong>
+			<div class="muted">{ m.Meta }</div>
+			<div class="summary">Season { strconv.Itoa(m.Season) }</div>
+		</div>
+		<div class="inline-actions">
+			@missingSeasonAction(m, "wishlist", "Wishlist", focus)
+			@missingSeasonAction(m, "copy", "Add copy", focus)
+		</div>
+	</div>
+}
+
+templ missingSeasonAction(m missingSeason, action, label, focus string) {
+	<a class="button" href={ templ.SafeURL(m.path(action)) } hx-get={ m.path(action) } autofocus?={ focus == m.path(action) }>
+		{ label }<span class="sr-only">{ ": " + m.Item.Title + ", season " + strconv.Itoa(m.Season) }</span>
+	</a>
+}
+
+templ missingSeasonFields(d missingDraft) {
+	if d.Wish != nil {
+		@formError(d.Wish.Errors.otherThan("format", "want_details"))
+		@wishFields(*d.Wish)
+	} else {
+		@copyFields(*d.Copy)
+	}
+}
+
+templ inlineMissingSeason(d missingDraft) {
+	<div class="result tool-editor">
+		<h2 tabindex="-1" autofocus>{ d.heading() }</h2>
+		<form method="post" action={ templ.SafeURL(d.action()) } hx-post={ d.action() }>
+			@missingSeasonFields(d)
+			<div class="inline-actions">
+				<button type="submit" class="primary">{ d.button() }</button>
+				<a href={ missingSeasonsPath } hx-get={ d.action() } hx-vals={ `{"close":"1"}` }>Cancel</a>
+			</div>
+		</form>
+	</div>
+}
+
+templ missingSeasonPage(d missingDraft) {
+	<h1>{ d.heading() }</h1>
+	<form method="post" action={ templ.SafeURL(d.action()) }>
+		<section class={ "panel", templ.KV("dashed", d.Wish != nil) }>
+			<header>
+				if d.Wish != nil {
+					<span>Looking for</span>
+				} else {
+					<span>Copy</span>
+				}
+			</header>
+			<div class="body">
+				@missingSeasonFields(d)
+			</div>
+		</section>
+		@buttonStack(d.button(), "primary", missingSeasonsPath)
+	</form>
+}

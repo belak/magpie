@@ -11,6 +11,10 @@ templ toolsPage(canImport bool) {
 			<strong>{ ripNeededTitle }</strong>
 			<div class="muted">See which copies your household still needs to rip.</div>
 		</a>
+		<a class="result" href={ missingSeasonsPath }>
+			<strong>{ missingSeasonsTitle }</strong>
+			<div class="muted">Find gaps in shows you own, and wishlist them or add copies.</div>
+		</a>
 		if canImport {
 			<a class="result" href="/import">
 				<strong>{ bulkImportTitle }</strong>

@@ -4,7 +4,11 @@ import "strings"
 
 func isToolPath(path string) bool {
 	section, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
-	return section == "upgrades" || section == "import" || section == "rip-needed"
+	switch section {
+	case "upgrades", "import", "rip-needed", "missing-seasons":
+		return true
+	}
+	return false
 }
 
 templ Layout(title, path string, v viewer, version string) {

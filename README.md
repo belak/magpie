@@ -26,6 +26,11 @@ and remove it from the list.
 Review a suggestion inline, change the preselected format if needed, and
 add a note before saving it to your wishlist. Already-wishlisted items
 and seasons are skipped, and nothing is added automatically.
+**Missing seasons** lists the seasons your household doesn't have from
+shows it owns part of, skipping any already on your wishlist. Wishlist
+each one, or add a copy if you already have it. It compares against the
+number of seasons saved on the show, so update that when a new one comes
+out.
 
 The design lives in
 [docs/superpowers/specs/2026-12-09-magpie-design.md](docs/superpowers/specs/2026-12-09-magpie-design.md),
