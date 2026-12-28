@@ -44,12 +44,12 @@ func (q *Queries) AddImportLine(ctx context.Context, arg AddImportLineParams) (i
 	return result.RowsAffected()
 }
 
-const deleteAllImportLines = `-- name: DeleteAllImportLines :execrows
-DELETE FROM import_lines
+const deleteImportLines = `-- name: DeleteImportLines :execrows
+DELETE FROM import_lines WHERE household_id = ?
 `
 
-func (q *Queries) DeleteAllImportLines(ctx context.Context) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteAllImportLines)
+func (q *Queries) DeleteImportLines(ctx context.Context, householdID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteImportLines, householdID)
 	if err != nil {
 		return 0, err
 	}
@@ -57,17 +57,23 @@ func (q *Queries) DeleteAllImportLines(ctx context.Context) (int64, error) {
 }
 
 const deleteImportLinesInStates = `-- name: DeleteImportLinesInStates :execrows
-DELETE FROM import_lines WHERE state IN (/*SLICE:states*/?)
+DELETE FROM import_lines WHERE household_id = ? AND state IN (/*SLICE:states*/?)
 `
 
-func (q *Queries) DeleteImportLinesInStates(ctx context.Context, states []string) (int64, error) {
+type DeleteImportLinesInStatesParams struct {
+	HouseholdID int64
+	States      []string
+}
+
+func (q *Queries) DeleteImportLinesInStates(ctx context.Context, arg DeleteImportLinesInStatesParams) (int64, error) {
 	query := deleteImportLinesInStates
 	var queryParams []interface{}
-	if len(states) > 0 {
-		for _, v := range states {
+	queryParams = append(queryParams, arg.HouseholdID)
+	if len(arg.States) > 0 {
+		for _, v := range arg.States {
 			queryParams = append(queryParams, v)
 		}
-		query = strings.Replace(query, "/*SLICE:states*/?", strings.Repeat(",?", len(states))[1:], 1)
+		query = strings.Replace(query, "/*SLICE:states*/?", strings.Repeat(",?", len(arg.States))[1:], 1)
 	} else {
 		query = strings.Replace(query, "/*SLICE:states*/?", "NULL", 1)
 	}
@@ -79,11 +85,16 @@ func (q *Queries) DeleteImportLinesInStates(ctx context.Context, states []string
 }
 
 const getImportLine = `-- name: GetImportLine :one
-SELECT id, household_id, kind, year, artist, title, dedup_key, format, ripped, state, reason, match_provider, match_id, match_values, attempts, due_at, item_id, created_at, updated_at FROM import_lines WHERE id = ?
+SELECT id, household_id, kind, year, artist, title, dedup_key, format, ripped, state, reason, match_provider, match_id, match_values, attempts, due_at, item_id, created_at, updated_at FROM import_lines WHERE id = ? AND household_id = ?
 `
 
-func (q *Queries) GetImportLine(ctx context.Context, id int64) (ImportLine, error) {
-	row := q.db.QueryRowContext(ctx, getImportLine, id)
+type GetImportLineParams struct {
+	ID          int64
+	HouseholdID int64
+}
+
+func (q *Queries) GetImportLine(ctx context.Context, arg GetImportLineParams) (ImportLine, error) {
+	row := q.db.QueryRowContext(ctx, getImportLine, arg.ID, arg.HouseholdID)
 	var i ImportLine
 	err := row.Scan(
 		&i.ID,
@@ -110,11 +121,11 @@ func (q *Queries) GetImportLine(ctx context.Context, id int64) (ImportLine, erro
 }
 
 const listImportLines = `-- name: ListImportLines :many
-SELECT id, household_id, kind, year, artist, title, dedup_key, format, ripped, state, reason, match_provider, match_id, match_values, attempts, due_at, item_id, created_at, updated_at FROM import_lines ORDER BY id
+SELECT id, household_id, kind, year, artist, title, dedup_key, format, ripped, state, reason, match_provider, match_id, match_values, attempts, due_at, item_id, created_at, updated_at FROM import_lines WHERE household_id = ? ORDER BY id
 `
 
-func (q *Queries) ListImportLines(ctx context.Context) ([]ImportLine, error) {
-	rows, err := q.db.QueryContext(ctx, listImportLines)
+func (q *Queries) ListImportLines(ctx context.Context, householdID int64) ([]ImportLine, error) {
+	rows, err := q.db.QueryContext(ctx, listImportLines, householdID)
 	if err != nil {
 		return nil, err
 	}
@@ -146,6 +157,51 @@ func (q *Queries) ListImportLines(ctx context.Context) ([]ImportLine, error) {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProposedImportIDs = `-- name: ListProposedImportIDs :many
+SELECT id FROM import_lines
+WHERE household_id = ? AND state = 'proposed' AND id IN (/*SLICE:ids*/?)
+ORDER BY id
+`
+
+type ListProposedImportIDsParams struct {
+	HouseholdID int64
+	Ids         []int64
+}
+
+func (q *Queries) ListProposedImportIDs(ctx context.Context, arg ListProposedImportIDsParams) ([]int64, error) {
+	query := listProposedImportIDs
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.HouseholdID)
+	if len(arg.Ids) > 0 {
+		for _, v := range arg.Ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -195,11 +251,11 @@ func (q *Queries) NextDueImportLine(ctx context.Context, arg NextDueImportLinePa
 	return i, err
 }
 
-const updateImportLine = `-- name: UpdateImportLine :exec
+const updateImportLine = `-- name: UpdateImportLine :execrows
 UPDATE import_lines
 SET state = ?, reason = ?, match_provider = ?, match_id = ?, match_values = ?,
   attempts = ?, due_at = ?, item_id = ?, updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
+WHERE id = ? AND household_id = ? AND state = ?11
 `
 
 type UpdateImportLineParams struct {
@@ -212,10 +268,12 @@ type UpdateImportLineParams struct {
 	DueAt         int64
 	ItemID        *int64
 	ID            int64
+	HouseholdID   int64
+	PreviousState string
 }
 
-func (q *Queries) UpdateImportLine(ctx context.Context, arg UpdateImportLineParams) error {
-	_, err := q.db.ExecContext(ctx, updateImportLine,
+func (q *Queries) UpdateImportLine(ctx context.Context, arg UpdateImportLineParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateImportLine,
 		arg.State,
 		arg.Reason,
 		arg.MatchProvider,
@@ -225,6 +283,11 @@ func (q *Queries) UpdateImportLine(ctx context.Context, arg UpdateImportLinePara
 		arg.DueAt,
 		arg.ItemID,
 		arg.ID,
+		arg.HouseholdID,
+		arg.PreviousState,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
