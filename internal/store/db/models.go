@@ -19,6 +19,12 @@ type Copy struct {
 	UpdatedAt   time.Time
 }
 
+type DismissedUpgrade struct {
+	HouseholdID int64
+	ItemID      int64
+	Season      int64
+}
+
 type Household struct {
 	ID        int64
 	Name      string

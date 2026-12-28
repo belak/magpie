@@ -1,58 +1,40 @@
 package web
 
-templ ripList(candidates []ripCandidate, state ripListState) {
+import "github.com/belak/magpie/internal/catalog"
+
+templ ripList(candidates []ripCandidate, kinds []catalog.Kind, filter string) {
 	<h1>{ ripNeededTitle }</h1>
-	@ripQueue(candidates, state)
-}
-
-templ ripQueue(candidates []ripCandidate, state ripListState) {
-	<div id="rip-queue" hx-target="#rip-queue" hx-swap="outerHTML" hx-sync="this:drop">
-		if state.Notice != "" {
-			<p class="notice" role="status" tabindex="-1" autofocus>{ state.Notice }</p>
+	@kindLinks(ripNeededPath, kinds, filter)
+	@toolPanel("Copies to rip", ripEmptyText(filter), len(candidates)) {
+		for _, c := range candidates {
+			@ripRow(c)
 		}
-		<section class="panel">
-			<header><span>Copies to rip</span></header>
-			if len(candidates) == 0 {
-				<div class="body"><p class="muted">No copies to rip for your household.</p></div>
-			}
-			for _, c := range candidates {
-				if c.CopyID == state.EditID {
-					@inlineRipCopy(state.Draft)
-				} else {
-					@ripRow(c, c.CopyID == state.FocusID)
-				}
-			}
-		</section>
-	</div>
+	}
 }
 
-templ ripRow(c ripCandidate, focused bool) {
-	<div class="result tool-row">
-		<div>
-			<strong><a href={ itemURL(c.Item.ID, "") }>{ c.Item.Title }</a></strong>
-			<div class="muted">{ c.Meta }</div>
-			<div class="summary">{ c.CopyText }</div>
-		</div>
-		<a class="button" href={ ripEditURL(c.CopyID) } hx-get={ string(ripEditURL(c.CopyID)) } autofocus?={ focused }>
-			Edit copy<span class="sr-only">{ " of " + c.Item.Title + ": " + c.CopyText }</span>
-		</a>
-	</div>
+func ripEmptyText(filter string) string {
+	if filter != "" {
+		return "Nothing matches."
+	}
+	return "No copies to rip for your household."
 }
 
-templ inlineRipCopy(d copyFormData) {
-	<div class="result tool-editor">
-		<h2 tabindex="-1" autofocus>{ d.heading() }</h2>
-		<form method="post" action={ templ.SafeURL(d.Action) } hx-post={ d.Action }>
-			@copyFields(d)
-			<div class="inline-actions">
-				<button type="submit" class="primary">Save copy</button>
-				<a href={ ripNeededPath } hx-get={ d.Action } hx-vals={ `{"close":"1"}` }>Cancel</a>
-			</div>
-		</form>
-	</div>
+templ ripRow(c ripCandidate) {
+	@toolRowView(c.row()) {
+		@toolToggle(ripURL(c.CopyID, "/ripped", c.Filter), "ripped", "Mark ripped", c.Ripped, c.Focus, c.context())
+		if !c.Ripped {
+			@toolEdit(ripURL(c.CopyID, "", c.Filter), "Edit", c.Edited, c.context())
+		}
+	}
 }
 
-templ ripCopyPage(d copyFormData) {
+templ inlineRipCopy(d copyFormData, id, list string) {
+	@toolEditor(id, d.heading(), d.Action, "Save copy", list) {
+		@copyFields(d)
+	}
+}
+
+templ ripCopyPage(d copyFormData, list string) {
 	<h1>{ d.heading() }</h1>
 	<form method="post" action={ templ.SafeURL(d.Action) }>
 		<section class="panel">
@@ -61,6 +43,6 @@ templ ripCopyPage(d copyFormData) {
 				@copyFields(d)
 			</div>
 		</section>
-		@buttonStack("Save copy", "primary", ripNeededPath)
+		@buttonStack("Save copy", "primary", templ.SafeURL(list))
 	</form>
 }

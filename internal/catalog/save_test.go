@@ -287,3 +287,38 @@ func TestDeleteUnusedItem(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(found))
 }
+
+func TestSetRippedRequiresHousehold(t *testing.T) {
+	svc, h := newService(t)
+	other, err := svc.CreateHousehold(t.Context(), "Cedar")
+	assert.NoError(t, err)
+	item := addMovie(t, svc, "Gladiator")
+	c, err := svc.AddCopy(t.Context(), item.ID, catalog.CopyInput{HouseholdID: h.ID, Format: "DVD", Notes: "Box set"})
+	assert.NoError(t, err)
+	assert.IsError(t, svc.SetRipped(t.Context(), c.ID, other.ID, true), catalog.ErrNotFound)
+	assert.NoError(t, svc.SetRipped(t.Context(), c.ID, h.ID, true))
+	got, err := svc.GetCopy(t.Context(), c.ID)
+	assert.NoError(t, err)
+	c.Details = json.RawMessage(`{"ripped":true}`)
+	assert.Equal(t, c, got)
+}
+
+func TestMergeHouseholdsMovesDismissedUpgrades(t *testing.T) {
+	svc, h := newService(t)
+	other, err := svc.CreateHousehold(t.Context(), "Cedar")
+	assert.NoError(t, err)
+	both, theirs := addMovie(t, svc, "Gladiator"), addMovie(t, svc, "Alien")
+	assert.NoError(t, svc.DismissUpgrade(t.Context(), h.ID, both.ID, 0))
+	assert.NoError(t, svc.DismissUpgrade(t.Context(), other.ID, both.ID, 0))
+	assert.NoError(t, svc.DismissUpgrade(t.Context(), other.ID, theirs.ID, 2))
+	assert.NoError(t, svc.MergeHouseholds(t.Context(), other.ID, h.ID))
+	got, err := svc.DismissedUpgrades(t.Context(), h.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, map[catalog.Upgrade]bool{{ItemID: both.ID}: true, {ItemID: theirs.ID, Season: 2}: true}, got)
+
+	// Deleting the title drops them.
+	assert.NoError(t, svc.DeleteItem(t.Context(), theirs.ID))
+	got, err = svc.DismissedUpgrades(t.Context(), h.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, 1, len(got))
+}

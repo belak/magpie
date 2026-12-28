@@ -3,6 +3,8 @@ package catalog
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -33,6 +35,8 @@ type Kind interface {
 	Groups(item Item, copies []Copy, wants []Want) []Group
 	// Ripped reports a copy's ripped flag, and whether the kind tracks one.
 	Ripped(copyDetails json.RawMessage) (ripped, applies bool)
+	// SetRipped returns a copy's details with its ripped flag changed.
+	SetRipped(copyDetails json.RawMessage, ripped bool) (json.RawMessage, error)
 	// Byline is extra detail for an item's meta line, like a music artist.
 	Byline(details json.RawMessage) string
 }
@@ -108,4 +112,26 @@ func DecodeStrict(raw json.RawMessage, v any) error {
 		return &ValidationError{Field: "details", Message: err.Error()}
 	}
 	return nil
+}
+
+// SeasonRanges formats season numbers as "S1-3, S5-6".
+func SeasonRanges(seasons []int) string {
+	sorted := slices.Clone(seasons)
+	slices.Sort(sorted)
+	sorted = slices.Compact(sorted)
+
+	var parts []string
+	for i := 0; i < len(sorted); {
+		j := i
+		for j+1 < len(sorted) && sorted[j+1] == sorted[j]+1 {
+			j++
+		}
+		if i == j {
+			parts = append(parts, fmt.Sprintf("S%d", sorted[i]))
+		} else {
+			parts = append(parts, fmt.Sprintf("S%d-%d", sorted[i], sorted[j]))
+		}
+		i = j + 1
+	}
+	return strings.Join(parts, ", ")
 }

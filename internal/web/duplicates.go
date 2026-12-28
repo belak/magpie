@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	duplicatesTitle = "Duplicates"
+	duplicatesTitle = "Duplicate copies"
 	duplicatesPath  = "/duplicates"
 )
 
@@ -61,26 +61,20 @@ func duplicates(view catalog.ItemView, kind catalog.Kind, householdID int64) []d
 
 func (s *server) duplicatesPage(w http.ResponseWriter, r *http.Request) {
 	householdID := viewerFrom(r.Context()).Household.ID
-	views, err := s.cfg.Catalog.Search(r.Context(), catalog.SearchQuery{
-		HouseholdID: householdID, Show: catalog.ShowOwned,
-	})
+	var same, different []duplicate
+	err := s.eachItem(r, catalog.SearchQuery{HouseholdID: householdID, Show: catalog.ShowOwned},
+		func(view catalog.ItemView, kind catalog.Kind) {
+			for _, d := range duplicates(view, kind, householdID) {
+				if d.SameFormat {
+					same = append(same, d)
+				} else {
+					different = append(different, d)
+				}
+			}
+		})
 	if err != nil {
 		s.fail(w, r, err)
 		return
-	}
-	var same, different []duplicate
-	for _, view := range views {
-		kind, ok := s.cfg.Kinds.Get(view.Item.Kind)
-		if !ok {
-			continue
-		}
-		for _, d := range duplicates(view, kind, householdID) {
-			if d.SameFormat {
-				same = append(same, d)
-			} else {
-				different = append(different, d)
-			}
-		}
 	}
 	s.render(w, r, http.StatusOK, s.page(r, duplicatesTitle, duplicateList(same, different)))
 }

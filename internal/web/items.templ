@@ -1,7 +1,6 @@
 package web
 
 import (
-	"net/url"
 	"strconv"
 
 	"github.com/belak/magpie/internal/catalog"
@@ -338,7 +337,7 @@ templ unownedRun(d itemPageData, run copyRun) {
 		<td>{ run.Label }-{ strconv.Itoa(run.Last) }</td>
 		<td colspan={ strconv.Itoa(d.copyColumns() - 2) }>—</td>
 		<td class="actions">
-			<a href={ setupURL(url.Values{"item": {strconv.FormatInt(d.View.Item.ID, 10)}}) } data-leaves-editor>
+			<a href={ existingURL(d.View.Item.ID) } data-leaves-editor>
 				Add<span class="sr-only">{ " copies for seasons " + run.Label + " to " + strconv.Itoa(run.Last) }</span>
 			</a>
 		</td>

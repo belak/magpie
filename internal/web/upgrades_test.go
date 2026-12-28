@@ -98,16 +98,14 @@ func TestReviewUpgradeAddsOnlyTheConfirmedSeason(t *testing.T) {
 	form := url.Values{"want_format": {"4K"}, "want_note": {"Used is fine"}, "want_seasons": {"2"}}
 	rec = postForm(srv, path, "sub-kaleb", form)
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
-	assert.Equal(t, "/upgrades?added=1", rec.Header().Get("Location"))
-	body := get(srv, rec.Header().Get("Location"), "sub-kaleb").Body.String()
-	assert.Contains(t, body, "Added to your wishlist.")
-	assert.Contains(t, body, "Season 2 · You own DVD")
-	assert.NotContains(t, body, "Season 3 · You own DVD")
+	assert.Equal(t, fmt.Sprintf("/upgrades?done=%d&season=3#upgrade-%d-3", item.ID, item.ID), rec.Header().Get("Location"))
+	body := get(srv, fmt.Sprintf("/upgrades?done=%d&season=3", item.ID), "sub-kaleb").Body.String()
+	assertInOrder(t, body, "Season 2 · You own DVD", ">Review", "Season 3 · You own DVD", "Wishlisted")
+	assert.NotContains(t, get(srv, "/upgrades", "sub-kaleb").Body.String(), "Season 3 · You own DVD")
 
 	// A stale review can't add the same suggestion twice.
 	rec = postForm(srv, path, "sub-kaleb", form)
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
-	assert.Equal(t, "/upgrades?changed=1", rec.Header().Get("Location"))
 	view, err = svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(view.Wants))
@@ -135,7 +133,7 @@ func TestReviewUpgradeInline(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rec.Code)
 	body = rec.Body.String()
 	assert.NotContains(t, body, "<html")
-	assert.Contains(t, body, `id="upgrade-suggestions"`)
+	assert.Contains(t, body, fmt.Sprintf(`id="upgrade-%d-0"`, item.ID))
 	assert.Contains(t, body, `<h2 tabindex="-1" autofocus>Review The Firm</h2>`)
 	assert.Contains(t, body, `hx-post="`+path+`"`)
 	assert.Contains(t, body, `<option value="Blu-ray" selected>`)
@@ -147,7 +145,7 @@ func TestReviewUpgradeInline(t *testing.T) {
 	})
 	assert.Equal(t, "/upgrades?changed=1", rec.Header().Get("Location"))
 	body = getHTMX(srv, path+"?close=1", "sub-kaleb").Body.String()
-	assert.NotContains(t, body, `<form`)
+	assert.NotContains(t, body, `<h2`)
 	assert.Contains(t, body, `hx-get="`+path+`" autofocus`)
 	view, err := svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
@@ -166,8 +164,8 @@ func TestReviewUpgradeInline(t *testing.T) {
 	body = rec.Body.String()
 	assert.NotContains(t, body, `<html`)
 	assert.NotContains(t, body, path)
-	assert.Contains(t, body, `role="status" tabindex="-1" autofocus>Added to your wishlist.`)
-	assert.Contains(t, body, "No upgrade suggestions for your household.")
+	assert.Contains(t, body, "Wishlisted")
+	assert.Contains(t, get(srv, "/upgrades", "sub-kaleb").Body.String(), "No upgrade suggestions for your household.")
 	view, err = svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(view.Wants))
@@ -183,4 +181,51 @@ func TestFindUpgradesSuggestsCDForMusic(t *testing.T) {
 	assert.NoError(t, err)
 	body := get(srv, "/upgrades", "sub-kaleb").Body.String()
 	assert.Contains(t, body, "You own Digital · Suggested: CD")
+}
+
+func TestDismissUpgrade(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	other, err := svc.CreateHousehold(t.Context(), "Other Shelf")
+	assert.NoError(t, err)
+	u, err := svc.EnsureUser(t.Context(), "sub-other", "", "")
+	assert.NoError(t, err)
+	assert.NoError(t, svc.SetUserHousehold(t.Context(), u.ID, other.ID))
+	item := addShow(t, svc, 2, []catalog.CopyInput{
+		{HouseholdID: 1, Format: "DVD", Details: tvSeason(1)},
+		{HouseholdID: 1, Format: "DVD", Details: tvSeason(2)},
+		{HouseholdID: other.ID, Format: "DVD", Details: tvSeason(1)},
+	}, nil)
+	const first, second = "Season 1 · You own DVD", "Season 2 · You own DVD"
+	path := fmt.Sprintf("/upgrades/%d/dismiss?season=1", item.ID)
+	list := func(subject string) string { return get(srv, "/upgrades", subject).Body.String() }
+	assert.Contains(t, list(kaleb), `action="`+path+`"`)
+
+	// The row stays, with Undo.
+	dismiss, undo := url.Values{"dismissed": {"on"}}, url.Values{"dismissed": {""}}
+	for range 2 {
+		body := htmx(srv, http.MethodPost, path, dismiss).Body.String()
+		assert.True(t, strings.HasPrefix(body, fmt.Sprintf(`<div class="result tool-row" id="upgrade-%d-1"`, item.ID)), body)
+		assert.Contains(t, body, "Dismissed")
+		assert.Contains(t, body, " autofocus>Undo")
+	}
+	assert.NotContains(t, list(kaleb), first)
+	assert.Contains(t, list(kaleb), second)
+	assert.Contains(t, list("sub-other"), first)
+
+	// A review left open doesn't bring it back.
+	assert.Contains(t, htmx(srv, http.MethodPost, fmt.Sprintf("/upgrades/%d?season=1", item.ID), url.Values{}).Body.String(), "Dismissed")
+	assert.Equal(t, 0, len(onlyItem(t, svc).Wants))
+
+	assert.Contains(t, htmx(srv, http.MethodPost, path, undo).Body.String(), ">Dismiss")
+	assert.Contains(t, list(kaleb), first)
+
+	rec := postForm(srv, path, kaleb, dismiss)
+	assert.Equal(t, http.StatusSeeOther, rec.Code)
+	assert.Equal(t, fmt.Sprintf("/upgrades?done=%d&season=1#upgrade-%d-1", item.ID, item.ID), rec.Header().Get("Location"))
+	assertInOrder(t, get(srv, fmt.Sprintf("/upgrades?done=%d&season=1", item.ID), kaleb).Body.String(), first, "Dismissed", "Undo", second)
+
+	// There's nothing to dismiss on a season without a suggestion.
+	rec = postForm(srv, fmt.Sprintf("/upgrades/%d/dismiss?season=9", item.ID), kaleb, dismiss)
+	assert.Equal(t, "/upgrades?changed=1", rec.Header().Get("Location"))
+	assert.Contains(t, get(srv, "/upgrades?changed=1", kaleb).Body.String(), "That upgrade is no longer suggested.")
 }

@@ -68,7 +68,7 @@ func rangeError(format string, args ...any) error {
 
 // FormRanges formats seasons for a form input: "1-3, 5-6".
 func FormRanges(seasons []int) string {
-	return strings.ReplaceAll(Ranges(seasons), "S", "")
+	return strings.ReplaceAll(catalog.SeasonRanges(seasons), "S", "")
 }
 
 func (*Kind) DetailsFields(raw json.RawMessage, submitted url.Values, errMsg string) templ.Component {

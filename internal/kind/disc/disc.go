@@ -118,3 +118,7 @@ func (Copies) Ripped(raw json.RawMessage) (bool, bool) {
 	_ = json.Unmarshal(raw, &d)
 	return d.Ripped, true
 }
+
+func (Copies) SetRipped(_ json.RawMessage, ripped bool) (json.RawMessage, error) {
+	return json.Marshal(CopyDetails{Ripped: ripped})
+}

@@ -50,20 +50,23 @@ season only another household owns has an **Add** link for your own copy,
 and seasons nobody owns share one row that opens the season grid.
 
 Under **Tools**, **Rip Needed** lists your household's unripped copies,
-including individual TV seasons. Edit a copy inline to mark it ripped
-and remove it from the list.
+including individual TV seasons, with a filter by kind. **Mark ripped**
+takes one tap, and the copy keeps its place in the list, with **Undo**,
+until you leave the page.
 **Find upgrades** suggests better formats for copies your household owns.
 Review a suggestion inline, change the preselected format if needed, and
 add a note before saving it to your wishlist. Already-wishlisted items
-and seasons are skipped, and nothing is added automatically.
-**Missing seasons** lists the seasons your household doesn't have from
-shows it owns part of, skipping any already on your wishlist. Wishlist
-each one, or add a copy if you already have it. It compares against the
-number of seasons saved on the show, so update that when a new one comes
-out.
-**Duplicates** lists items and seasons your household has more than one
-copy of, with repeats of the same format separate from copies in
-different formats.
+and seasons are skipped, and nothing is added automatically. **Dismiss**
+hides a suggestion from your household for good; **Undo** is there until
+you leave the page.
+**Missing seasons** lists shows your household owns part of, with the
+seasons it doesn't have, skipping any already on your wishlist. Each opens
+the season grid. It compares against the number of seasons saved on the
+show, so update that when a new one comes out.
+**Duplicate copies** lists items and seasons your household has more than
+one copy of, with repeats of the same format separate from copies in
+different formats. It doesn't look for titles that are in the catalog
+twice.
 
 The design lives in
 [docs/superpowers/specs/2026-12-09-magpie-design.md](docs/superpowers/specs/2026-12-09-magpie-design.md),
@@ -151,10 +154,10 @@ theirs into it:
 magpie admin merge-households /var/lib/magpie/magpie.db 3 2 MERGE
 ```
 
-This moves household `3`'s members, copies, wishlist entries, and import
-lines into household `2`, then deletes household `3`. If both queued the
-same import line, household `2`'s is kept. It needs the literal `MERGE`,
-because Magpie doesn't record who came from where.
+This moves household `3`'s members, copies, wishlist entries, dismissed
+upgrades, and import lines into household `2`, then deletes household `3`.
+If both queued the same import line, household `2`'s is kept. It needs the
+literal `MERGE`, because Magpie doesn't record who came from where.
 
 To move one person and leave the collection behind, use `assign` with
 their user ID and the destination household:

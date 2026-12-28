@@ -30,7 +30,7 @@ type matchRow struct {
 
 func (m matchRow) url(kind string) templ.SafeURL {
 	if m.Item != nil {
-		return setupURL(url.Values{"item": {strconv.FormatInt(m.Item.Item.ID, 10)}})
+		return existingURL(m.Item.Item.ID)
 	}
 	return setupURL(url.Values{
 		"kind": {kind}, "pick": {m.Match.Provider + ":" + m.Match.ID},
@@ -41,6 +41,11 @@ func (m matchRow) url(kind string) templ.SafeURL {
 
 func setupURL(q url.Values) templ.SafeURL {
 	return templ.SafeURL("/items/new/setup?" + q.Encode())
+}
+
+// existingURL opens the setup page for an item already in the catalog.
+func existingURL(itemID int64) templ.SafeURL {
+	return setupURL(url.Values{"item": {strconv.FormatInt(itemID, 10)}})
 }
 
 // byHandURL opens the setup page for a title without a match.

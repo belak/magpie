@@ -134,23 +134,24 @@ wishes: the title and its meta line, then the season and format, then the
 note. Got it is a plain button on the right. The kind filter above it is a
 segmented control of links, starting with All.
 
-Rip Needed lives under Tools. It lists unripped copies for your household.
-Edit copy opens the copy form inline or on a full page. Saving returns to
-the list, which no longer shows copies marked ripped. The ripped flag
-stays on the item's copies table.
+Rip Needed and Find upgrades, under Tools, list copies or suggestions with
+their actions:
 
-Find upgrades also lives under Tools. It suggests better formats for
-your household's copies, one item or season at a time. Review opens a
-wishlist form with the suggested format selected, inline or on a full
-page. Only confirming it adds the entry.
+- Actions are plain buttons on the right, or below the text on phones. The
+  one-tap action comes with Undo in its place, beside a dim word for what
+  happened: "✓ Ripped", "Dismissed".
+- Acting on a row changes only that row, which stays the same height, so
+  nothing moves under the next tap. It's gone the next time the page loads.
+- A form opens in place of its row, or on a full page without scripts.
+  Several can be open at once.
+- Rip Needed has the same kind filter as the wishlist. Its Edit opens the
+  copy form. Review, on Find upgrades, opens a wishlist form with the
+  suggested format selected, and only confirming it adds the entry.
 
-Missing seasons, under Tools, lists one season per row for shows your
-household owns part of. Wishlist and Add copy open their forms inline or
-on a full page, with the season filled in.
-
-Duplicates, under Tools, has a panel for copies in the same format and
-one for different formats. Each row links to the item page, where copies
-are edited or deleted.
+Missing seasons and Duplicate copies, under Tools, only link. Missing
+seasons has a row per show, "Missing S2, S4-6", which opens the season grid.
+Duplicate copies has a panel for copies in the same format and one for
+different formats, and each row links to the item page.
 
 ## Hover
 

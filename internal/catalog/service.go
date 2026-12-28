@@ -250,6 +250,12 @@ func (s *Service) MergeHouseholds(ctx context.Context, from, to int64) error {
 		if _, err := q.DeleteImportLines(ctx, from); err != nil {
 			return fmt.Errorf("delete duplicate import lines: %w", err)
 		}
+		if err := q.MoveDismissedUpgrades(ctx, db.MoveDismissedUpgradesParams{ToID: to, FromID: from}); err != nil {
+			return fmt.Errorf("move dismissed upgrades: %w", err)
+		}
+		if err := q.DeleteDismissedUpgrades(ctx, from); err != nil {
+			return fmt.Errorf("delete duplicate dismissed upgrades: %w", err)
+		}
 		if _, err := q.DeleteHousehold(ctx, from); err != nil {
 			return fmt.Errorf("delete household: %w", err)
 		}
@@ -739,6 +745,33 @@ func (s *Service) UpdateCopy(ctx context.Context, id, householdID int64, in Copy
 		return Copy{}, notFound(err, "update copy")
 	}
 	return copyFromRow(row), nil
+}
+
+// SetRipped changes only the ripped flag of a copy in the given household.
+func (s *Service) SetRipped(ctx context.Context, id, householdID int64, ripped bool) error {
+	return s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
+		c, err := q.GetCopy(ctx, id)
+		if err != nil {
+			return notFound(err, "get copy")
+		}
+		if c.HouseholdID != householdID {
+			return ErrNotFound
+		}
+		kind, err := s.itemKind(ctx, q, c.ItemID)
+		if err != nil {
+			return err
+		}
+		details, err := kind.SetRipped(json.RawMessage(c.Details), ripped)
+		if err != nil {
+			return fmt.Errorf("set ripped: %w", err)
+		}
+		if _, err := q.UpdateCopy(ctx, db.UpdateCopyParams{
+			Format: c.Format, Notes: c.Notes, Details: string(details), ID: id, HouseholdID: householdID,
+		}); err != nil {
+			return notFound(err, "update copy")
+		}
+		return nil
+	})
 }
 
 // DeleteCopy removes a copy from the given household. The item stays.

@@ -1,60 +1,32 @@
 package web
 
-import "strconv"
-
-templ upgradeList(candidates []upgradeCandidate, state upgradeListState) {
+templ upgradeList(candidates []upgradeCandidate, notice string) {
 	<h1>Find upgrades</h1>
-	@upgradeSuggestions(candidates, state)
-}
-
-templ upgradeSuggestions(candidates []upgradeCandidate, state upgradeListState) {
-	<div id="upgrade-suggestions" hx-target="#upgrade-suggestions" hx-swap="outerHTML" hx-sync="this:drop">
-		if state.Notice != "" {
-			<p class="notice" role="status" tabindex="-1" autofocus>{ state.Notice }</p>
+	if notice != "" {
+		<p class="notice" role="status">{ notice }</p>
+	}
+	@toolPanel("Suggestions", "No upgrade suggestions for your household.", len(candidates)) {
+		for _, c := range candidates {
+			@upgradeRow(c)
 		}
-		<section class="panel">
-			<header><span>Suggestions</span></header>
-			if len(candidates) == 0 {
-				<div class="body"><p class="muted">No upgrade suggestions for your household.</p></div>
-			}
-			for _, c := range candidates {
-				if state.Review == c.path() {
-					@inlineUpgradeReview(c, state.Draft)
-				} else {
-					@upgradeRow(c, state.Focus == c.path())
-				}
-			}
-		</section>
-	</div>
+	}
 }
 
-templ upgradeRow(c upgradeCandidate, focused bool) {
-	<div class="result tool-row">
-		<div>
-			<strong><a href={ itemURL(c.Item.ID, "") }>{ c.Item.Title }</a></strong>
-			<div class="muted">{ c.Meta }</div>
-			<div class="summary">{ c.copyText() } · Suggested: { c.Suggested }</div>
-		</div>
-		<a class="button" href={ c.path() } hx-get={ string(c.path()) } autofocus?={ focused }>
-			Review<span class="sr-only">{ " upgrade for " + c.Item.Title }</span>
-			if c.Season > 0 {
-				<span class="sr-only">{ ", season " + strconv.Itoa(c.Season) }</span>
-			}
-		</a>
-	</div>
+templ upgradeRow(c upgradeCandidate) {
+	@toolRowView(c.row()) {
+		if c.open() {
+			@toolEdit(c.path(""), "Review", c.Reviewed, c.context())
+		}
+		if !c.Wanted {
+			@toolToggle(c.path("/dismiss"), "dismissed", "Dismiss", c.Dismissed, c.Focus, c.context())
+		}
+	}
 }
 
 templ inlineUpgradeReview(c upgradeCandidate, draft upgradeDraft) {
-	<div class="result tool-editor">
-		<h2 tabindex="-1" autofocus>Review { c.Item.Title }</h2>
-		<form method="post" action={ c.path() } hx-post={ string(c.path()) }>
-			@upgradeFields(c, draft)
-			<div class="inline-actions">
-				<button type="submit" class="primary">Add to wishlist</button>
-				<a href="/upgrades" hx-get={ string(c.path()) } hx-vals={ `{"close":"1"}` }>Cancel</a>
-			</div>
-		</form>
-	</div>
+	@toolEditor(c.rowID(), "Review "+c.Item.Title, c.path(""), "Add to wishlist", "/upgrades") {
+		@upgradeFields(c, draft)
+	}
 }
 
 templ upgradeFields(c upgradeCandidate, draft upgradeDraft) {
@@ -67,7 +39,7 @@ templ upgradeFields(c upgradeCandidate, draft upgradeDraft) {
 templ upgradeReview(c upgradeCandidate, draft upgradeDraft) {
 	<h1>Review upgrade</h1>
 	<p class="meta"><a href={ itemURL(c.Item.ID, "") }>{ c.Item.Title }</a> · { c.Meta }</p>
-	<form method="post" action={ c.path() }>
+	<form method="post" action={ templ.SafeURL(c.path("")) }>
 		<section class="panel dashed">
 			<header><span>Wishlist</span></header>
 			<div class="body">

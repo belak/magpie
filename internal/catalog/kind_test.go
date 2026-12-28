@@ -57,7 +57,10 @@ func (k fakeKind) Groups(catalog.Item, []catalog.Copy, []catalog.Want) []catalog
 	return nil
 }
 func (k fakeKind) Ripped(json.RawMessage) (bool, bool) { return false, false }
-func (k fakeKind) Byline(json.RawMessage) string       { return "" }
+func (k fakeKind) SetRipped(raw json.RawMessage, _ bool) (json.RawMessage, error) {
+	return raw, nil
+}
+func (k fakeKind) Byline(json.RawMessage) string { return "" }
 
 func TestRegistry(t *testing.T) {
 	r := catalog.NewRegistry(fakeKind{"movie"}, fakeKind{"tv"})
@@ -68,4 +71,10 @@ func TestRegistry(t *testing.T) {
 	assert.False(t, ok)
 	assert.Equal(t, 2, len(r.All()))
 	assert.Equal(t, "movie", r.All()[0].Name())
+}
+
+func TestSeasonRanges(t *testing.T) {
+	assert.Equal(t, "", catalog.SeasonRanges(nil))
+	assert.Equal(t, "S4", catalog.SeasonRanges([]int{4}))
+	assert.Equal(t, "S1-3, S5-6", catalog.SeasonRanges([]int{5, 1, 2, 6, 3}))
 }

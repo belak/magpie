@@ -59,10 +59,14 @@ func TestTVRipped(t *testing.T) {
 	assert.True(t, applies)
 }
 
-func TestRanges(t *testing.T) {
-	assert.Equal(t, "", tv.Ranges(nil))
-	assert.Equal(t, "S4", tv.Ranges([]int{4}))
-	assert.Equal(t, "S1-3, S5-6", tv.Ranges([]int{5, 1, 2, 6, 3}))
+func TestSetRipped(t *testing.T) {
+	k := tv.New()
+	out, err := k.SetRipped(json.RawMessage(`{"season":4,"ripped":false}`), true)
+	assert.NoError(t, err)
+	assert.Equal(t, `{"season":4,"ripped":true}`, string(out))
+	out, err = k.SetRipped(out, false)
+	assert.NoError(t, err)
+	assert.Equal(t, `{"season":4,"ripped":false}`, string(out))
 }
 
 // texts joins a summary's phrases for comparing.

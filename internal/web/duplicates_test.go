@@ -11,7 +11,7 @@ import (
 
 func TestDuplicatesSplitsByFormat(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	assert.Contains(t, get(srv, "/tools", "sub-kaleb").Body.String(), `href="/duplicates"`)
+	assert.Contains(t, get(srv, "/tools", "sub-kaleb").Body.String(), `href="/duplicates"><strong>Duplicate copies</strong>`)
 	dan, err := svc.CreateHousehold(t.Context(), "Dan")
 	assert.NoError(t, err)
 	movie := func(title string, copies ...catalog.CopyInput) {
@@ -29,6 +29,7 @@ func TestDuplicatesSplitsByFormat(t *testing.T) {
 
 	body := get(srv, "/duplicates", "sub-kaleb").Body.String()
 	assert.Contains(t, body, `<a href="/tools" aria-current="location">Tools</a>`)
+	assert.Contains(t, body, "<h1>Duplicate copies</h1>")
 	same, different, ok := strings.Cut(body, "Different formats")
 	assert.True(t, ok)
 	assert.Contains(t, same, "2 × DVD, Blu-ray")

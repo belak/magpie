@@ -2,10 +2,8 @@ package tv
 
 import (
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/belak/magpie/internal/catalog"
 )
@@ -56,26 +54,10 @@ func (*Kind) Ripped(raw json.RawMessage) (bool, bool) {
 	return decodeCopy(raw).Ripped, true
 }
 
-func (*Kind) Byline(json.RawMessage) string { return "" }
-
-// Ranges formats season numbers as "S1-3, S5-6".
-func Ranges(seasons []int) string {
-	sorted := slices.Clone(seasons)
-	slices.Sort(sorted)
-	sorted = slices.Compact(sorted)
-
-	var parts []string
-	for i := 0; i < len(sorted); {
-		j := i
-		for j+1 < len(sorted) && sorted[j+1] == sorted[j]+1 {
-			j++
-		}
-		if i == j {
-			parts = append(parts, fmt.Sprintf("S%d", sorted[i]))
-		} else {
-			parts = append(parts, fmt.Sprintf("S%d-%d", sorted[i], sorted[j]))
-		}
-		i = j + 1
-	}
-	return strings.Join(parts, ", ")
+func (*Kind) SetRipped(raw json.RawMessage, ripped bool) (json.RawMessage, error) {
+	d := decodeCopy(raw)
+	d.Ripped = ripped
+	return json.Marshal(d)
 }
+
+func (*Kind) Byline(json.RawMessage) string { return "" }

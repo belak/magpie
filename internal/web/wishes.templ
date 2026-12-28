@@ -2,12 +2,7 @@ package web
 
 templ wishlistView(d wishlistData) {
 	<h1>Wishlist</h1>
-	<nav class="segmented" aria-label="Kind">
-		@wishKind("All", "/wishlist", d.Kind == "")
-		for _, k := range d.Kinds {
-			@wishKind(k.Label(), templ.SafeURL("/wishlist?kind="+k.Name()), d.Kind == k.Name())
-		}
-	</nav>
+	@kindLinks("/wishlist", d.Kinds, d.Kind)
 	<section class="panel dashed">
 		<header><span>Looking for</span></header>
 		if len(d.Rows) == 0 {
@@ -35,12 +30,4 @@ templ wishlistView(d wishlistData) {
 			</div>
 		}
 	</section>
-}
-
-templ wishKind(label string, link templ.SafeURL, current bool) {
-	if current {
-		<span aria-current="true">{ label }</span>
-	} else {
-		<a href={ link }>{ label }</a>
-	}
 }

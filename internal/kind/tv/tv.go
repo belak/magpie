@@ -110,14 +110,14 @@ func (k *Kind) Summary(_ catalog.Item, copies []catalog.Copy, wants []catalog.Wa
 			}
 		}
 		part := catalog.SummaryPart{
-			Text: strings.TrimSpace(f + " " + Ranges(seasons)), Format: true, Upgrade: k.WorthUpgrading(f),
+			Text: strings.TrimSpace(f + " " + catalog.SeasonRanges(seasons)), Format: true, Upgrade: k.WorthUpgrading(f),
 		}
 		switch len(unripped) {
 		case 0:
 		case len(seasons):
 			part.NotRipped = "not ripped"
 		default:
-			part.NotRipped = "not ripped: " + Ranges(unripped)
+			part.NotRipped = "not ripped: " + catalog.SeasonRanges(unripped)
 		}
 		parts = append(parts, part)
 	}
@@ -134,7 +134,7 @@ func (k *Kind) Summary(_ catalog.Item, copies []catalog.Copy, wants []catalog.Wa
 		name := cmp.Or(f, "Any format")
 		single := slices.DeleteFunc(slices.Clone(seasons[f]), func(n int) bool { return n == 0 })
 		if len(single) > 0 {
-			parts = append(parts, catalog.SummaryPart{Text: name + " " + Ranges(single)})
+			parts = append(parts, catalog.SummaryPart{Text: name + " " + catalog.SeasonRanges(single)})
 		}
 		if len(single) < len(seasons[f]) {
 			parts = append(parts, catalog.SummaryPart{Text: name + ", all seasons"})

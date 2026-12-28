@@ -51,31 +51,21 @@ func (d wishRowData) gotItURL() templ.SafeURL {
 }
 
 func (s *server) wishlistPage(w http.ResponseWriter, r *http.Request) {
-	data := wishlistData{Kinds: s.cfg.Kinds.All()}
-	// An unknown kind is no filter.
-	if kind, ok := s.cfg.Kinds.Get(r.URL.Query().Get("kind")); ok {
-		data.Kind = kind.Name()
-	}
+	data := wishlistData{Kinds: s.cfg.Kinds.All(), Kind: s.kindFilter(r)}
 	householdID := viewerFrom(r.Context()).Household.ID
-	views, err := s.cfg.Catalog.Search(r.Context(), catalog.SearchQuery{
-		Kind: data.Kind, HouseholdID: householdID, Show: catalog.ShowWishlist,
-	})
+	err := s.eachItem(r, catalog.SearchQuery{Kind: data.Kind, HouseholdID: householdID, Show: catalog.ShowWishlist},
+		func(view catalog.ItemView, kind catalog.Kind) {
+			for _, g := range householdGroups(view, kind, householdID) {
+				for _, want := range g.Wants {
+					data.Rows = append(data.Rows, wishRowData{
+						Item: view.Item, Meta: metaLine(view.Item, kind), Group: g, Want: want,
+					})
+				}
+			}
+		})
 	if err != nil {
 		s.fail(w, r, err)
 		return
-	}
-	for _, view := range views {
-		kind, ok := s.cfg.Kinds.Get(view.Item.Kind)
-		if !ok {
-			continue
-		}
-		for _, g := range householdGroups(view, kind, householdID) {
-			for _, want := range g.Wants {
-				data.Rows = append(data.Rows, wishRowData{
-					Item: view.Item, Meta: metaLine(view.Item, kind), Group: g, Want: want,
-				})
-			}
-		}
 	}
 	s.render(w, r, http.StatusOK, s.page(r, "Wishlist", wishlistView(data)))
 }

@@ -1,0 +1,89 @@
+package web
+
+import "github.com/belak/magpie/internal/catalog"
+
+// toolPanel is a tool's list, with a message when it has no rows.
+templ toolPanel(title, empty string, rows int) {
+	<section class="panel">
+		<header><span>{ title }</span></header>
+		if rows == 0 {
+			<div class="body"><p class="muted">{ empty }</p></div>
+		}
+		{ children... }
+	</section>
+}
+
+// toolRowView is a row with its actions. Requests from inside it replace it.
+templ toolRowView(d toolRow) {
+	<div class="result tool-row" id={ d.ID } hx-target="this" hx-swap="outerHTML" hx-sync="this:drop">
+		<div>
+			<strong><a href={ itemURL(d.Item.ID, "") }>{ d.Item.Title }</a></strong>
+			<div class="muted">{ d.Meta }</div>
+			<div class="summary">{ d.Text }</div>
+		</div>
+		<div class="inline-actions">
+			if d.Status != "" {
+				<span class="done" role="status" tabindex="-1" autofocus?={ d.Focus }>{ d.Status }</span>
+			}
+			{ children... }
+		</div>
+	</div>
+}
+
+// toolToggle is a one-tap action, or Undo once it's on.
+templ toolToggle(action, name, label string, on, focused bool, context string) {
+	<form method="post" action={ templ.SafeURL(action) } hx-post={ action }>
+		if on {
+			<button type="submit" name={ name } value="" autofocus?={ focused }>Undo<span class="sr-only">{ ": " + label + ", " + context }</span></button>
+		} else {
+			<button type="submit" name={ name } value="on" autofocus?={ focused }>{ label }<span class="sr-only">{ ": " + context }</span></button>
+		}
+	</form>
+}
+
+// toolEdit opens a row's form.
+templ toolEdit(link, label string, focused bool, context string) {
+	<a class="button" href={ templ.SafeURL(link) } hx-get={ link } autofocus?={ focused }>{ label }<span class="sr-only">{ ": " + context }</span></a>
+}
+
+// toolEditor is a form in place of the row with the same id. Its children
+// are the fields.
+templ toolEditor(id, heading, action, button, list string) {
+	<div class="result tool-editor" id={ id } hx-target="this" hx-swap="outerHTML" hx-sync="this:drop">
+		<h2 tabindex="-1" autofocus>{ heading }</h2>
+		<form method="post" action={ templ.SafeURL(action) } hx-post={ action }>
+			{ children... }
+			<div class="inline-actions">
+				<button type="submit" class="primary">{ button }</button>
+				<a href={ templ.SafeURL(list) } hx-get={ action } hx-vals={ `{"close":"1"}` }>Cancel</a>
+			</div>
+		</form>
+	</div>
+}
+
+// toolLink is a row that's only a link.
+templ toolLink(link templ.SafeURL, item catalog.Item, meta, text string) {
+	<a class="result" href={ link }>
+		<strong>{ item.Title }</strong>
+		<div class="muted">{ meta }</div>
+		<div class="summary">{ text }</div>
+	</a>
+}
+
+// kindLinks filters the list at path by kind. current is "" for every kind.
+templ kindLinks(path string, kinds []catalog.Kind, current string) {
+	<nav class="segmented" aria-label="Kind">
+		@kindLink("All", templ.SafeURL(path), current == "")
+		for _, k := range kinds {
+			@kindLink(k.Label(), templ.SafeURL(path+"?kind="+k.Name()), current == k.Name())
+		}
+	</nav>
+}
+
+templ kindLink(label string, link templ.SafeURL, current bool) {
+	if current {
+		<span aria-current="true">{ label }</span>
+	} else {
+		<a href={ link }>{ label }</a>
+	}
+}

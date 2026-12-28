@@ -76,3 +76,9 @@ func TestDiscRipped(t *testing.T) {
 	ripped, _ = disc.Copies{}.Ripped(json.RawMessage(`{}`))
 	assert.False(t, ripped)
 }
+
+func TestSetRipped(t *testing.T) {
+	out, err := disc.Copies{}.SetRipped(json.RawMessage(`{}`), true)
+	assert.NoError(t, err)
+	assert.Equal(t, `{"ripped":true}`, string(out))
+}

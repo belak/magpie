@@ -599,6 +599,22 @@ a.result strong {
   color: var(--color-link);
 }
 
+/* A row's actions go below it on phones whatever they are, so the row stays
+   the same height when they change. */
+.tool-row > :first-child {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+/* As tall as a button, for a row left with only its status. */
+.tool-row .inline-actions {
+  min-height: calc(2.45rem + 2px);
+}
+
+.tool-row .done {
+  color: var(--color-text-muted);
+}
+
 .tool-row {
   display: flex;
   flex-wrap: wrap;
