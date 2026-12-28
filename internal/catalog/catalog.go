@@ -35,6 +35,7 @@ type Want struct {
 	ID          int64
 	ItemID      int64
 	HouseholdID int64
+	Format      string // "" means any format
 	Note        string
 	Details     json.RawMessage
 }

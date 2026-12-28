@@ -19,7 +19,7 @@ templ upgradeSuggestions(candidates []upgradeCandidate, state upgradeListState) 
 			}
 			for _, c := range candidates {
 				if state.Review == c.path() {
-					@inlineUpgradeReview(c)
+					@inlineUpgradeReview(c, state.Draft)
 				} else {
 					@upgradeRow(c, state.Focus == c.path())
 				}
@@ -44,11 +44,11 @@ templ upgradeRow(c upgradeCandidate, focused bool) {
 	</div>
 }
 
-templ inlineUpgradeReview(c upgradeCandidate) {
+templ inlineUpgradeReview(c upgradeCandidate, draft upgradeDraft) {
 	<div class="result upgrade-editor">
 		<h2 tabindex="-1" autofocus>Review { c.Item.Title }</h2>
 		<form method="post" action={ c.path() } hx-post={ string(c.path()) }>
-			@upgradeFields(c)
+			@upgradeFields(c, draft)
 			<div class="inline-actions">
 				<button type="submit" class="primary">Add to wishlist</button>
 				<a href="/upgrades" hx-get={ string(c.path()) } hx-vals={ `{"close":"1"}` }>Cancel</a>
@@ -57,21 +57,20 @@ templ inlineUpgradeReview(c upgradeCandidate) {
 	</div>
 }
 
-templ upgradeFields(c upgradeCandidate) {
+templ upgradeFields(c upgradeCandidate, draft upgradeDraft) {
+	@formError(draft.Errors.otherThan("format"))
 	<p>{ c.copyText() }</p>
-	<div class="field">
-		<label>Looking for <input type="text" name="want_note" value={ c.Suggested }/></label>
-	</div>
+	@wishPreferences(c.Formats, draft.Format, draft.Note, draft.Errors["format"])
 }
 
-templ upgradeReview(household string, c upgradeCandidate) {
+templ upgradeReview(household string, c upgradeCandidate, draft upgradeDraft) {
 	<h1>Review upgrade</h1>
 	<p class="meta"><a href={ itemURL(c.Item.ID, "") }>{ c.Item.Title }</a> · { c.Meta }</p>
 	<form method="post" action={ c.path() }>
 		<section class="panel dashed">
 			<header><span>Wishlist for { household }</span></header>
 			<div class="body">
-				@upgradeFields(c)
+				@upgradeFields(c, draft)
 			</div>
 		</section>
 		@buttonStack("Add to wishlist", "primary", "/upgrades")

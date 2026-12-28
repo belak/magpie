@@ -17,6 +17,8 @@ type wishFormData struct {
 	Form           KindForm
 	Households     []catalog.Household
 	HouseholdID    int64
+	Formats        []string
+	Format         string
 	Note           string
 	Details        json.RawMessage
 	Errors         formErrors
@@ -30,6 +32,7 @@ func newWishForm(d itemPageData) wishFormData {
 		Form:        d.Form,
 		Households:  d.Households,
 		HouseholdID: d.ViewerID,
+		Formats:     d.Kind.Formats(),
 	}
 }
 
@@ -44,6 +47,7 @@ func (d wishFormData) heading() string {
 // parsed entry.
 func readWishForm(r *http.Request, data *wishFormData) ([]catalog.WantInput, error) {
 	data.HouseholdID = parseID(r.PostFormValue("household_id"))
+	data.Format = r.PostFormValue("want_format")
 	data.Note = r.PostFormValue("want_note")
 	parsed, err := data.Form.ParseWants(data.Item, r.PostForm)
 	if err != nil {
@@ -55,7 +59,9 @@ func readWishForm(r *http.Request, data *wishFormData) ([]catalog.WantInput, err
 	}
 	ins := make([]catalog.WantInput, 0, len(parsed))
 	for _, details := range parsed {
-		ins = append(ins, catalog.WantInput{HouseholdID: data.HouseholdID, Note: data.Note, Details: details})
+		ins = append(ins, catalog.WantInput{
+			HouseholdID: data.HouseholdID, Format: data.Format, Note: data.Note, Details: details,
+		})
 	}
 	return ins, nil
 }
@@ -128,6 +134,7 @@ func editWishForm(d itemPageData, wish catalog.Want) wishFormData {
 	data.Action = wishURL(wish.ID, "")
 	data.WishID = wish.ID
 	data.HouseholdID = wish.HouseholdID
+	data.Format = wish.Format
 	data.Note = wish.Note
 	data.Details = wish.Details
 	return data

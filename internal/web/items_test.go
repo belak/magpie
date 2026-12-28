@@ -69,6 +69,18 @@ func TestItemPage(t *testing.T) {
 	assert.Contains(t, body, "<td>4</td><td>DVD</td>")
 }
 
+func TestItemNotesAppearBeforeCopies(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
+		Kind: "movie", Title: "The Firm", Notes: "Watch the theatrical cut.",
+	}, nil, nil)
+	assert.NoError(t, err)
+	body := get(srv, fmt.Sprintf("/items/%d", item.ID), "sub-kaleb").Body.String()
+	notes := strings.Index(body, "Watch the theatrical cut.")
+	assert.True(t, notes > strings.Index(body, "<h1>The Firm</h1>"))
+	assert.True(t, notes < strings.Index(body, `id="copies"`))
+}
+
 func TestItemPageNotFound(t *testing.T) {
 	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	assert.Equal(t, http.StatusNotFound, get(srv, "/items/999", "sub-kaleb").Code)
@@ -164,15 +176,19 @@ func TestItemPageTwoOwnersOneSeason(t *testing.T) {
 func TestItemPageWishlistPanel(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	item := tvItem(t, svc, "[1,2,3,4,5]")
-	w4, err := svc.AddWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: 1, Note: "Blu-ray", Details: json.RawMessage(`{"season":4}`)})
+	w4, err := svc.AddWant(t.Context(), item.ID, catalog.WantInput{
+		HouseholdID: 1, Format: "Blu-ray", Note: "Box set", Details: json.RawMessage(`{"season":4}`),
+	})
 	assert.NoError(t, err)
-	w5, err := svc.AddWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: 1, Details: json.RawMessage(`{"season":5}`)})
+	w5, err := svc.AddWant(t.Context(), item.ID, catalog.WantInput{
+		HouseholdID: 1, Note: "Legacy note", Details: json.RawMessage(`{"season":5}`),
+	})
 	assert.NoError(t, err)
 
 	body := get(srv, fmt.Sprintf("/items/%d", item.ID), "sub-kaleb").Body.String()
 	assert.Contains(t, body, `class="panel dashed"`)
-	assert.Contains(t, body, "<td>Blu-ray</td>")
-	assert.Contains(t, body, "<td>Any</td>")
+	assert.Contains(t, body, `<td>Blu-ray <div class="muted">Box set</div>`)
+	assert.Contains(t, body, `<td>Any format <div class="muted">Legacy note</div>`)
 	assert.Contains(t, body, fmt.Sprintf(`href="/wishlist/%d/edit"`, w4.ID))
 	assert.Contains(t, body, fmt.Sprintf(`href="/wishlist/%d/edit"`, w5.ID))
 }

@@ -84,10 +84,10 @@ func TestInlineAddWishRefreshesCopySeasonGroups(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	downtonWithGap(t, svc)
 	body := assertCollection(t, htmx(srv, "POST", "/items/1/wishlist", url.Values{
-		"household_id": {"1"}, "want_seasons": {"3"}, "want_note": {"Blu-ray"},
+		"household_id": {"1"}, "want_seasons": {"3"}, "want_format": {"Blu-ray"},
 	}))
 	assert.Contains(t, body, `href="/items/1/copies/new?season=3"`)
-	assert.Contains(t, body, "<td>3</td><td>Blu-ray</td>")
+	assert.Contains(t, body, "<td>3</td><td>Blu-ray ")
 	assert.NotContains(t, body, "<form")
 }
 
@@ -103,11 +103,12 @@ func TestInlineAddErrorKeepsDraftInCollection(t *testing.T) {
 	assert.Contains(t, body, `name="ripped" checked`)
 
 	body = assertCollection(t, htmx(srv, "POST", "/items/1/wishlist", url.Values{
-		"household_id": {"1"}, "want_seasons": {"2-3"}, "want_note": {"Blu-ray"},
+		"household_id": {"1"}, "want_seasons": {"2-3"}, "want_format": {"Blu-ray"}, "want_note": {"Box set"},
 	}))
 	assert.Contains(t, body, "one season per entry")
 	assert.Contains(t, fieldBlock(t, body, "want_seasons"), `value="2-3"`)
-	assert.Contains(t, fieldBlock(t, body, "want_note"), `value="Blu-ray"`)
+	assert.Contains(t, body, `<option value="Blu-ray" selected>`)
+	assert.Contains(t, fieldBlock(t, body, "want_note"), `value="Box set"`)
 }
 
 func TestInlineCancelRestoresCollection(t *testing.T) {

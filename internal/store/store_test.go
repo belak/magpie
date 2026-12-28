@@ -65,18 +65,18 @@ func TestMigrationSplitsTVWants(t *testing.T) {
 	wants, err := q.ListWantsForItems(ctx, []int64{1, 2, 3})
 	assert.NoError(t, err)
 	type row struct {
-		item          int64
-		note, details string
+		item                  int64
+		format, note, details string
 	}
 	var got []row
 	for _, w := range wants {
-		got = append(got, row{w.ItemID, w.Note, w.Details})
+		got = append(got, row{w.ItemID, w.Format, w.Note, w.Details})
 	}
 	assert.Equal(t, []row{
-		{1, "Blu-ray", `{"season":4}`},
-		{1, "Blu-ray", `{"season":5}`},
-		{2, "", `{}`},
-		{3, "Blu-ray", `{}`},
+		{1, "", "Blu-ray", `{"season":4}`},
+		{1, "", "Blu-ray", `{"season":5}`},
+		{2, "", "", `{}`},
+		{3, "", "Blu-ray", `{}`},
 	}, got)
 
 	_, err = q.CreateWant(ctx, db.CreateWantParams{ItemID: 3, HouseholdID: 1, Details: "{}"})

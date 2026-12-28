@@ -7,15 +7,16 @@ format, and have we ripped it?
 Magpie tracks **items** (a movie, a show, an album, anything else) and the
 **copies** each household owns. Copies have a format and a ripped flag, and
 each TV copy is one season. Households keep a **wishlist** of items, or
-specific seasons, they're looking for. The add page saves an item along
+specific seasons, they're looking for. A wishlist entry can specify a
+format, a note, or neither. The add page saves an item along
 with your household's copies of it, added the same way as on the item's
 page, and "Save and add another" returns to it for the next one. Wishlist
 entries are added on the item's page. The catalog is shared; open an
 item to see which households own copies.
 
 Under **Tools**, **Find upgrades** suggests better formats for copies
-your household owns. Review a suggestion inline and edit what you're
-looking for before adding it to your wishlist. Already-wishlisted items
+your household owns. Review a suggestion inline, change the preselected
+format if needed, and add a note before saving it to your wishlist. Already-wishlisted items
 and seasons are skipped, and nothing is added automatically.
 
 The design lives in

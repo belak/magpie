@@ -47,6 +47,7 @@ type CopyInput struct {
 // WantInput is what a person edits on a want.
 type WantInput struct {
 	HouseholdID int64
+	Format      string
 	Note        string
 	Details     json.RawMessage
 }
@@ -382,7 +383,7 @@ func (s *Service) UpdateWant(ctx context.Context, id int64, in WantInput) (Want,
 		return Want{}, err
 	}
 	row, err := q.UpdateWant(ctx, db.UpdateWantParams{
-		HouseholdID: in.HouseholdID, Note: strings.TrimSpace(in.Note),
+		HouseholdID: in.HouseholdID, Format: in.Format, Note: strings.TrimSpace(in.Note),
 		Details: string(details), ID: id,
 	})
 	if err != nil {
@@ -461,10 +462,10 @@ func (s *Service) copyParams(ctx context.Context, q *db.Queries, kind Kind, in C
 		return nil, nil, err
 	}
 	var format *string
+	if err := validateFormat(kind, in.Format); err != nil {
+		return nil, nil, err
+	}
 	if in.Format != "" {
-		if !slices.Contains(kind.Formats(), in.Format) {
-			return nil, nil, &ValidationError{Field: "format", Message: fmt.Sprintf("%q isn't a %s format", in.Format, kind.Label())}
-		}
 		format = &in.Format
 	}
 	details, err := kind.ValidateCopy(in.Details)
@@ -489,8 +490,18 @@ func (s *Service) addCopy(ctx context.Context, q *db.Queries, kind Kind, itemID 
 	return copyFromRow(row), nil
 }
 
+func validateFormat(kind Kind, format string) error {
+	if format != "" && !slices.Contains(kind.Formats(), format) {
+		return &ValidationError{Field: "format", Message: fmt.Sprintf("%q isn't a %s format", format, kind.Label())}
+	}
+	return nil
+}
+
 func (s *Service) wantParams(ctx context.Context, q *db.Queries, kind Kind, in WantInput) (json.RawMessage, error) {
 	if err := s.checkHousehold(ctx, q, in.HouseholdID); err != nil {
+		return nil, err
+	}
+	if err := validateFormat(kind, in.Format); err != nil {
 		return nil, err
 	}
 	details, err := kind.ValidateWant(in.Details)
@@ -506,7 +517,7 @@ func (s *Service) addWant(ctx context.Context, q *db.Queries, kind Kind, itemID 
 		return Want{}, err
 	}
 	row, err := q.CreateWant(ctx, db.CreateWantParams{
-		ItemID: itemID, HouseholdID: in.HouseholdID,
+		ItemID: itemID, HouseholdID: in.HouseholdID, Format: in.Format,
 		Note: strings.TrimSpace(in.Note), Details: string(details),
 	})
 	if err != nil {
@@ -587,6 +598,6 @@ func copyFromRow(r db.Copy) Copy {
 func wantFromRow(r db.Want) Want {
 	return Want{
 		ID: r.ID, ItemID: r.ItemID, HouseholdID: r.HouseholdID,
-		Note: r.Note, Details: json.RawMessage(r.Details),
+		Format: r.Format, Note: r.Note, Details: json.RawMessage(r.Details),
 	}
 }

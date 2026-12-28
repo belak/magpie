@@ -19,13 +19,13 @@ templ itemPage(d itemPageData) {
 	<p class="meta">
 		{ metaLine(d.View.Item, d.Kind) } · <a href={ itemURL(d.View.Item.ID, "/edit") }>Edit</a>
 	</p>
-	@itemCollection(d, nil, nil, false)
 	if d.View.Item.Notes != "" {
 		<section class="panel">
 			<header><span>Notes</span></header>
 			<div class="body"><p>{ d.View.Item.Notes }</p></div>
 		</section>
 	}
+	@itemCollection(d, nil, nil, false)
 }
 
 // All editor requests replace this region, including both tables so their
@@ -134,7 +134,12 @@ templ wishlistPanel(d itemPageData) {
 								if d.seasonal() {
 									<td>{ g.Label }</td>
 								}
-								<td>{ lookingFor(w) }</td>
+								<td>
+									{ wishlistFormat(w) }
+									if w.Note != "" {
+										<div class="muted">{ w.Note }</div>
+									}
+								</td>
 								<td>{ d.householdName(w.HouseholdID) }</td>
 								<td class="actions">
 									<a href={ templ.SafeURL(wishURL(w.ID, "/edit")) }>Edit<span class="sr-only">{ " wishlist entry" + seasonContext(g) + ": " + d.householdName(w.HouseholdID) + ", " + lookingFor(w) }</span></a>
@@ -179,11 +184,18 @@ func formatText(c catalog.Copy) string {
 	return c.Format
 }
 
+func wishlistFormat(w catalog.Want) string {
+	if w.Format == "" {
+		return "Any format"
+	}
+	return w.Format
+}
+
 func lookingFor(w catalog.Want) string {
 	if w.Note == "" {
-		return "Any"
+		return wishlistFormat(w)
 	}
-	return w.Note
+	return wishlistFormat(w) + ", " + w.Note
 }
 
 func wishURL(id int64, suffix string) string {

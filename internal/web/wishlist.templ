@@ -9,7 +9,7 @@ import (
 templ wishPage(d wishFormData) {
 	<h1>{ d.heading() }</h1>
 	<form method="post" action={ templ.SafeURL(d.Action) }>
-		@formError(d.Errors.otherThan("household", "want_details"))
+		@formError(d.Errors.otherThan("household", "format", "want_details"))
 		<section class="panel dashed">
 			<header><span>Looking for</span></header>
 			<div class="body">
@@ -40,17 +40,33 @@ templ wishFields(d wishFormData) {
 		</label>
 		@ui.FieldError(d.Errors["household"])
 	</div>
-	<div class="field">
-		<label>Note <input type="text" name="want_note" value={ d.Note } placeholder="Blu-ray"/></label>
-	</div>
+	@wishPreferences(d.Formats, d.Format, d.Note, d.Errors["format"])
 	@d.Form.WantFields(d.Item, d.Details, d.InvalidDetails, d.Errors["want_details"])
+}
+
+templ wishPreferences(formats []string, format, note, formatError string) {
+	<div class="field">
+		<label>
+			Format
+			<select name="want_format">
+				<option value="">Any format</option>
+				for _, f := range formats {
+					<option value={ f } selected?={ f == format }>{ f }</option>
+				}
+			</select>
+		</label>
+		@ui.FieldError(formatError)
+	</div>
+	<div class="field">
+		<label>Note (optional) <input type="text" name="want_note" value={ note }/></label>
+	</div>
 }
 
 templ inlineWishForm(d wishFormData) {
 	<section class="panel dashed collection-editor" aria-labelledby="collection-editor-heading">
 		<header><h2 id="collection-editor-heading" tabindex="-1" autofocus>{ d.heading() }</h2></header>
 		<form class="body" method="post" action={ templ.SafeURL(d.Action) } hx-post={ d.Action }>
-			@formError(d.Errors.otherThan("household", "want_details"))
+			@formError(d.Errors.otherThan("household", "format", "want_details"))
 			@wishFields(d)
 			<div class="inline-actions">
 				<button type="submit" class="primary">Save</button>

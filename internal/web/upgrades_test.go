@@ -88,13 +88,14 @@ func TestReviewUpgradeAddsOnlyTheConfirmedSeason(t *testing.T) {
 	rec := get(srv, path, "sub-kaleb")
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "Season 3 · You own DVD")
-	assert.Contains(t, rec.Body.String(), `name="want_note" value="Blu-ray"`)
+	assert.Contains(t, rec.Body.String(), `<option value="Blu-ray" selected>`)
+	assert.Contains(t, rec.Body.String(), `name="want_note" value=""`)
 	assert.Contains(t, rec.Body.String(), `href="/upgrades">Cancel</a>`)
 	view, err := svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(view.Wants))
 
-	form := url.Values{"want_note": {"4K preferred"}, "want_seasons": {"2"}}
+	form := url.Values{"want_format": {"4K"}, "want_note": {"Used is fine"}, "want_seasons": {"2"}}
 	rec = postForm(srv, path, "sub-kaleb", form)
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
 	assert.Equal(t, "/upgrades?added=1", rec.Header().Get("Location"))
@@ -111,7 +112,8 @@ func TestReviewUpgradeAddsOnlyTheConfirmedSeason(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(view.Wants))
 	assert.Equal(t, int64(1), view.Wants[0].HouseholdID)
-	assert.Equal(t, "4K preferred", view.Wants[0].Note)
+	assert.Equal(t, "4K", view.Wants[0].Format)
+	assert.Equal(t, "Used is fine", view.Wants[0].Note)
 	assert.Equal(t, `{"season":3}`, string(view.Wants[0].Details))
 }
 
@@ -131,7 +133,8 @@ func TestReviewUpgradeInline(t *testing.T) {
 	assert.Contains(t, body, `id="upgrade-suggestions"`)
 	assert.Contains(t, body, `<h2 tabindex="-1" autofocus>Review The Firm</h2>`)
 	assert.Contains(t, body, `hx-post="`+path+`"`)
-	assert.Contains(t, body, `name="want_note" value="Blu-ray"`)
+	assert.Contains(t, body, `<option value="Blu-ray" selected>`)
+	assert.Contains(t, body, `<option value="">Any format</option>`)
 
 	body = getHTMX(srv, path+"?close=1", "sub-kaleb").Body.String()
 	assert.NotContains(t, body, `<form`)
@@ -140,7 +143,12 @@ func TestReviewUpgradeInline(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(view.Wants))
 
-	rec = htmx(srv, "POST", path, url.Values{"want_note": {"4K"}})
+	rec = htmx(srv, "POST", path, url.Values{"want_format": {"CD"}, "want_note": {"Used is fine"}})
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `name="want_note" value="Used is fine"`)
+	assert.Contains(t, rec.Body.String(), `isn&#39;t a Movie format`)
+
+	rec = htmx(srv, "POST", path, url.Values{"want_format": {"4K"}, "want_note": {"Used is fine"}})
 	assert.Equal(t, http.StatusOK, rec.Code)
 	body = rec.Body.String()
 	assert.NotContains(t, body, `<html`)
@@ -150,7 +158,8 @@ func TestReviewUpgradeInline(t *testing.T) {
 	view, err = svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(view.Wants))
-	assert.Equal(t, "4K", view.Wants[0].Note)
+	assert.Equal(t, "4K", view.Wants[0].Format)
+	assert.Equal(t, "Used is fine", view.Wants[0].Note)
 }
 
 func TestFindUpgradesSuggestsCDForMusic(t *testing.T) {

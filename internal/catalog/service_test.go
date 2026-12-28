@@ -154,7 +154,9 @@ func TestWishlistEntries(t *testing.T) {
 	}, nil, nil)
 	assert.NoError(t, err)
 
-	s4, err := svc.AddWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: h.ID, Note: "Blu-ray", Details: json.RawMessage(`{"season":4}`)})
+	s4, err := svc.AddWant(t.Context(), item.ID, catalog.WantInput{
+		HouseholdID: h.ID, Format: "Blu-ray", Note: "Box set", Details: json.RawMessage(`{"season":4}`),
+	})
 	assert.NoError(t, err)
 	s5, err := svc.AddWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: h.ID, Details: json.RawMessage(`{"season":5}`)})
 	assert.NoError(t, err)
@@ -162,13 +164,22 @@ func TestWishlistEntries(t *testing.T) {
 	view, err := svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(view.Wants))
+	assert.Equal(t, "Blu-ray", view.Wants[0].Format)
+	assert.Equal(t, "Box set", view.Wants[0].Note)
+	assert.Equal(t, "", view.Wants[1].Format)
 
-	updated, err := svc.UpdateWant(t.Context(), s5.ID, catalog.WantInput{HouseholdID: h.ID, Note: "DVD", Details: json.RawMessage(`{"season":5}`)})
+	updated, err := svc.UpdateWant(t.Context(), s5.ID, catalog.WantInput{
+		HouseholdID: h.ID, Format: "DVD", Note: "Used", Details: json.RawMessage(`{"season":5}`),
+	})
 	assert.NoError(t, err)
-	assert.Equal(t, "DVD", updated.Note)
+	assert.Equal(t, "DVD", updated.Format)
 	got, err := svc.GetWant(t.Context(), s5.ID)
 	assert.NoError(t, err)
-	assert.Equal(t, "DVD", got.Note)
+	assert.Equal(t, "DVD", got.Format)
+	assert.Equal(t, "Used", got.Note)
+
+	_, err = svc.AddWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: h.ID, Format: "CD"})
+	assert.Equal(t, "format", fieldOf(t, err))
 
 	assert.NoError(t, svc.DeleteWant(t.Context(), s4.ID))
 	assert.IsError(t, svc.DeleteWant(t.Context(), s4.ID), catalog.ErrNotFound)

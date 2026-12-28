@@ -17,6 +17,7 @@ type upgradeCandidate struct {
 	Meta      string
 	Season    int
 	Owned     string
+	Formats   []string
 	Suggested string
 }
 
@@ -88,7 +89,7 @@ func upgradeCandidates(view catalog.ItemView, kind catalog.Kind, householdID int
 		if len(owned) > 0 {
 			out = append(out, upgradeCandidate{
 				Item: view.Item, Meta: metaLine(view.Item, kind), Season: g.Season,
-				Owned: strings.Join(owned, ", "), Suggested: formats[index],
+				Owned: strings.Join(owned, ", "), Formats: formats, Suggested: formats[index],
 			})
 		}
 	}
@@ -100,8 +101,15 @@ const (
 	upgradeChangedNotice = "That upgrade is no longer suggested."
 )
 
+type upgradeDraft struct {
+	Format string
+	Note   string
+	Errors formErrors
+}
+
 type upgradeListState struct {
 	Review templ.SafeURL
+	Draft  upgradeDraft
 	Focus  templ.SafeURL
 	Notice string
 }
@@ -163,16 +171,11 @@ func (s *server) reviewUpgrade(w http.ResponseWriter, r *http.Request) {
 	}
 	candidate := candidates[index]
 	if r.Method == http.MethodGet {
-		if isHTMX(r) && r.Header.Get("HX-History-Restore-Request") != "true" {
-			state := upgradeListState{Review: candidate.path()}
-			if r.URL.Query().Has("close") {
-				state = upgradeListState{Focus: candidate.path()}
-			}
-			s.renderUpgrades(w, r, state)
+		if isHTMX(r) && r.Header.Get("HX-History-Restore-Request") != "true" && r.URL.Query().Has("close") {
+			s.renderUpgrades(w, r, upgradeListState{Focus: candidate.path()})
 			return
 		}
-		household := viewerFrom(r.Context()).Household.Name
-		s.render(w, r, http.StatusOK, s.page(r, "Review upgrade", upgradeReview(household, candidate)))
+		s.renderUpgradeReview(w, r, candidate, upgradeDraft{Format: candidate.Suggested})
 		return
 	}
 
@@ -185,15 +188,32 @@ func (s *server) reviewUpgrade(w http.ResponseWriter, r *http.Request) {
 		s.finishUpgrade(w, r, false)
 		return
 	}
+	draft := upgradeDraft{Format: r.PostFormValue("want_format"), Note: r.PostFormValue("want_note")}
 	if _, err := s.cfg.Catalog.AddWant(r.Context(), d.View.Item.ID, catalog.WantInput{
-		HouseholdID: d.ViewerID,
-		Note:        r.PostFormValue("want_note"),
-		Details:     details[0],
+		HouseholdID: d.ViewerID, Format: draft.Format, Note: draft.Note, Details: details[0],
 	}); err != nil {
+		if errs, ok := formErrorsFor(err); ok {
+			draft.Errors = errs
+			s.renderUpgradeReview(w, r, candidate, draft)
+			return
+		}
 		s.fail(w, r, err)
 		return
 	}
 	s.finishUpgrade(w, r, true)
+}
+
+func (s *server) renderUpgradeReview(w http.ResponseWriter, r *http.Request, candidate upgradeCandidate, draft upgradeDraft) {
+	if isHTMX(r) && r.Header.Get("HX-History-Restore-Request") != "true" {
+		s.renderUpgrades(w, r, upgradeListState{Review: candidate.path(), Draft: draft})
+		return
+	}
+	status := http.StatusOK
+	if len(draft.Errors) > 0 {
+		status = http.StatusUnprocessableEntity
+	}
+	household := viewerFrom(r.Context()).Household.Name
+	s.render(w, r, status, s.page(r, "Review upgrade", upgradeReview(household, candidate, draft)))
 }
 
 func (s *server) finishUpgrade(w http.ResponseWriter, r *http.Request, saved bool) {

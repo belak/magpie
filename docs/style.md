@@ -17,7 +17,7 @@ here. The CSS lives in `internal/web/static/style.css`.
   bottom on short pages.
 - Pages are a stack of panels with consistent vertical spacing. Page titles
   are `h1`; a dim line under the title carries kind, year, and actions like
-  "Edit".
+  "Edit". Item Notes sit above Copies, below the title and metadata.
 
 ## Panels
 
@@ -106,8 +106,8 @@ selected kind.
 
 Find upgrades lives under Tools, not in the catalog. It suggests
 better formats for your household's copies, one item or season at a
-time. Review opens a prefilled wishlist form in place, with a full
-page fallback. Only confirming it adds the entry.
+time. Review opens a wishlist form with the suggested format selected,
+inline or on a full page. Only confirming it adds the entry.
 
 ## Hover
 
@@ -137,6 +137,8 @@ works.
   Sort title).
 - Selects are full width with the arrow at the right edge. Checkboxes get
   their own row with the label to the right.
+- Wishlist entries have a format and a separate optional note. Use Any
+  format when the household doesn't have a preference.
 - Errors appear in red directly under the field they belong to, and the
   field's border turns red. Errors for fields the form doesn't show go at
   the top.

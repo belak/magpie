@@ -143,13 +143,34 @@ func TestInlineCopySaveReturnsCollection(t *testing.T) {
 	assert.Contains(t, body, "<td>1</td><td>Blu-ray</td>")
 }
 
+func TestEditWishlistFormatAndNote(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "The Firm"}, nil, nil)
+	assert.NoError(t, err)
+	wish, err := svc.AddWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: 1, Note: "Blu-ray"})
+	assert.NoError(t, err)
+	path := fmt.Sprintf("/wishlist/%d", wish.ID)
+	body := get(srv, path+"/edit", "sub-kaleb").Body.String()
+	assert.Contains(t, body, `<option value="">Any format</option>`)
+	assert.Contains(t, body, `name="want_note" value="Blu-ray"`)
+	assert.NotContains(t, body, `<option value="Blu-ray" selected>`)
+
+	rec := postForm(srv, path, "sub-kaleb", url.Values{
+		"household_id": {"1"}, "want_format": {"4K"}, "want_note": {"Steelbook"},
+	})
+	assert.Equal(t, http.StatusSeeOther, rec.Code)
+	body = get(srv, path+"/edit", "sub-kaleb").Body.String()
+	assert.Contains(t, body, `<option value="4K" selected>`)
+	assert.Contains(t, body, `name="want_note" value="Steelbook"`)
+}
+
 func TestDeletePageListsWhatGoes(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	dan, err := svc.CreateHousehold(t.Context(), "Dan")
 	assert.NoError(t, err)
 	year := int64(1985)
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Rocky IV", Year: &year},
-		[]catalog.CopyInput{{HouseholdID: 1, Format: "Blu-ray"}}, []catalog.WantInput{{HouseholdID: dan.ID, Note: "4K"}})
+		[]catalog.CopyInput{{HouseholdID: 1, Format: "Blu-ray"}}, []catalog.WantInput{{HouseholdID: dan.ID, Format: "4K"}})
 	assert.NoError(t, err)
 	_, err = svc.AddCopy(t.Context(), item.ID, catalog.CopyInput{HouseholdID: dan.ID, Format: "DVD"})
 	assert.NoError(t, err)

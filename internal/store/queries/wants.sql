@@ -1,13 +1,14 @@
 -- name: CreateWant :one
-INSERT INTO wants (item_id, household_id, note, details)
-VALUES (?, ?, ?, ?)
+INSERT INTO wants (item_id, household_id, format, note, details)
+VALUES (?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: GetWant :one
 SELECT * FROM wants WHERE id = ?;
 
 -- name: UpdateWant :one
-UPDATE wants SET household_id = ?, note = ?, details = ? WHERE id = ?
+UPDATE wants SET household_id = ?, format = ?, note = ?, details = ?
+WHERE id = ?
 RETURNING *;
 
 -- name: DeleteWant :execrows
