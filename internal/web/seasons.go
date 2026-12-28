@@ -191,3 +191,19 @@ func (d setupData) wants() ([]catalog.WantInput, error) {
 	}
 	return out, nil
 }
+
+// holdingsText names copies and wishes by format and season: "DVD S3-4".
+func (d setupData) holdingsText(rec receipt, copies []catalog.Copy, wants []catalog.Want) string {
+	return summaryText(d.Kind.Summary(rec.Saved.Item, copies, wants), false)
+}
+
+// savedText says what a save added.
+func (d setupData) savedText(rec receipt) string {
+	switch {
+	case rec.Copy:
+		return "Added to your copies: " + d.holdingsText(rec, rec.Saved.Copies, nil) + "."
+	case len(rec.Saved.Wants) == 0:
+		return "Already on your wishlist."
+	}
+	return "Added to your wishlist: " + d.holdingsText(rec, nil, rec.Saved.Wants) + "."
+}

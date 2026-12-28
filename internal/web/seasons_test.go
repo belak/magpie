@@ -181,3 +181,80 @@ func TestSetupPreselectsSeasons(t *testing.T) {
 	page := get(srv, itemSetup(item.ID)+"&season=2&season=9", kaleb).Body.String()
 	assert.Equal(t, []string{"2"}, setupValues(t, page)["season"])
 }
+
+// savedID is the receipt named in a confirmation's URL.
+func savedID(t *testing.T, next string) url.Values {
+	t.Helper()
+	u, err := url.Parse(next)
+	assert.NoError(t, err)
+	return url.Values{"saved": {u.Query().Get("saved")}}
+}
+
+func TestSeasonConfirmation(t *testing.T) {
+	srv, svc := lookupServer(t, fakeTMDB{})
+	item := addShow(t, svc, 6, nil, nil)
+	path := itemSetup(item.ID)
+	const undo = ">Undo</button>"
+
+	next, _ := save(t, srv, path, "copy", url.Values{"season": {"3", "4"}, "format": {"DVD"}})
+	page := get(srv, next, kaleb).Body.String()
+	assert.Contains(t, page, "Added to your copies: DVD S3-4.")
+	assert.Contains(t, page, undo)
+	assert.Contains(t, page, `<a href="/">Done</a>`)
+	assert.Equal(t, 0, len(setupValues(t, page)["season"]))
+
+	wish := url.Values{"season": {"5"}, "format": {"Blu-ray"}, "note": {"box set"}}
+	next, _ = save(t, srv, path, "wish", wish)
+	assert.Contains(t, get(srv, next, kaleb).Body.String(), "Added to your wishlist: Blu-ray S5.")
+	next, _ = save(t, srv, path, "wish", wish)
+	page = get(srv, next, kaleb).Body.String()
+	assert.Contains(t, page, "Already on your wishlist.")
+	assert.NotContains(t, page, undo)
+
+	next, _ = save(t, srv, path, "copy", url.Values{"season": {"5"}, "format": {"Blu-ray"}})
+	page = get(srv, next, kaleb).Body.String()
+	assert.Contains(t, page, "Took off your wishlist: Blu-ray S5.")
+	assert.Contains(t, page, "Keep on wishlist")
+	rec := postForm(srv, "/items/new/keep", kaleb, savedID(t, next))
+	assert.Equal(t, next, rec.Header().Get("Location"))
+	page = get(srv, next, kaleb).Body.String()
+	assert.Contains(t, page, "Kept your wishlist as it was.")
+	assert.NotContains(t, page, "Keep on wishlist")
+	assert.Equal(t, []string{"DVD 3", "DVD 4", "Blu-ray 5", "want Blu-ray 5"}, holdings(t, svc, item.ID, 1))
+	assert.Equal(t, "box set", onlyItem(t, svc).Wants[0].Note)
+
+	next, _ = save(t, srv, path, "wish", url.Values{"season": {"1", "2", "3", "4", "5", "6"}, "format": {""}})
+	assert.Contains(t, get(srv, next, kaleb).Body.String(), "Added to your wishlist: Any format, all seasons.")
+}
+
+func TestSeasonUndo(t *testing.T) {
+	srv, svc := lookupServer(t, fakeTMDB{})
+	item := addShow(t, svc, 6, nil, nil)
+	next, _ := save(t, srv, itemSetup(item.ID), "copy", url.Values{"season": {"1", "2"}, "format": {"VHS"}})
+	assert.Equal(t, "/?expired=1", postForm(srv, "/items/new/undo", "sub-dan", savedID(t, next)).Header().Get("Location"))
+	assert.Equal(t, []string{"VHS 1", "VHS 2"}, holdings(t, svc, item.ID, 1))
+
+	rec := postForm(srv, "/items/new/undo", kaleb, savedID(t, next))
+	assert.Equal(t, []string{}, holdings(t, svc, item.ID, 1))
+	back := setupValues(t, get(srv, rec.Header().Get("Location"), kaleb).Body.String())
+	assert.Equal(t, []string{"1", "2"}, back["season"])
+	assert.Equal(t, "VHS", back.Get("format"))
+	// The confirmation is gone from the page it was on.
+	assert.NotContains(t, get(srv, next, kaleb).Body.String(), "Added to your copies")
+}
+
+func TestUndoEarlierPass(t *testing.T) {
+	t.Run("movie", func(t *testing.T) {
+		srv, svc := movieServer(t, fakeGladiators{})
+		first, _ := save(t, srv, pickSequel, "copy", url.Values{"format": {"DVD"}})
+		save(t, srv, itemSetup(1), "wish", url.Values{"format": {"4K"}})
+		rec := postForm(srv, "/items/new/undo", kaleb, savedID(t, first))
+		page := get(srv, rec.Header().Get("Location"), kaleb).Body.String()
+		assert.Equal(t, "1", setupValues(t, page).Get("item"))
+		assert.Equal(t, "DVD", setupValues(t, page).Get("format"))
+		assert.NotContains(t, page, `name="title"`)
+		view := onlyItem(t, svc)
+		assert.Equal(t, 0, len(view.Copies))
+		assert.Equal(t, 1, len(view.Wants))
+	})
+}

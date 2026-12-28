@@ -25,3 +25,39 @@ templ seasonPicker(d setupData) {
 		@ui.FieldError(d.Errors["seasons"])
 	</fieldset>
 }
+
+// seasonSaveBar has the save buttons, under a line that says what's selected
+// or what was just saved. Scripts follow the selection.
+templ seasonSaveBar(d setupData) {
+	<div class="save-bar">
+		<div class="save-status" role="status">
+			<span data-selection hidden?={ d.Saved != nil }>Select seasons</span>
+			if d.Saved != nil {
+				<div data-confirmation>
+					@seasonConfirmation(d, *d.Saved)
+				</div>
+			}
+		</div>
+		<div class="button-stack">
+			@saveButtons()
+		</div>
+	</div>
+}
+
+templ seasonConfirmation(d setupData, rec receipt) {
+	<span>
+		{ d.savedText(rec) }
+		if len(rec.Saved.Cleared) > 0 {
+			Took off your wishlist: { d.holdingsText(rec, nil, rec.Saved.Cleared) }.
+		}
+		if rec.Kept {
+			Kept your wishlist as it was.
+		}
+	</span>
+	if len(rec.Saved.Copies)+len(rec.Saved.Wants) > 0 {
+		<button type="submit" class="link" form="saved-actions">Undo</button>
+	}
+	if len(rec.Saved.Cleared) > 0 {
+		<button type="submit" class="link" form="saved-actions" formaction="/items/new/keep">Keep on wishlist</button>
+	}
+}

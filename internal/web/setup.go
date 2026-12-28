@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -33,6 +34,7 @@ type setupData struct {
 	Nonce        string // tells one visit to the page from the next
 	Message      string
 	Seasons      []seasonTile // a show's seasons, if it lists them
+	Saved        *receipt     // the save this page confirms, for a show
 	// Namesake is an item that a title entered by hand may be, and Pressed
 	// the button that found it.
 	Namesake *catalog.Item
@@ -66,7 +68,19 @@ func (s *server) setupPage(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/items/new", http.StatusSeeOther)
 			return
 		}
-		data, _, ok := s.readSetup(w, r, saved.Form)
+		form := saved.Form
+		if saved.Saved.Created {
+			// The new title stays if a later save added to it.
+			switch _, err := s.cfg.Catalog.GetItem(r.Context(), saved.Saved.Item.ID); {
+			case err == nil:
+				form = maps.Clone(form)
+				form.Set("item", strconv.FormatInt(saved.Saved.Item.ID, 10))
+			case !errors.Is(err, catalog.ErrNotFound):
+				s.fail(w, r, err)
+				return
+			}
+		}
+		data, _, ok := s.readSetup(w, r, form)
 		if ok {
 			data.Message = "Undone."
 			s.renderSetup(w, r, http.StatusOK, data)
@@ -114,6 +128,9 @@ func (s *server) setupExisting(w http.ResponseWriter, r *http.Request, id int64)
 	if data.Kind.Seasonal() && data.Seasons == nil {
 		http.Redirect(w, r, itemPath(id, ""), http.StatusSeeOther)
 		return
+	}
+	if rec, ok := s.receipts.find(r.URL.Query().Get("saved"), data.Household.ID); ok && !rec.Undone && rec.Saved.Item.ID == id {
+		data.Saved = &rec
 	}
 	s.startSetup(w, r, data, id)
 }
@@ -329,7 +346,9 @@ func (s *server) undoSave(w http.ResponseWriter, r *http.Request) {
 // keepWishes puts back the wishes a save cleared.
 func (s *server) keepWishes(w http.ResponseWriter, r *http.Request) {
 	id, householdID := r.PostFormValue("saved"), viewerFrom(r.Context()).Household.ID
+	var next string
 	ok, err := s.receipts.update(id, householdID, func(rec *receipt) error {
+		next = s.savedURL(*rec)
 		if len(rec.Saved.Cleared) == 0 {
 			return nil
 		}
@@ -349,6 +368,6 @@ func (s *server) keepWishes(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.fail(w, r, err)
 	default:
-		http.Redirect(w, r, "/?saved="+id, http.StatusSeeOther)
+		http.Redirect(w, r, next, http.StatusSeeOther)
 	}
 }
