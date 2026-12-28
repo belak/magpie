@@ -40,6 +40,11 @@ type Want struct {
 	Details     json.RawMessage
 }
 
+// FormatFulfills reports whether c is in the format w asks for.
+func FormatFulfills(w Want, c Copy) bool {
+	return w.Format == "" || w.Format == c.Format
+}
+
 // Household owns copies and wants. Several users can share one.
 type Household struct {
 	ID   int64

@@ -297,3 +297,19 @@ func TestParseSheetRejectsBadValues(t *testing.T) {
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "no kind column")
 }
+
+func TestSheetClearsFulfilledWishes(t *testing.T) {
+	f := newSheetFixture(t)
+	year := int64(1940)
+	item, err := f.svc.CreateItem(t.Context(), catalog.ItemInput{
+		Kind: "movie", Title: "The Philadelphia Story", Year: &year,
+	}, nil, []catalog.WantInput{{HouseholdID: f.home, Format: "Blu-ray"}, {HouseholdID: f.home, Format: "4K"}})
+	assert.NoError(t, err)
+
+	_, err = f.run(t, "5,movie,Philadelpha,https://tmdb/movie/1,Blu-ray,TRUE,,,,\n", true)
+	assert.NoError(t, err)
+	view, err := f.svc.GetItem(t.Context(), item.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, 1, len(view.Wants))
+	assert.Equal(t, "4K", view.Wants[0].Format)
+}

@@ -101,9 +101,14 @@ func (c Copies) Summary(_ catalog.Item, copies []catalog.Copy, wants []catalog.W
 	return Summary(copies, wants, c.WorthUpgrading)
 }
 
-// Groups puts everything in one unlabeled group.
+// Fulfills goes by format alone.
+func (Copies) Fulfills(_ catalog.Item, want catalog.Want, added catalog.Copy, _ []catalog.Copy) bool {
+	return catalog.FormatFulfills(want, added)
+}
+
 func (Copies) Seasonal() bool { return false }
 
+// Groups puts everything in one unlabeled group.
 func (Copies) Groups(_ catalog.Item, copies []catalog.Copy, wants []catalog.Want) []catalog.Group {
 	return []catalog.Group{{Copies: copies, Wants: wants}}
 }

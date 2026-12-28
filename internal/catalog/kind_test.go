@@ -49,6 +49,9 @@ func (k fakeKind) WorthUpgrading(string) bool                                { r
 func (k fakeKind) Summary(catalog.Item, []catalog.Copy, []catalog.Want) []catalog.SummaryPart {
 	return nil
 }
+func (k fakeKind) Fulfills(catalog.Item, catalog.Want, catalog.Copy, []catalog.Copy) bool {
+	return false
+}
 func (k fakeKind) Seasonal() bool { return false }
 func (k fakeKind) Groups(catalog.Item, []catalog.Copy, []catalog.Want) []catalog.Group {
 	return nil

@@ -143,6 +143,26 @@ func (k *Kind) Summary(_ catalog.Item, copies []catalog.Copy, wants []catalog.Wa
 	return parts
 }
 
+// Fulfills needs the season to match too. A wish for the whole show is
+// fulfilled once every listed season is owned in a format it asks for.
+func (*Kind) Fulfills(item catalog.Item, want catalog.Want, added catalog.Copy, owned []catalog.Copy) bool {
+	if !catalog.FormatFulfills(want, added) {
+		return false
+	}
+	if n := decodeWant(want.Details).Season; n > 0 {
+		return n == decodeCopy(added.Details).Season
+	}
+	seasons := decodeDetails(item.Details).Seasons
+	for _, n := range seasons {
+		if !slices.ContainsFunc(owned, func(c catalog.Copy) bool {
+			return catalog.FormatFulfills(want, c) && decodeCopy(c.Details).Season == n
+		}) {
+			return false
+		}
+	}
+	return len(seasons) > 0
+}
+
 // validSeasons checks season numbers are positive and unique, and returns
 // them sorted. A nil input becomes an empty list.
 func validSeasons(seasons []int) ([]int, error) {

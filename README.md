@@ -13,7 +13,10 @@ already have changes nothing. The add page saves an item along
 with your household's copies and wishlist entries for it, and "Save and
 add another" returns to it for the next one. The catalog is shared: members can
 add titles, edit their metadata, and see every household's copies and
-wishlist entries. On item pages and in the tools, members can add, edit,
+wishlist entries. Adding a copy, on the site or with `magpie admin import`,
+takes your household's matching wishes off its wishlist: ones for that
+format or any format, and for TV that season. A wish for a whole show stays
+until you own every season. On item pages and in the tools, members can add, edit,
 or remove only their own household's copies and wishlist entries. The
 catalog filter changes what you see, not where new copies or wishlist
 entries go. **Show → Owned** keeps only items with a copy in the selected

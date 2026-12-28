@@ -23,6 +23,9 @@ type Kind interface {
 	// WorthUpgrading reports whether a copy in format is one to replace
 	// with a better one, like a DVD of a movie.
 	WorthUpgrading(format string) bool
+	// Fulfills reports whether adding a copy satisfies a wish of the same
+	// household for item. owned is all its copies, including added.
+	Fulfills(item Item, want Want, added Copy, owned []Copy) bool
 	// Seasonal reports whether each copy is one season, as for TV.
 	Seasonal() bool
 	// Groups splits copies and wishlist entries into table rows: one group

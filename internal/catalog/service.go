@@ -264,51 +264,129 @@ func userFromRow(row db.User) User {
 	}
 }
 
-// CreateItem adds an item, optionally with copies and wishlist entries, in
-// one transaction. If an item already holds in.External, the copies and
-// entries go there instead, and that item is returned unchanged.
+// CreateItem adds an item, optionally with copies and wishlist entries. See
+// Save.
 func (s *Service) CreateItem(ctx context.Context, in ItemInput, copies []CopyInput, wants []WantInput) (Item, error) {
-	kind, err := s.kind(in.Kind)
-	if err != nil {
-		return Item{}, err
-	}
-	params, err := itemParams(kind, in)
-	if err != nil {
-		return Item{}, err
-	}
+	saved, err := s.Save(ctx, SaveInput{Item: in, Copies: copies, Wants: wants})
+	return saved.Item, err
+}
 
-	var item Item
-	err = s.tx(ctx, func(tx *sql.Tx, q *db.Queries) error {
-		var found bool
+// SaveInput is copies and wishlist entries to add to an item: the one with
+// ItemID, or the one Item describes when that's 0.
+type SaveInput struct {
+	ItemID int64
+	Item   ItemInput
+	Copies []CopyInput
+	Wants  []WantInput
+}
+
+// Saved is what a Save changed.
+type Saved struct {
+	Item    Item
+	Created bool // Item is new
+	Copies  []Copy
+	Wants   []Want // without entries the household already had
+	Cleared []Want // removed because a copy fulfilled them
+}
+
+// Save adds copies and wishlist entries in one transaction, creating the
+// item if needed. If an item already holds in.Item.External, they go there
+// instead, and that item isn't changed. Each copy clears its household's
+// wishes that it fulfills, but not ones saved with it.
+func (s *Service) Save(ctx context.Context, in SaveInput) (Saved, error) {
+	var out Saved
+	err := s.tx(ctx, func(tx *sql.Tx, q *db.Queries) error {
 		var err error
-		if item, found, err = findExternal(ctx, q, in.External); err != nil {
+		if out.Item, out.Created, err = s.saveItem(ctx, tx, q, in); err != nil {
 			return err
 		}
-		if found {
-			// Copies and wants follow the rules of the item they join.
-			if kind, err = s.kind(item.Kind); err != nil {
-				return err
-			}
-		} else if item, err = s.insertItem(ctx, tx, q, kind, params); err != nil {
+		// Copies and wants follow the rules of the item they join.
+		kind, err := s.kind(out.Item.Kind)
+		if err != nil {
 			return err
 		}
-
-		for _, c := range copies {
-			if _, err := s.addCopy(ctx, q, kind, item.ID, c); err != nil {
+		for _, c := range in.Copies {
+			added, err := s.addCopy(ctx, q, kind, out.Item.ID, c)
+			if err != nil {
 				return err
 			}
-		}
-		for _, w := range wants {
-			if _, err := s.addWant(ctx, q, kind, item.ID, w); err != nil {
+			cleared, err := clearWants(ctx, q, kind, out.Item, added)
+			if err != nil {
 				return err
+			}
+			out.Copies = append(out.Copies, added)
+			out.Cleared = append(out.Cleared, cleared...)
+		}
+		for _, w := range in.Wants {
+			want, added, err := s.addWant(ctx, q, kind, out.Item.ID, w)
+			if err != nil {
+				return err
+			}
+			if added {
+				out.Wants = append(out.Wants, want)
 			}
 		}
 		return nil
 	})
 	if err != nil {
-		return Item{}, err
+		return Saved{}, err
 	}
-	return item, nil
+	return out, nil
+}
+
+// saveItem finds or creates the item in is for.
+func (s *Service) saveItem(ctx context.Context, tx *sql.Tx, q *db.Queries, in SaveInput) (item Item, created bool, err error) {
+	if in.ItemID != 0 {
+		row, err := q.GetItem(ctx, in.ItemID)
+		if err != nil {
+			return Item{}, false, notFound(err, "get item")
+		}
+		return itemFromRow(row), false, nil
+	}
+	kind, err := s.kind(in.Item.Kind)
+	if err != nil {
+		return Item{}, false, err
+	}
+	params, err := itemParams(kind, in.Item)
+	if err != nil {
+		return Item{}, false, err
+	}
+	item, found, err := findExternal(ctx, q, in.Item.External)
+	if err != nil || found {
+		return item, false, err
+	}
+	item, err = s.insertItem(ctx, tx, q, kind, params)
+	return item, true, err
+}
+
+// clearWants removes the wishes that added fulfills and returns them.
+func clearWants(ctx context.Context, q *db.Queries, kind Kind, item Item, added Copy) ([]Want, error) {
+	wants, err := q.ListWantsForItem(ctx, item.ID)
+	if err != nil {
+		return nil, fmt.Errorf("list wants: %w", err)
+	}
+	copies, err := q.ListCopiesForItem(ctx, item.ID)
+	if err != nil {
+		return nil, fmt.Errorf("list copies: %w", err)
+	}
+	var owned []Copy
+	for _, c := range copies {
+		if c.HouseholdID == added.HouseholdID {
+			owned = append(owned, copyFromRow(c))
+		}
+	}
+	var cleared []Want
+	for _, row := range wants {
+		w := wantFromRow(row)
+		if w.HouseholdID != added.HouseholdID || !kind.Fulfills(item, w, added, owned) {
+			continue
+		}
+		if _, err := q.DeleteWant(ctx, db.DeleteWantParams{ID: w.ID, HouseholdID: w.HouseholdID}); err != nil {
+			return nil, fmt.Errorf("clear want: %w", err)
+		}
+		cleared = append(cleared, w)
+	}
+	return cleared, nil
 }
 
 // findExternal finds the item holding ref, if there is one.
@@ -479,14 +557,16 @@ func (s *Service) GetCopy(ctx context.Context, id int64) (Copy, error) {
 	return copyFromRow(row), nil
 }
 
-// AddCopy adds a copy of an item.
+// AddCopy adds a copy of an item, clearing the wishes it fulfills.
 func (s *Service) AddCopy(ctx context.Context, itemID int64, in CopyInput) (Copy, error) {
-	q := db.New(s.db)
-	kind, err := s.itemKind(ctx, q, itemID)
+	if itemID == 0 {
+		return Copy{}, ErrNotFound // Save would create an item
+	}
+	saved, err := s.Save(ctx, SaveInput{ItemID: itemID, Copies: []CopyInput{in}})
 	if err != nil {
 		return Copy{}, err
 	}
-	return s.addCopy(ctx, q, kind, itemID, in)
+	return saved.Copies[0], nil
 }
 
 // UpdateCopy edits a copy in the given household without changing its owner.
@@ -554,7 +634,7 @@ func (s *Service) AddWant(ctx context.Context, itemID int64, in WantInput) (Want
 		if err != nil {
 			return err
 		}
-		want, err = s.addWant(ctx, q, kind, itemID, in)
+		want, _, err = s.addWant(ctx, q, kind, itemID, in)
 		return err
 	})
 	if err != nil {
@@ -738,24 +818,25 @@ func wantParams(kind Kind, in WantInput) (json.RawMessage, error) {
 	return details, nil
 }
 
-// addWant needs q to be in a transaction, so an identical entry can't be
-// added between the check and the insert.
-func (s *Service) addWant(ctx context.Context, q *db.Queries, kind Kind, itemID int64, in WantInput) (Want, error) {
+// addWant returns the household's identical entry if it has one, and whether
+// it added a new one. It needs q to be in a transaction, so an identical
+// entry can't be added between the check and the insert.
+func (s *Service) addWant(ctx context.Context, q *db.Queries, kind Kind, itemID int64, in WantInput) (want Want, added bool, err error) {
 	if err := s.checkHousehold(ctx, q, in.HouseholdID); err != nil {
-		return Want{}, err
+		return Want{}, false, err
 	}
 	details, err := wantParams(kind, in)
 	if err != nil {
-		return Want{}, err
+		return Want{}, false, err
 	}
 	note := strings.TrimSpace(in.Note)
 	existing, err := q.ListWantsForItem(ctx, itemID)
 	if err != nil {
-		return Want{}, fmt.Errorf("list wants: %w", err)
+		return Want{}, false, fmt.Errorf("list wants: %w", err)
 	}
 	for _, w := range existing {
 		if w.HouseholdID == in.HouseholdID && w.Format == in.Format && w.Note == note && w.Details == string(details) {
-			return wantFromRow(w), nil
+			return wantFromRow(w), false, nil
 		}
 	}
 	row, err := q.CreateWant(ctx, db.CreateWantParams{
@@ -763,9 +844,9 @@ func (s *Service) addWant(ctx context.Context, q *db.Queries, kind Kind, itemID 
 		Note: note, Details: string(details),
 	})
 	if err != nil {
-		return Want{}, fmt.Errorf("add want: %w", err)
+		return Want{}, false, fmt.Errorf("add want: %w", err)
 	}
-	return wantFromRow(row), nil
+	return wantFromRow(row), true, nil
 }
 
 func (s *Service) index(ctx context.Context, tx *sql.Tx, kind Kind, item Item) error {
