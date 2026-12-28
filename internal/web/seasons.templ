@@ -8,14 +8,16 @@ import (
 
 // seasonPicker is a grid of a show's seasons, each a checkbox.
 templ seasonPicker(d setupData) {
-	<fieldset class="season-picker">
-		<legend>Seasons</legend>
-		<div class="shortcuts needs-script">
-			<button type="button" class="link" data-select="all">All</button>
-			<button type="button" class="link" data-select="missing" disabled?={ !d.anyMissing() }>Missing</button>
-			if d.long() {
-				<button type="button" class="link" data-select="range" aria-pressed="false">Range</button>
-			}
+	<div class="season-picker" role="group" aria-labelledby="seasons-label">
+		<div class="season-header">
+			<span id="seasons-label">Seasons</span>
+			<div class="shortcuts needs-script">
+				<button type="button" class="link" data-select="all">All</button>
+				<button type="button" class="link" data-select="missing" disabled?={ !d.anyMissing() }>Missing</button>
+				if d.long() {
+					<button type="button" class="link" data-select="range" aria-pressed="false">Range</button>
+				}
+			</div>
 		</div>
 		<div class={ "season-grid", templ.KV("long", d.long()) }>
 			for _, t := range d.Seasons {
@@ -23,7 +25,7 @@ templ seasonPicker(d setupData) {
 			}
 		</div>
 		@ui.FieldError(d.Errors["seasons"])
-	</fieldset>
+	</div>
 }
 
 // seasonSaveBar has the save buttons, under a line that says what's selected

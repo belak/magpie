@@ -53,6 +53,81 @@ document.addEventListener('click', (event) => {
   });
 });
 
+// The setup page's season grid. Seasons are checkboxes; these follow the
+// selection and add All, Missing, and Range.
+const seasonBoxes = () => [...document.querySelectorAll('.season input')];
+
+// "S1-3, S5", or a count when that's many pieces.
+const seasonText = (numbers) => {
+  const runs = [];
+  for (const n of numbers) {
+    const run = runs.at(-1);
+    if (run && run[1] === n - 1) run[1] = n;
+    else runs.push([n, n]);
+  }
+  if (runs.length > 3) return `${numbers.length} seasons`;
+  return runs.map(([a, b]) => (a === b ? `S${a}` : `S${a}-${b}`)).join(', ');
+};
+
+// Range takes two taps: 'first', then the box tapped first.
+let seasonRange;
+
+const showSeasons = () => {
+  const bar = document.querySelector('.save-bar');
+  if (!bar) return;
+
+  const chosen = seasonBoxes().filter((box) => box.checked).map((box) => Number(box.value));
+  bar.querySelectorAll('button[name="save"]').forEach((button) => { button.disabled = !chosen.length; });
+  document.querySelector('[data-select="range"]')?.setAttribute('aria-pressed', String(Boolean(seasonRange)));
+
+  const confirmation = bar.querySelector('[data-confirmation]');
+  const selection = bar.querySelector('[data-selection]');
+  let text = chosen.length ? `${seasonText(chosen)} selected` : 'Select seasons';
+  if (seasonRange) text = seasonRange === 'first' ? 'Tap the first season' : 'Tap the last season';
+  selection.textContent = text;
+  const confirming = Boolean(confirmation) && !chosen.length && !seasonRange;
+  selection.hidden = confirming;
+  if (confirmation) confirmation.hidden = !confirming;
+};
+
+const chooseSeasons = (pick) => seasonBoxes().forEach((box, i) => { box.checked = pick(box, i); });
+
+window.addEventListener('pageshow', () => {
+  seasonRange = undefined;
+  showSeasons();
+});
+
+document.addEventListener('change', (event) => {
+  if (!event.target.matches('.season input')) return;
+
+  if (seasonRange === 'first') {
+    seasonRange = event.target;
+    chooseSeasons((box) => box === seasonRange);
+  } else if (seasonRange) {
+    const boxes = seasonBoxes();
+    const [from, to] = [boxes.indexOf(seasonRange), boxes.indexOf(event.target)].sort((a, b) => a - b);
+    seasonRange = undefined;
+    chooseSeasons((_, i) => i >= from && i <= to);
+  }
+  showSeasons();
+});
+
+document.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-select]');
+  if (!button) return;
+
+  if (button.dataset.select === 'range') {
+    seasonRange = seasonRange ? undefined : 'first';
+    chooseSeasons(() => false);
+  } else {
+    seasonRange = undefined;
+    const wanted = (box) => button.dataset.select === 'all' || 'missing' in box.dataset;
+    const already = seasonBoxes().every((box) => box.checked === wanted(box));
+    chooseSeasons((box) => !already && wanted(box));
+  }
+  showSeasons();
+});
+
 document.addEventListener('click', (event) => {
   if (!event.target.matches('.search-clear')) return;
 

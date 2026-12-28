@@ -228,6 +228,20 @@ button.primary,
   color: var(--color-bg);
 }
 
+button:disabled,
+button.link:disabled,
+button:disabled:hover {
+  color: var(--color-text-muted);
+  cursor: default;
+  text-decoration: none;
+}
+
+button.primary:disabled,
+button.primary:disabled:hover {
+  background: var(--color-bg-alt);
+  border-color: var(--color-border);
+}
+
 button.danger,
 .button.danger {
   background: var(--color-danger);
@@ -764,6 +778,166 @@ form[role="search"] ::placeholder {
   .needs-script {
     display: none;
   }
+}
+
+/* The setup page of a show: its title with Done, and a grid of seasons. */
+.title-row {
+  display: flex;
+  gap: var(--space);
+  justify-content: space-between;
+}
+
+.title-row:has(+ .meta) h1 {
+  margin-bottom: 0.15rem;
+}
+
+.title-row a {
+  flex: none;
+  align-self: start;
+  margin: -0.6rem -0.5rem;
+  padding: 0.6rem 0.5rem;
+}
+
+.season-picker {
+  margin: 0 0 var(--space);
+}
+
+.season-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 2.6rem;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.season-picker .shortcuts {
+  margin-right: -0.5rem;
+}
+
+.season-picker .shortcuts button {
+  min-height: 2.6rem;
+  padding: 0 0.5rem;
+}
+
+.season-picker .shortcuts [aria-pressed="true"] {
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.season-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.season-grid.long {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.season {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 54px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  color: var(--color-text);
+  font-size: 1rem;
+  line-height: 1.15;
+  text-align: center;
+  cursor: pointer;
+}
+
+.season-grid.long .season {
+  min-height: 44px;
+}
+
+/* The whole tile is the checkbox. */
+.season input[type="checkbox"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.season .mark {
+  min-height: 1.15em;
+  font-size: 0.75rem;
+}
+
+.season.owned,
+.season:hover {
+  background: var(--color-bg-alt);
+}
+
+.season.wanted {
+  border-style: dashed;
+}
+
+.season.wanted .mark {
+  color: var(--color-wish);
+}
+
+.season:has(:checked) {
+  background: var(--color-link);
+  border-color: var(--color-link);
+}
+
+.season:has(:checked),
+.season:has(:checked) .mark {
+  color: var(--color-bg);
+}
+
+.season:has(:focus-visible) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* A show's save buttons stay in view while its seasons scroll. */
+.save-bar {
+  position: sticky;
+  bottom: 0;
+  padding: 0.5rem 0 max(var(--space), env(safe-area-inset-bottom));
+  border-top: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+
+.save-bar .button-stack {
+  margin: 0;
+}
+
+.save-status {
+  display: flex;
+  align-items: center;
+  min-height: 2.6rem;
+  padding-bottom: 0.4rem;
+  font-size: 0.9rem;
+}
+
+.save-status [data-confirmation]:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1;
+  column-gap: var(--space);
+  align-items: center;
+}
+
+.save-status [data-confirmation] > span {
+  flex: 1 1 12rem;
+}
+
+.save-status button.link {
+  min-height: 2.2rem;
+}
+
+/* Keeps a focused season clear of the save bar. */
+html:has(.save-bar) {
+  scroll-padding-bottom: 12rem;
 }
 
 /* What households have, above the setup form. */
