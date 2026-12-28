@@ -46,11 +46,16 @@ func (q *Queries) CreateWant(ctx context.Context, arg CreateWantParams) (Want, e
 }
 
 const deleteWant = `-- name: DeleteWant :execrows
-DELETE FROM wants WHERE id = ?
+DELETE FROM wants WHERE id = ? AND household_id = ?
 `
 
-func (q *Queries) DeleteWant(ctx context.Context, id int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteWant, id)
+type DeleteWantParams struct {
+	ID          int64
+	HouseholdID int64
+}
+
+func (q *Queries) DeleteWant(ctx context.Context, arg DeleteWantParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteWant, arg.ID, arg.HouseholdID)
 	if err != nil {
 		return 0, err
 	}
@@ -157,26 +162,26 @@ func (q *Queries) ListWantsForItems(ctx context.Context, itemIds []int64) ([]Wan
 }
 
 const updateWant = `-- name: UpdateWant :one
-UPDATE wants SET household_id = ?, format = ?, note = ?, details = ?
-WHERE id = ?
+UPDATE wants SET format = ?, note = ?, details = ?
+WHERE id = ? AND household_id = ?
 RETURNING id, item_id, household_id, note, details, created_at, format
 `
 
 type UpdateWantParams struct {
-	HouseholdID int64
 	Format      string
 	Note        string
 	Details     string
 	ID          int64
+	HouseholdID int64
 }
 
 func (q *Queries) UpdateWant(ctx context.Context, arg UpdateWantParams) (Want, error) {
 	row := q.db.QueryRowContext(ctx, updateWant,
-		arg.HouseholdID,
 		arg.Format,
 		arg.Note,
 		arg.Details,
 		arg.ID,
+		arg.HouseholdID,
 	)
 	var i Want
 	err := row.Scan(

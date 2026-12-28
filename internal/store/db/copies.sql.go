@@ -47,11 +47,16 @@ func (q *Queries) CreateCopy(ctx context.Context, arg CreateCopyParams) (Copy, e
 }
 
 const deleteCopy = `-- name: DeleteCopy :execrows
-DELETE FROM copies WHERE id = ?
+DELETE FROM copies WHERE id = ? AND household_id = ?
 `
 
-func (q *Queries) DeleteCopy(ctx context.Context, id int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteCopy, id)
+type DeleteCopyParams struct {
+	ID          int64
+	HouseholdID int64
+}
+
+func (q *Queries) DeleteCopy(ctx context.Context, arg DeleteCopyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteCopy, arg.ID, arg.HouseholdID)
 	if err != nil {
 		return 0, err
 	}
@@ -160,29 +165,45 @@ func (q *Queries) ListCopiesForItems(ctx context.Context, itemIds []int64) ([]Co
 	return items, nil
 }
 
+const transferCopy = `-- name: TransferCopy :execrows
+UPDATE copies SET household_id = ? WHERE id = ?
+`
+
+type TransferCopyParams struct {
+	HouseholdID int64
+	ID          int64
+}
+
+func (q *Queries) TransferCopy(ctx context.Context, arg TransferCopyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, transferCopy, arg.HouseholdID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateCopy = `-- name: UpdateCopy :one
 UPDATE copies
-SET household_id = ?, format = ?, notes = ?, details = ?,
-  updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
+SET format = ?, notes = ?, details = ?, updated_at = CURRENT_TIMESTAMP
+WHERE id = ? AND household_id = ?
 RETURNING id, item_id, household_id, format, notes, details, created_at, updated_at
 `
 
 type UpdateCopyParams struct {
-	HouseholdID int64
 	Format      *string
 	Notes       string
 	Details     string
 	ID          int64
+	HouseholdID int64
 }
 
 func (q *Queries) UpdateCopy(ctx context.Context, arg UpdateCopyParams) (Copy, error) {
 	row := q.db.QueryRowContext(ctx, updateCopy,
-		arg.HouseholdID,
 		arg.Format,
 		arg.Notes,
 		arg.Details,
 		arg.ID,
+		arg.HouseholdID,
 	)
 	var i Copy
 	err := row.Scan(
