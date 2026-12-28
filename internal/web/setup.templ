@@ -68,12 +68,15 @@ templ setupPageView(d setupData) {
 		if d.Namesake != nil {
 			<input type="hidden" name="separate" value={ strconv.FormatInt(d.Namesake.ID, 10) }/>
 		}
-		@formError(d.Errors.otherThan("title", "sort_title", "year", "details", "format"))
+		@formError(d.Errors.otherThan("title", "sort_title", "year", "details", "format", "seasons"))
 		if d.byHand() {
 			@setupDetails(d)
 			@setupFormat(d)
 		} else {
 			@setupFormat(d)
+			if d.Seasons != nil {
+				@seasonPicker(d)
+			}
 			@setupDetails(d)
 		}
 		<div class="button-stack">

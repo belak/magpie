@@ -62,13 +62,14 @@ func setupValues(t *testing.T, body string) url.Values {
 	form = form[:strings.Index(form, "</form>")]
 	values := url.Values{}
 	for _, input := range regexp.MustCompile(`<input [^>]*>`).FindAllString(form, -1) {
-		if strings.Contains(input, `type="radio"`) && !strings.Contains(input, " checked") {
+		choice := strings.Contains(input, `type="radio"`) || strings.Contains(input, `type="checkbox"`)
+		if choice && !strings.Contains(input, " checked") {
 			continue
 		}
 		name := regexp.MustCompile(` name="([^"]+)"`).FindStringSubmatch(input)
 		value := regexp.MustCompile(` value="([^"]*)"`).FindStringSubmatch(input)
 		if name != nil && value != nil {
-			values.Set(name[1], value[1])
+			values.Add(name[1], value[1])
 		}
 	}
 	return values

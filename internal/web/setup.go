@@ -32,6 +32,7 @@ type setupData struct {
 	Note         string
 	Nonce        string // tells one visit to the page from the next
 	Message      string
+	Seasons      []seasonTile // a show's seasons, if it lists them
 	// Namesake is an item that a title entered by hand may be, and Pressed
 	// the button that found it.
 	Namesake *catalog.Item
@@ -110,7 +111,7 @@ func (s *server) setupExisting(w http.ResponseWriter, r *http.Request, id int64)
 	if !ok {
 		return
 	}
-	if data.Kind.Seasonal() {
+	if data.Kind.Seasonal() && data.Seasons == nil {
 		http.Redirect(w, r, itemPath(id, ""), http.StatusSeeOther)
 		return
 	}
@@ -137,14 +138,19 @@ func (s *server) existingSetup(w http.ResponseWriter, r *http.Request, id int64)
 	}
 	row := newResultRow(view, form.Kind, searchForm{Households: households}, form.Household.ID)
 	form.Title = view.Item.Title
-	return setupData{itemFormData: form, Existing: &row}, true
+	data := setupData{itemFormData: form, Existing: &row}
+	if form.Kind.Seasonal() {
+		data.Seasons = seasonTiles(view, form.Kind, form.Household.ID)
+	}
+	return data, true
 }
 
-// startSetup shows a fresh page, with the format and note from the query if
-// it has them.
+// startSetup shows a fresh page, with the format, note, and seasons from the
+// query if it has them.
 func (s *server) startSetup(w http.ResponseWriter, r *http.Request, data setupData, itemID int64) {
 	q := r.URL.Query()
 	data.Note = q.Get("note")
+	data.choose(readSeasons(q))
 	if q.Has("format") {
 		data.Format = q.Get("format")
 	} else {
@@ -190,8 +196,11 @@ func (s *server) readSetup(w http.ResponseWriter, r *http.Request, form url.Valu
 		}
 	}
 	if data.Kind.Seasonal() {
-		http.Error(w, "TV is added a season at a time.", http.StatusBadRequest)
-		return setupData{}, catalog.SaveInput{}, false
+		chosen := readSeasons(form)
+		if data.Errors == nil {
+			data.Errors = formErrors{}
+		}
+		data.Errors.add(checkSeasons(chosen, data.choose(chosen)))
 	}
 	data.Format, data.Note, data.Pressed = form.Get("format"), form.Get("note"), form.Get("save")
 	return data, in, true
@@ -204,13 +213,18 @@ func (s *server) saveSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	householdID := data.Household.ID
+	var err error
 	switch data.Pressed {
 	case saveCopy:
-		in.Copies = []catalog.CopyInput{{HouseholdID: householdID, Format: data.Format, Notes: data.Note}}
+		in.Copies, err = data.copies()
 	case saveWish:
-		in.Wants = []catalog.WantInput{{HouseholdID: householdID, Format: data.Format, Note: data.Note}}
+		in.Wants, err = data.wants()
 	default:
 		http.Error(w, "Choose whether you own it or want it.", http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	if len(data.Errors) > 0 {
@@ -219,7 +233,7 @@ func (s *server) saveSetup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	id := receiptID(householdID, r.PostForm)
-	err := s.receipts.save(id, householdID, func() (receipt, error) {
+	err = s.receipts.save(id, householdID, func() (receipt, error) {
 		if data.byHand() {
 			namesake, err := s.namesake(r, data, in.Item.Year)
 			if err != nil {
@@ -248,7 +262,19 @@ func (s *server) saveSetup(w http.ResponseWriter, r *http.Request) {
 		s.renderSetup(w, r, http.StatusUnprocessableEntity, data)
 		return
 	}
-	http.Redirect(w, r, "/?saved="+id, http.StatusSeeOther)
+	rec, _ := s.receipts.find(id, householdID)
+	http.Redirect(w, r, s.savedURL(rec), http.StatusSeeOther)
+}
+
+// savedURL is the page confirming a save. Shows stay on the setup page, for
+// their other seasons.
+func (s *server) savedURL(rec receipt) string {
+	if kind, ok := s.cfg.Kinds.Get(rec.Kind); !ok || !kind.Seasonal() {
+		return "/?saved=" + rec.ID
+	}
+	return string(setupURL(url.Values{
+		"item": {strconv.FormatInt(rec.Saved.Item.ID, 10)}, "format": {rec.Format}, "saved": {rec.ID},
+	}))
 }
 
 // receiptID is the same for a repeated submit of the same page, and

@@ -1,0 +1,27 @@
+package web
+
+import (
+	"strconv"
+
+	"github.com/belak/magpie/internal/ui"
+)
+
+// seasonPicker is a grid of a show's seasons, each a checkbox.
+templ seasonPicker(d setupData) {
+	<fieldset class="season-picker">
+		<legend>Seasons</legend>
+		<div class="shortcuts needs-script">
+			<button type="button" class="link" data-select="all">All</button>
+			<button type="button" class="link" data-select="missing" disabled?={ !d.anyMissing() }>Missing</button>
+			if d.long() {
+				<button type="button" class="link" data-select="range" aria-pressed="false">Range</button>
+			}
+		</div>
+		<div class={ "season-grid", templ.KV("long", d.long()) }>
+			for _, t := range d.Seasons {
+				<label class={ "season", templ.KV("owned", t.Copies > 0), templ.KV("wanted", t.Wanted && t.Copies == 0) }><input type="checkbox" name="season" value={ strconv.Itoa(t.Number) } aria-label={ t.label() } checked?={ t.Selected } data-missing?={ t.missing() }/><span>{ strconv.Itoa(t.Number) }</span><span class="mark">{ t.mark(d.long()) }</span></label>
+			}
+		</div>
+		@ui.FieldError(d.Errors["seasons"])
+	</fieldset>
+}
