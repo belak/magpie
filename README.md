@@ -31,6 +31,9 @@ shows it owns part of, skipping any already on your wishlist. Wishlist
 each one, or add a copy if you already have it. It compares against the
 number of seasons saved on the show, so update that when a new one comes
 out.
+**Duplicates** lists items and seasons your household has more than one
+copy of, with repeats of the same format separate from copies in
+different formats.
 
 The design lives in
 [docs/superpowers/specs/2026-12-09-magpie-design.md](docs/superpowers/specs/2026-12-09-magpie-design.md),

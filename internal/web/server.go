@@ -76,6 +76,7 @@ func New(cfg Config) (http.Handler, error) {
 		r.Handle("GET /missing-seasons", s.missingSeasonsPage)
 		r.Handle("GET /missing-seasons/{id}/{action}", s.addMissingSeason)
 		r.Handle("POST /missing-seasons/{id}/{action}", s.addMissingSeason)
+		r.Handle("GET /duplicates", s.duplicatesPage)
 		r.Handle("GET /items/new", s.newItemPage)
 		r.Handle("POST /items/new", s.applyItemMatch)
 		r.Handle("GET /items/new/copies", s.newCopiesPanel)

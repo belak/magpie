@@ -1,0 +1,23 @@
+package web
+
+templ duplicateList(same, different []duplicate) {
+	<h1>{ duplicatesTitle }</h1>
+	@duplicatePanel("Same format", "No duplicates in the same format.", same)
+	@duplicatePanel("Different formats", "No duplicates in different formats.", different)
+}
+
+templ duplicatePanel(title, empty string, items []duplicate) {
+	<section class="panel">
+		<header><span>{ title }</span></header>
+		if len(items) == 0 {
+			<div class="body"><p class="muted">{ empty }</p></div>
+		}
+		for _, d := range items {
+			<a class="result" href={ itemURL(d.Item.ID, "") }>
+				<strong>{ d.Item.Title }</strong>
+				<div class="muted">{ d.Meta }</div>
+				<div class="summary">{ d.CopyText }</div>
+			</a>
+		}
+	</section>
+}

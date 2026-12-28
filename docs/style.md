@@ -118,6 +118,10 @@ Missing seasons, under Tools, lists one season per row for shows your
 household owns part of. Wishlist and Add copy open their forms inline or
 on a full page, with the season filled in.
 
+Duplicates, under Tools, has a panel for copies in the same format and
+one for different formats. Each row links to the item page, where copies
+are edited or deleted.
+
 ## Hover
 
 Anything that responds to a click responds to hover: links underline,

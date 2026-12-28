@@ -15,6 +15,10 @@ templ toolsPage(canImport bool) {
 			<strong>{ missingSeasonsTitle }</strong>
 			<div class="muted">Find gaps in shows you own, and wishlist them or add copies.</div>
 		</a>
+		<a class="result" href={ duplicatesPath }>
+			<strong>{ duplicatesTitle }</strong>
+			<div class="muted">See what your household has more than one copy of.</div>
+		</a>
 		if canImport {
 			<a class="result" href="/import">
 				<strong>{ bulkImportTitle }</strong>
