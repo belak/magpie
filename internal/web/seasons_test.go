@@ -2,6 +2,7 @@ package web_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -257,4 +258,175 @@ func TestUndoEarlierPass(t *testing.T) {
 		assert.Equal(t, 0, len(view.Copies))
 		assert.Equal(t, 1, len(view.Wants))
 	})
+	t.Run("show", func(t *testing.T) {
+		srv, svc := lookupServer(t, fakeTMDB{})
+		first, _ := save(t, srv, pickRockford, "copy", url.Values{"season": {"1"}, "format": {"DVD"}})
+		save(t, srv, first, "copy", url.Values{"season": {"2"}})
+		rec := postForm(srv, "/items/new/undo", kaleb, savedID(t, first))
+		page := get(srv, rec.Header().Get("Location"), kaleb).Body.String()
+		assert.Equal(t, "1", setupValues(t, page).Get("item"))
+		assert.Equal(t, []string{"1"}, setupValues(t, page)["season"])
+		assert.NotContains(t, page, `name="title"`)
+		assert.Equal(t, []string{"DVD 2"}, holdings(t, svc, 1, 1))
+	})
+}
+
+const pickRockford = "/items/new/setup?kind=tv&pick=tmdb:tv/2390"
+
+// tiles counts a page's seasons.
+func tiles(body string) int { return strings.Count(body, `name="season" `) }
+
+func noItems(t *testing.T, svc *catalog.Service) {
+	t.Helper()
+	views, err := svc.Search(t.Context(), catalog.SearchQuery{})
+	assert.NoError(t, err)
+	assert.Equal(t, 0, len(views))
+}
+
+func TestNewShowFromMatch(t *testing.T) {
+	srv, svc := lookupServer(t, fakeTMDB{})
+	list := get(srv, "/items/new?kind=tv&lookup=rockford", kaleb).Body.String()
+	assert.Contains(t, list, "pick=tmdb%3Atv%2F2390")
+
+	next, form := save(t, srv, pickRockford, "copy", url.Values{"season": {"1", "2"}, "format": {"DVD"}})
+	save(t, srv, next, "copy", url.Values{"season": {"3"}, "format": {"Blu-ray"}})
+	view := onlyItem(t, svc)
+	assert.Equal(t, "The Rockford Files", view.Item.Title)
+	assert.Equal(t, `{"seasons":[1,2,3,4,5,6]}`, string(view.Item.Details))
+	assert.Equal(t, []string{"DVD 1", "DVD 2", "Blu-ray 3"}, holdings(t, svc, view.Item.ID, 1))
+
+	// Going back and saving again adds to the same show.
+	form["season"] = []string{"4"}
+	assert.Equal(t, http.StatusSeeOther, postForm(srv, "/items/new/setup", kaleb, form).Code)
+	assert.Equal(t, 4, len(onlyItem(t, svc).Copies))
+}
+
+func TestNewShowLong(t *testing.T) {
+	srv, svc := lookupServer(t, fakeTMDB{})
+	const pick = "/items/new/setup?kind=tv&pick=tmdb:tv/38"
+	assert.Equal(t, 38, tiles(get(srv, pick, kaleb).Body.String()))
+	all := url.Values{"format": {""}}
+	for i := range 38 {
+		all.Add("season", strconv.Itoa(i+1))
+	}
+	save(t, srv, pick, "wish", all)
+	assert.Equal(t, []string{"want  0"}, holdings(t, svc, 1, 1))
+}
+
+// asksForSeasons checks that a page wants a season count before anything
+// can be saved, and returns its form.
+func asksForSeasons(t *testing.T, body string) url.Values {
+	t.Helper()
+	assert.Contains(t, body, `name="season_count"`)
+	assert.Contains(t, body, ">Show seasons</button>")
+	assert.Equal(t, 0, tiles(body))
+	assert.NotContains(t, body, "I own this")
+	return setupValues(t, body)
+}
+
+func TestShowAsksForSeasons(t *testing.T) {
+	const setup = "/items/new/setup"
+	t.Run("match without a count", func(t *testing.T) {
+		srv, svc := lookupServer(t, fakeTMDB{})
+		form := asksForSeasons(t, get(srv, setup+"?kind=tv&pick=tmdb:tv/1955", kaleb).Body.String())
+		form.Set("season_count", "10")
+		form.Set("save", "seasons")
+		rec := postForm(srv, setup, kaleb, form)
+		assert.Equal(t, http.StatusOK, rec.Code)
+		body := rec.Body.String()
+		assert.Equal(t, 10, tiles(body))
+		noItems(t, svc)
+
+		form = setupValues(t, body)
+		assert.Equal(t, "tv/1955", form.Get("external_id"))
+		form.Set("season", "1")
+		form.Set("save", "copy")
+		assert.Equal(t, http.StatusSeeOther, postForm(srv, setup, kaleb, form).Code)
+		assert.Equal(t, `{"seasons":[1,2,3,4,5,6,7,8,9,10]}`, string(onlyItem(t, svc).Item.Details))
+	})
+
+	t.Run("by hand", func(t *testing.T) {
+		srv, svc := lookupServer(t, fakeTMDB{})
+		form := asksForSeasons(t, get(srv, setup+"?kind=tv&title=Taskmaster", kaleb).Body.String())
+		form.Set("save", "seasons")
+		rec := postForm(srv, setup, kaleb, form)
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.Contains(t, fieldBlock(t, rec.Body.String(), "season_count"), "Enter the number of seasons.")
+
+		form.Set("season_count", "3")
+		form.Set("title", " ")
+		rec = postForm(srv, setup, kaleb, form)
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.Contains(t, fieldBlock(t, rec.Body.String(), "title"), "a title is required")
+
+		form.Set("title", "Taskmaster")
+		body := postForm(srv, setup, kaleb, form).Body.String()
+		assert.Contains(t, body, "<h1>Taskmaster</h1>")
+		assert.Equal(t, 3, tiles(body))
+		noItems(t, svc)
+	})
+
+	t.Run("provider down", func(t *testing.T) {
+		srv, _ := lookupServer(t, fakeTMDB{err: errors.New("boom")})
+		body := get(srv, pickRockford+"&title=The+Rockford+Files", kaleb).Body.String()
+		assert.Contains(t, body, "TMDB didn&#39;t answer.")
+		assert.Equal(t, "The Rockford Files", asksForSeasons(t, body).Get("title"))
+	})
+
+	t.Run("existing show", func(t *testing.T) {
+		srv, svc := lookupServer(t, fakeTMDB{})
+		year := int64(1971)
+		before, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "tv", Title: "Columbo", SortTitle: "Lieutenant", Year: &year, Notes: "Just one more thing"},
+			[]catalog.CopyInput{{HouseholdID: 1, Format: "DVD", Details: tvSeason(1)}}, nil)
+		assert.NoError(t, err)
+		form := asksForSeasons(t, get(srv, itemSetup(before.ID), kaleb).Body.String())
+		form.Set("season_count", "0")
+		form.Set("save", "seasons")
+		assert.Equal(t, http.StatusUnprocessableEntity, postForm(srv, setup, kaleb, form).Code)
+
+		form.Set("season_count", "4")
+		form.Set("format", "VHS")
+		rec := postForm(srv, setup, kaleb, form)
+		assert.Equal(t, http.StatusSeeOther, rec.Code)
+		body := get(srv, rec.Header().Get("Location"), kaleb).Body.String()
+		assert.Equal(t, 4, tiles(body))
+		assert.Contains(t, tile(t, body, 1), "Season 1, DVD")
+		assert.Equal(t, "VHS", setupValues(t, body).Get("format"))
+		after := onlyItem(t, svc).Item
+		assert.Equal(t, `{"seasons":[1,2,3,4]}`, string(after.Details))
+		after.Details = before.Details
+		assert.Equal(t, before, after)
+
+		// An older page doesn't change a count that's there by now.
+		form.Set("season_count", "2")
+		assert.Equal(t, http.StatusSeeOther, postForm(srv, setup, kaleb, form).Code)
+		assert.Equal(t, `{"seasons":[1,2,3,4]}`, string(onlyItem(t, svc).Item.Details))
+	})
+}
+
+func TestNewShowFixesCount(t *testing.T) {
+	srv, _ := lookupServer(t, fakeTMDB{})
+	form := setupValues(t, get(srv, pickRockford, kaleb).Body.String())
+	assert.Equal(t, "6", form.Get("season_count"))
+	for k, v := range map[string]string{"save": "seasons", "season_count": "7", "season": "2", "format": "VHS", "note": "box set"} {
+		form.Set(k, v)
+	}
+	rec := postForm(srv, "/items/new/setup", kaleb, form)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, 7, tiles(rec.Body.String()))
+	back := setupValues(t, rec.Body.String())
+	for _, k := range []string{"season", "format", "note", "external_id", "season_count"} {
+		assert.Equal(t, form.Get(k), back.Get(k), k)
+	}
+}
+
+func TestShowByHandNamesake(t *testing.T) {
+	srv, svc := lookupServer(t, fakeTMDB{})
+	_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "tv", Title: "Columbo", Details: json.RawMessage(`{"seasons":[1,2,3]}`)}, nil, nil)
+	assert.NoError(t, err)
+	rec := postForm(srv, "/items/new/setup", kaleb, url.Values{
+		"kind": {"tv"}, "title": {"Columbo"}, "season_count": {"3"}, "season": {"2"}, "format": {"DVD"}, "save": {"copy"},
+	})
+	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	assert.Contains(t, rec.Body.String(), `href="/items/new/setup?format=DVD&amp;item=1&amp;note=&amp;season=2"`)
 }

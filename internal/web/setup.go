@@ -12,13 +12,16 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/a-h/templ"
+
 	"github.com/belak/magpie/internal/catalog"
 )
 
-// Values of the setup page's two buttons.
+// Values of the setup page's buttons.
 const (
-	saveCopy = "copy"
-	saveWish = "wish"
+	saveCopy    = "copy"
+	saveWish    = "wish"
+	showSeasons = "seasons" // saves no copy or wish
 )
 
 // setupData is the setup page: a title, the format and note for a copy or
@@ -44,8 +47,17 @@ type setupData struct {
 // byHand reports whether the title is being typed in.
 func (d setupData) byHand() bool { return d.Existing == nil && d.External == nil }
 
+// asksSeasons reports whether the page needs a show's season count before
+// anything can be saved.
+func (d setupData) asksSeasons() bool { return d.Kind.Seasonal() && d.Seasons == nil }
+
+// entering reports whether typing in the title is still the main thing to do.
+func (d setupData) entering() bool { return d.byHand() && d.Seasons == nil }
+
 // detailsOpen reports whether Notes and details starts open.
-func (d setupData) detailsOpen() bool { return d.byHand() || len(d.Errors) > 0 }
+func (d setupData) detailsOpen() bool {
+	return d.entering() || (d.Existing == nil && d.asksSeasons()) || len(d.Errors) > 0
+}
 
 // formats are the choices, ending with none in particular.
 func (d setupData) formats() []string {
@@ -54,9 +66,16 @@ func (d setupData) formats() []string {
 
 // namesakeURL sets up the namesake instead, keeping what's been chosen.
 func (d setupData) namesakeURL() string {
-	return string(setupURL(url.Values{
-		"item": {strconv.FormatInt(d.Namesake.ID, 10)}, "format": {d.Format}, "note": {d.Note},
-	}))
+	return string(d.keepURL(d.Namesake.ID, d.selected()))
+}
+
+// keepURL sets up an existing item, keeping the format, note, and seasons.
+func (d setupData) keepURL(itemID int64, seasons []int) templ.SafeURL {
+	q := url.Values{"item": {strconv.FormatInt(itemID, 10)}, "format": {d.Format}, "note": {d.Note}}
+	for _, n := range seasons {
+		q.Add("season", strconv.Itoa(n))
+	}
+	return setupURL(q)
 }
 
 func (s *server) setupPage(w http.ResponseWriter, r *http.Request) {
@@ -97,11 +116,6 @@ func (s *server) setupPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if form.Kind.Seasonal() {
-		http.Redirect(w, r, string(newItemURL(form.Kind.Name(), q.Get("title"))), http.StatusSeeOther)
-		return
-	}
-
 	data := setupData{itemFormData: form}
 	data.Title = strings.TrimSpace(q.Get("title"))
 	if pick := q.Get("pick"); pick != "" {
@@ -116,6 +130,7 @@ func (s *server) setupPage(w http.ResponseWriter, r *http.Request) {
 			data.Match, data.MatchLookup = found.Picked, found.Lookup
 		}
 	}
+	data.listSeasons()
 	s.startSetup(w, r, data, 0)
 }
 
@@ -123,10 +138,6 @@ func (s *server) setupPage(w http.ResponseWriter, r *http.Request) {
 func (s *server) setupExisting(w http.ResponseWriter, r *http.Request, id int64) {
 	data, ok := s.existingSetup(w, r, id)
 	if !ok {
-		return
-	}
-	if data.Kind.Seasonal() && data.Seasons == nil {
-		http.Redirect(w, r, itemPath(id, ""), http.StatusSeeOther)
 		return
 	}
 	if rec, ok := s.receipts.find(r.URL.Query().Get("saved"), data.Household.ID); ok && !rec.Undone && rec.Saved.Item.ID == id {
@@ -154,7 +165,7 @@ func (s *server) existingSetup(w http.ResponseWriter, r *http.Request, id int64)
 		return setupData{}, false
 	}
 	row := newResultRow(view, form.Kind, searchForm{Households: households}, form.Household.ID)
-	form.Title = view.Item.Title
+	form.Title, form.Details = view.Item.Title, view.Item.Details
 	data := setupData{itemFormData: form, Existing: &row}
 	if form.Kind.Seasonal() {
 		data.Seasons = seasonTiles(view, form.Kind, form.Household.ID)
@@ -184,7 +195,7 @@ func (s *server) startSetup(w http.ResponseWriter, r *http.Request, data setupDa
 func (s *server) renderSetup(w http.ResponseWriter, r *http.Request, status int, data setupData) {
 	data.Nonce = rand.Text()
 	title := data.Title
-	if data.byHand() {
+	if data.entering() {
 		title = "Add an item"
 	}
 	s.render(w, r, status, s.page(r, title, setupPageView(data)))
@@ -199,6 +210,7 @@ func (s *server) readSetup(w http.ResponseWriter, r *http.Request, form url.Valu
 		if data, ok = s.existingSetup(w, r, in.ItemID); !ok {
 			return setupData{}, catalog.SaveInput{}, false
 		}
+		data.SubmittedDetails, data.Errors = form, formErrors{}
 	} else {
 		if data.itemFormData, ok = s.addForm(r, form.Get("kind")); !ok {
 			http.Error(w, "Unknown kind.", http.StatusBadRequest)
@@ -211,15 +223,21 @@ func (s *server) readSetup(w http.ResponseWriter, r *http.Request, form url.Valu
 			data.Match, data.MatchLookup = &catalog.Match{Provider: provider, ID: id}, l
 			in.Item.External = data.External
 		}
-	}
-	if data.Kind.Seasonal() {
-		chosen := readSeasons(form)
-		if data.Errors == nil {
-			data.Errors = formErrors{}
-		}
-		data.Errors.add(checkSeasons(chosen, data.choose(chosen)))
+		data.listSeasons()
 	}
 	data.Format, data.Note, data.Pressed = form.Get("format"), form.Get("note"), form.Get("save")
+	if data.Kind.Seasonal() {
+		chosen := readSeasons(form)
+		unlisted := data.choose(chosen)
+		switch {
+		case data.Seasons == nil:
+			if data.Pressed != showSeasons || data.Existing == nil {
+				data.Errors.add(errNoCount)
+			}
+		case data.Pressed != showSeasons:
+			data.Errors.add(checkSeasons(chosen, unlisted))
+		}
+	}
 	return data, in, true
 }
 
@@ -232,6 +250,9 @@ func (s *server) saveSetup(w http.ResponseWriter, r *http.Request) {
 	householdID := data.Household.ID
 	var err error
 	switch data.Pressed {
+	case showSeasons:
+		s.showSeasons(w, r, data)
+		return
 	case saveCopy:
 		in.Copies, err = data.copies()
 	case saveWish:

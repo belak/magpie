@@ -311,8 +311,4 @@ func TestSetupRejects(t *testing.T) {
 	views, err := svc.Search(t.Context(), catalog.SearchQuery{})
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(views))
-
-	// TV still has its own form.
-	assert.Equal(t, "/items/new?kind=tv&title=Columbo",
-		get(srv, "/items/new/setup?kind=tv&title=Columbo", kaleb).Header().Get("Location"))
 }

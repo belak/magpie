@@ -25,6 +25,8 @@ var rockford = tmdb.TV{ID: 2390, Name: "The Rockford Files", FirstAirDate: "1974
 // columbo has no year or season count, as a sparse TMDB entry might not.
 var columbo = tmdb.TV{ID: 1955, Name: "Columbo"}
 
+var amazingRace = tmdb.TV{ID: 38, Name: "The Amazing Race", FirstAirDate: "2001-09-05", NumberOfSeasons: 38}
+
 func (f fakeTMDB) SearchTV(context.Context, string) ([]tmdb.TV, error) {
 	return []tmdb.TV{rockford}, f.err
 }
@@ -32,7 +34,7 @@ func (f fakeTMDB) TV(_ context.Context, id int) (tmdb.TV, error) {
 	if f.err != nil {
 		return tmdb.TV{}, f.err
 	}
-	for _, show := range []tmdb.TV{rockford, columbo} {
+	for _, show := range []tmdb.TV{rockford, columbo, amazingRace} {
 		if show.ID == id {
 			return show, nil
 		}
@@ -51,37 +53,31 @@ func lookupServer(t *testing.T, client fakeTMDB) (http.Handler, *catalog.Service
 	return srv, svc
 }
 
-func TestLookupPanelSearch(t *testing.T) {
-	srv, _ := lookupServer(t, fakeTMDB{})
-	body := get(srv, "/items/new?kind=tv&lookup=rockford", "sub-kaleb").Body.String()
-	assert.Contains(t, body, "Look up details (optional)")
-	assert.Contains(t, body, "Find details on TMDB, or enter them below.")
-	assert.Contains(t, body, "The Rockford Files")
-	assert.Contains(t, body, `name="pick" value="tmdb:tv/2390"`)
-	assert.Contains(t, body, `name="kind" value="tv"`)
-	// Each match links to its page on TMDB, to tell similar ones apart.
-	assert.Contains(t, body, `<a class="provider" href="https://www.themoviedb.org/tv/2390" target="_blank" rel="noopener noreferrer">TMDB ↗</a>`)
+// importLine is the add page for a queued movie, which still has the lookup
+// panel.
+func importLine(t *testing.T) (http.Handler, string) {
+	t.Helper()
+	srv, _, imports := importServer(t)
+	e := queueAndMatch(t, imports, "1994\tSome Obscure Film\n")[0]
+	return srv, "/items/new?kind=movie&import=" + itoa(e.ID)
 }
 
-func TestLookupPickPrefills(t *testing.T) {
-	srv, _ := lookupServer(t, fakeTMDB{})
-	body := get(srv, "/items/new?kind=tv&pick=tmdb:tv/2390", "sub-kaleb").Body.String()
-	assert.Contains(t, body, `<a class="provider" href="https://www.themoviedb.org/tv/2390" target="_blank" rel="noopener noreferrer">TMDB ↗</a>`)
-	assert.Contains(t, fieldBlock(t, body, "title"), `value="The Rockford Files"`)
-	assert.Contains(t, fieldBlock(t, body, "year"), `value="1974"`)
-	assert.Contains(t, fieldBlock(t, body, "season_count"), `value="6"`)
-	assert.Contains(t, body, "From TMDB")
-	assert.Contains(t, body, `name="external_id" value="tv/2390"`)
-	assert.Contains(t, body, `name="provider" value="tmdb"`)
+func TestLookupPanelSearch(t *testing.T) {
+	srv, page := importLine(t)
+	body := get(srv, page+"&lookup=firm", "sub-kaleb").Body.String()
+	assert.Contains(t, body, "Look up details (optional)")
+	assert.Contains(t, body, "Find details on TMDB, or enter them below.")
+	assert.Contains(t, body, "The Firm")
+	assert.Contains(t, body, `name="pick" value="tmdb:movie/2009"`)
+	assert.Contains(t, body, `name="kind" value="movie"`)
+	// Each match links to its page on TMDB, to tell similar ones apart.
+	assert.Contains(t, body, `<a class="provider" href="https://www.themoviedb.org/movie/2009" target="_blank" rel="noopener noreferrer">TMDB ↗</a>`)
 }
 
 func TestLookupPastedLink(t *testing.T) {
 	srv, _ := lookupServer(t, fakeTMDB{})
 	body := get(srv, "/items/new?kind=tv&lookup="+url.QueryEscape("https://www.themoviedb.org/tv/2390-the-rockford-files"), "sub-kaleb").Body.String()
-	assert.Contains(t, body, "Use this match")
-	assert.Contains(t, body, `name="pick" value="tmdb:tv/2390"`)
-	assert.NotContains(t, body, `name="external_id"`)
-	assert.NotContains(t, fieldBlock(t, body, "season_count"), `value="6"`)
+	assert.Contains(t, body, "pick=tmdb%3Atv%2F2390")
 
 	body = get(srv, "/items/new?kind=tv&lookup="+url.QueryEscape("https://www.themoviedb.org/movie/603"), "sub-kaleb").Body.String()
 	assert.Contains(t, body, "That link isn&#39;t for a TV item.")
@@ -96,7 +92,7 @@ func TestLookupDuplicateNotice(t *testing.T) {
 	}, nil, nil)
 	assert.NoError(t, err)
 
-	body := get(srv, "/items/new?kind=tv&pick=tmdb:tv/2390", "sub-kaleb").Body.String()
+	body := postForm(srv, "/items/new", "sub-kaleb", url.Values{"kind": {"tv"}, "pick": {"tmdb:tv/2390"}}).Body.String()
 	assert.Contains(t, body, "Already in the catalog.")
 	assert.Contains(t, body, fmt.Sprintf(`href="/items/%d">Go to it`, item.ID))
 
@@ -118,35 +114,35 @@ func TestLookupProviderError(t *testing.T) {
 	rec := get(srv, "/items/new?kind=tv&lookup=rockford", "sub-kaleb")
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "TMDB didn&#39;t answer.")
-	assert.Contains(t, rec.Body.String(), ">Save</button>")
+	assert.Contains(t, rec.Body.String(), "Enter by hand")
 
-	rec = get(srv, "/items/new?kind=tv&pick=tmdb:tv/2390", "sub-kaleb")
+	rec = get(srv, pickRockford, "sub-kaleb")
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "TMDB didn&#39;t answer.")
 }
 
 func TestLookupHTMXReturnsResults(t *testing.T) {
-	srv, _ := lookupServer(t, fakeTMDB{})
-	body := htmx(srv, "GET", "/items/new?kind=tv&lookup=rockford", nil).Body.String()
+	srv, path := importLine(t)
+	body := htmx(srv, "GET", path+"&lookup=firm", nil).Body.String()
 	assert.NotContains(t, body, "<html")
 	assert.True(t, strings.HasPrefix(strings.TrimSpace(body), `<div id="lookup-results"`), body)
-	assert.Contains(t, body, "The Rockford Files")
+	assert.Contains(t, body, "The Firm")
 
-	page := get(srv, "/items/new?kind=tv", "sub-kaleb").Body.String()
+	page := get(srv, path, "sub-kaleb").Body.String()
 	assert.Contains(t, page, `hx-target="#lookup-results"`)
 	assert.Contains(t, page, `hx-sync="this:replace"`)
 }
 
 func TestLookupPastedLinkHTMXShowsCandidate(t *testing.T) {
-	srv, _ := lookupServer(t, fakeTMDB{})
-	rec := htmx(srv, "GET", "/items/new?kind=tv&lookup="+url.QueryEscape("https://www.themoviedb.org/tv/2390"), nil)
+	srv, path := importLine(t)
+	rec := htmx(srv, "GET", path+"&lookup="+url.QueryEscape("https://www.themoviedb.org/movie/2009"), nil)
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "", rec.Header().Get("HX-Redirect"))
 	body := rec.Body.String()
 	assert.True(t, strings.HasPrefix(strings.TrimSpace(body), `<div id="lookup-results"`))
 	assert.Contains(t, body, "Use this match")
 	assert.Contains(t, body, `form="add-item" formaction="/items/new" formnovalidate`)
-	assert.Contains(t, body, `value="tmdb:tv/2390"`)
+	assert.Contains(t, body, `value="tmdb:movie/2009"`)
 }
 
 func TestApplyLookupMatchPreservesDraft(t *testing.T) {
@@ -190,8 +186,7 @@ func formValues(t *testing.T, body string) url.Values {
 
 func TestPickReplacesFilledDetails(t *testing.T) {
 	srv, _ := lookupServer(t, fakeTMDB{})
-	form := formValues(t, get(srv, "/items/new?kind=tv&title=rockford", "sub-kaleb").Body.String())
-	assert.Equal(t, "rockford", form.Get("title"))
+	form := url.Values{"kind": {"tv"}, "title": {"rockford"}, "filled.title": {"rockford"}}
 
 	// The search text gives way to the match.
 	form.Set("pick", "tmdb:tv/2390")
@@ -223,7 +218,7 @@ func TestPickReplacesFilledDetails(t *testing.T) {
 
 func TestPickKeepsTypedDetails(t *testing.T) {
 	srv, _ := lookupServer(t, fakeTMDB{})
-	form := formValues(t, get(srv, "/items/new?kind=tv&pick=tmdb:tv/2390", "sub-kaleb").Body.String())
+	form := formValues(t, postForm(srv, "/items/new", "sub-kaleb", url.Values{"kind": {"tv"}, "pick": {"tmdb:tv/2390"}}).Body.String())
 	form.Set("title", "My title")
 	form.Set("season_count", "2")
 	form.Set("pick", "tmdb:tv/1955")
@@ -231,16 +226,6 @@ func TestPickKeepsTypedDetails(t *testing.T) {
 	assert.Equal(t, "My title", form.Get("title"))
 	assert.Equal(t, "2", form.Get("season_count"))
 	assert.Equal(t, "", form.Get("year"))
-}
-
-func TestPickReplacesSearchTextAfterKindSwitch(t *testing.T) {
-	srv, _ := lookupServer(t, fakeTMDB{})
-	// As the movie page's kind buttons submit it.
-	form := formValues(t, get(srv, "/items/new?kind=tv&kind=movie&lookup=rockford", "sub-kaleb").Body.String())
-	assert.Equal(t, "rockford", form.Get("title"))
-	form.Set("pick", "tmdb:tv/2390")
-	form = formValues(t, postForm(srv, "/items/new", "sub-kaleb", form).Body.String())
-	assert.Equal(t, "The Rockford Files", form.Get("title"))
 }
 
 func TestApplyLookupMatchFailureKeepsDraft(t *testing.T) {
@@ -270,9 +255,6 @@ func TestLookupPanelSurvivesValidationError(t *testing.T) {
 
 func TestAddKindSwitchKeepsTitle(t *testing.T) {
 	srv, svc := lookupServer(t, fakeTMDB{})
-	body := get(srv, "/items/new?kind=tv", "sub-kaleb").Body.String()
-	assert.Contains(t, body, `formaction="/items/new?kind=movie" formnovalidate name="switch_kind" value="movie"`)
-
 	rec := postForm(srv, "/items/new?kind=movie", "sub-kaleb", url.Values{
 		"kind": {"tv"}, "switch_kind": {"movie"}, "title": {"Rockford Files"},
 		"year": {"1974"}, "sort_title": {"Rockford"}, "notes": {"My draft"},
@@ -297,13 +279,6 @@ func TestPickKeepsWishes(t *testing.T) {
 	assert.Contains(t, body, `name="wish.0.season" value="2"`)
 	assert.Contains(t, body, `name="wish.0.format" value="DVD"`)
 	assert.Contains(t, body, `name="wish.0.note" value="box set"`)
-}
-
-func TestNoLookupPanelWithoutProvider(t *testing.T) {
-	srv, _ := lookupServer(t, fakeTMDB{})
-	assert.NotContains(t, get(srv, "/items/new?kind=movie", "sub-kaleb").Body.String(), `id="lookup"`)
-	assert.NotContains(t, get(srv, "/items/new?kind=other", "sub-kaleb").Body.String(), `id="lookup"`)
-	assert.Contains(t, get(srv, "/items/new?kind=tv", "sub-kaleb").Body.String(), `id="lookup"`)
 }
 
 func TestCreateStoresExternal(t *testing.T) {
@@ -334,9 +309,9 @@ func TestCreateStoresExternal(t *testing.T) {
 }
 
 func TestLookupClearedSearchStaysCleared(t *testing.T) {
-	srv, _ := lookupServer(t, fakeTMDB{})
-	body := htmx(srv, "GET", "/items/new?kind=tv&title=rockford&lookup=", nil).Body.String()
-	assert.NotContains(t, body, `value="rockford"`)
+	srv, path := importLine(t)
+	body := htmx(srv, "GET", path+"&title=firm&lookup=", nil).Body.String()
+	assert.NotContains(t, body, `value="firm"`)
 	assert.NotContains(t, body, `name="lookup"`) // the input isn't replaced at all
 }
 

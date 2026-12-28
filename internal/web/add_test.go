@@ -54,22 +54,6 @@ func TestDeleteWish(t *testing.T) {
 	assert.Equal(t, 0, len(view.Wants))
 }
 
-func TestAddPage(t *testing.T) {
-	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	body := get(srv, "/items/new?kind=tv", "sub-kaleb").Body.String()
-	assert.Contains(t, body, "<h1>Add an item</h1>")
-	assert.Contains(t, body, ">Save</button>")
-	assert.Contains(t, body, `name="then" value="another"`)
-	// No copies to start, so posting the form as loaded adds the item alone.
-	assert.Contains(t, body, "Not owned yet.")
-	assert.NotContains(t, body, `name="copy.`)
-	assert.Contains(t, body, `id="wishlist"`)
-	assert.NotContains(t, body, `name="wish.`)
-	for _, gone := range []string{"instead", `name="to"`} {
-		assert.NotContains(t, body, gone)
-	}
-}
-
 func TestAddItemWithCopies(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	rec := postForm(srv, "/items", "sub-kaleb", url.Values{
@@ -131,11 +115,6 @@ func TestAddAnother(t *testing.T) {
 	view := onlyItem(t, svc)
 	next := rec.Header().Get("Location")
 	assert.Equal(t, fmt.Sprintf("/items/new?added=%d&format=Blu-ray&kind=tv", view.Item.ID), next)
-
-	body := get(srv, next, "sub-kaleb").Body.String()
-	assert.Contains(t, body, fmt.Sprintf(`Added <a href="/items/%d">Columbo</a>.`, view.Item.ID))
-	assert.Contains(t, body, `name="default_format" value="Blu-ray"`)
-	assert.NotContains(t, body, `name="copy.`)
 }
 
 func TestAddItemWithWishes(t *testing.T) {
@@ -183,9 +162,6 @@ func TestAddAnotherKeepsWishFormat(t *testing.T) {
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
 	next := rec.Header().Get("Location")
 	assert.Equal(t, "/items/new?added=1&kind=tv&wish_format=Blu-ray", next)
-	body := get(srv, next, "sub-kaleb").Body.String()
-	assert.Contains(t, body, `name="default_wish_format" value="Blu-ray"`)
-	assert.NotContains(t, body, `name="wish.`)
 }
 
 // onlyItem returns the catalog's one item.
@@ -197,18 +173,10 @@ func onlyItem(t *testing.T, svc *catalog.Service) catalog.ItemView {
 	return views[0]
 }
 
-func TestAddPageIgnoresTo(t *testing.T) {
-	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	rec := get(srv, "/items/new?kind=tv&to=wishlist", "sub-kaleb")
-	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), "<h1>Add an item</h1>")
-}
-
 func TestAddPageTitleFromSearch(t *testing.T) {
-	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	srv, _ := lookupServer(t, fakeTMDB{})
 	body := get(srv, "/items/new?kind=tv&title=Rock+%26+Roll+%22Live%22", "sub-kaleb").Body.String()
-	assert.Contains(t, body, `value="Rock &amp; Roll &#34;Live&#34;"`)
-	assert.Contains(t, body, `formaction="/items/new?kind=movie"`)
+	assert.Contains(t, body, `name="lookup" value="Rock &amp; Roll &#34;Live&#34;"`)
 	assert.Contains(t, body, `aria-current="page"`)
 }
 func TestAddItemRedirectsToItem(t *testing.T) {

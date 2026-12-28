@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -128,6 +129,61 @@ func (d setupData) selected() []int {
 		}
 	}
 	return seasons
+}
+
+// listSeasons fills in the seasons of a new show from its details.
+func (d *setupData) listSeasons() {
+	if d.Kind.Seasonal() {
+		d.Seasons = seasonTiles(catalog.ItemView{Item: d.provisional()}, d.Kind, d.Household.ID)
+	}
+}
+
+var errNoCount = &catalog.ValidationError{Field: "details", Message: "Enter the number of seasons."}
+
+// showSeasons shows a new show's seasons without saving it. For one already
+// in the catalog, it saves the season count, unless it has one by now.
+func (s *server) showSeasons(w http.ResponseWriter, r *http.Request, data setupData) {
+	if !data.Kind.Seasonal() {
+		http.Error(w, "Only shows have seasons.", http.StatusBadRequest)
+		return
+	}
+	if data.Existing == nil {
+		if strings.TrimSpace(data.Title) == "" {
+			data.Errors.add(&catalog.ValidationError{Field: "title", Message: "a title is required"})
+		}
+		status := http.StatusOK
+		if len(data.Errors) > 0 {
+			status = http.StatusUnprocessableEntity
+		}
+		s.renderSetup(w, r, status, data)
+		return
+	}
+
+	item := data.Existing.Item
+	if data.Seasons == nil {
+		var err error
+		item.Details, err = data.Form.ParseDetails(r.PostForm)
+		if err == nil && seasonTiles(catalog.ItemView{Item: item}, data.Kind, data.Household.ID) == nil {
+			err = errNoCount
+		}
+		if err == nil {
+			_, err = s.cfg.Catalog.UpdateItem(r.Context(), item.ID, catalog.ItemInput{
+				Kind: item.Kind, Title: item.Title, SortTitle: item.SortTitle, Year: item.Year,
+				Notes: item.Notes, Details: item.Details,
+			})
+		}
+		if err != nil {
+			errs, ok := formErrorsFor(err)
+			if !ok {
+				s.fail(w, r, err)
+				return
+			}
+			data.Errors = errs
+			s.renderSetup(w, r, http.StatusUnprocessableEntity, data)
+			return
+		}
+	}
+	http.Redirect(w, r, string(data.keepURL(item.ID, readSeasons(r.PostForm))), http.StatusSeeOther)
 }
 
 // checkSeasons reports a problem with the seasons chosen in a submitted

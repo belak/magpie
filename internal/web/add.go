@@ -71,8 +71,7 @@ func searchedTitle(q url.Values) string {
 	return strings.TrimSpace(title)
 }
 
-// newItemPage is the add form for TV and import lines, and the match list
-// for everything else.
+// newItemPage is the match list, or the add form for an import line.
 func (s *server) newItemPage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	data, ok := s.addForm(r, q.Get("kind"))
@@ -80,7 +79,7 @@ func (s *server) newItemPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if !q.Has("import") && !data.Kind.Seasonal() {
+	if !q.Has("import") {
 		s.matchPage(w, r, data.Kind)
 		return
 	}
