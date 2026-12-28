@@ -132,9 +132,11 @@ func TestAddCopiesPanel(t *testing.T) {
 	// Seasons without a copy are gap rows with their own Add, and TV has
 	// no header Add.
 	body = panel(url.Values{"kind": {"tv"}, "season_count": {"2"}})
-	assert.Contains(t, body, `hx-vals="{&#34;add&#34;:&#34;2&#34;}"`)
-	assert.NotContains(t, body, `hx-vals="{&#34;add&#34;:&#34;&#34;}"`)
+	assert.Contains(t, body, `name="add" value="2"`)
+	assert.NotContains(t, body, `name="add" value=""`)
 	assert.NotContains(t, body, `name="copy.`)
+	assert.Contains(t, body, `hx-include="#draft-copy-kind, #kind-details [name='season_count'], #new-copies"`)
+	assert.NotContains(t, body, "closest form")
 
 	// Adding to season 2 starts like the last copy.
 	body = panel(url.Values{
@@ -143,7 +145,7 @@ func TestAddCopiesPanel(t *testing.T) {
 	})
 	assert.Contains(t, body, `name="copy.1.season" value="2"`)
 	assert.Contains(t, rowOf(t, body, "copy.1.format"), `<option value="VHS" selected>`)
-	assert.NotContains(t, body, `hx-vals="{&#34;add&#34;:&#34;2&#34;}"`)
+	assert.NotContains(t, body, `name="add" value="2"`)
 
 	// Removing drops just that copy.
 	body = panel(url.Values{

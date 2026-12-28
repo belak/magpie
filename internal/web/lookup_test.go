@@ -49,8 +49,8 @@ func TestLookupPanelSearch(t *testing.T) {
 	body := get(srv, "/items/new?kind=tv&lookup=rockford", "sub-kaleb").Body.String()
 	assert.Contains(t, body, "Searches TMDB. Links work too.")
 	assert.Contains(t, body, "The Rockford Files")
-	assert.Contains(t, body, "pick=tmdb%3Atv%2F2390")
-	assert.Contains(t, body, "kind=tv")
+	assert.Contains(t, body, `name="pick" value="tmdb:tv/2390"`)
+	assert.Contains(t, body, `name="kind" value="tv"`)
 	// Each match links to its page on TMDB, to tell similar ones apart.
 	assert.Contains(t, body, `<a class="provider" href="https://www.themoviedb.org/tv/2390" target="_blank" rel="noopener noreferrer">TMDB ↗</a>`)
 }
@@ -70,8 +70,10 @@ func TestLookupPickPrefills(t *testing.T) {
 func TestLookupPastedLink(t *testing.T) {
 	srv, _ := lookupServer(t, fakeTMDB{})
 	body := get(srv, "/items/new?kind=tv&lookup="+url.QueryEscape("https://www.themoviedb.org/tv/2390-the-rockford-files"), "sub-kaleb").Body.String()
-	assert.Contains(t, body, "From TMDB")
-	assert.Contains(t, fieldBlock(t, body, "season_count"), `value="6"`)
+	assert.Contains(t, body, "Use this match")
+	assert.Contains(t, body, `name="pick" value="tmdb:tv/2390"`)
+	assert.NotContains(t, body, `name="external_id"`)
+	assert.NotContains(t, fieldBlock(t, body, "season_count"), `value="6"`)
 
 	body = get(srv, "/items/new?kind=tv&lookup="+url.QueryEscape("https://www.themoviedb.org/movie/603"), "sub-kaleb").Body.String()
 	assert.Contains(t, body, "That link isn&#39;t for a TV item.")
@@ -121,10 +123,55 @@ func TestLookupHTMXReturnsResults(t *testing.T) {
 	assert.Contains(t, page, `hx-sync="this:replace"`)
 }
 
-func TestLookupPastedLinkHTMXRedirects(t *testing.T) {
+func TestLookupPastedLinkHTMXShowsCandidate(t *testing.T) {
 	srv, _ := lookupServer(t, fakeTMDB{})
 	rec := htmx(srv, "GET", "/items/new?kind=tv&lookup="+url.QueryEscape("https://www.themoviedb.org/tv/2390"), nil)
-	assert.Equal(t, "/items/new?kind=tv&pick=tmdb%3Atv%2F2390", rec.Header().Get("HX-Redirect"))
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "", rec.Header().Get("HX-Redirect"))
+	body := rec.Body.String()
+	assert.True(t, strings.HasPrefix(strings.TrimSpace(body), `<div id="lookup-results"`))
+	assert.Contains(t, body, "Use this match")
+	assert.Contains(t, body, `form="add-item" formaction="/items/new" formnovalidate`)
+	assert.Contains(t, body, `value="tmdb:tv/2390"`)
+}
+
+func TestApplyLookupMatchPreservesDraft(t *testing.T) {
+	srv, svc := lookupServer(t, fakeTMDB{})
+	rec := postForm(srv, "/items/new", "sub-kaleb", url.Values{
+		"kind": {"tv"}, "pick": {"tmdb:tv/2390"}, "title": {"My title"},
+		"sort_title": {"My sort title"}, "season_count": {"2"}, "notes": {"Thrifted"},
+		"default_format": {"DVD"}, "default_ripped": {"on"},
+		"copy.0.shown": {"1"}, "copy.0.season": {"1"}, "copy.0.format": {"Blu-ray"}, "copy.0.ripped": {"on"},
+	})
+	assert.Equal(t, http.StatusOK, rec.Code)
+	body := rec.Body.String()
+	assert.Contains(t, fieldBlock(t, body, "title"), `value="My title"`)
+	assert.Contains(t, fieldBlock(t, body, "sort_title"), `value="My sort title"`)
+	assert.Contains(t, fieldBlock(t, body, "year"), `value="1974"`)
+	assert.Contains(t, fieldBlock(t, body, "season_count"), `value="2"`)
+	assert.Contains(t, body, `name="notes">Thrifted</textarea>`)
+	assert.Contains(t, body, `name="default_format" value="DVD"`)
+	assert.Contains(t, body, `name="default_ripped" value="on"`)
+	assert.Contains(t, body, `name="copy.0.season" value="1"`)
+	assert.Contains(t, rowOf(t, body, "copy.0.format"), `value="Blu-ray" selected`)
+	assert.Contains(t, rowOf(t, body, "copy.0.ripped"), "checked")
+	assert.Contains(t, body, "From TMDB")
+	assert.Contains(t, body, `name="external_id" value="tv/2390"`)
+	items, err := svc.Search(t.Context(), catalog.SearchQuery{})
+	assert.NoError(t, err)
+	assert.Equal(t, 0, len(items))
+}
+
+func TestApplyLookupMatchFailureKeepsDraft(t *testing.T) {
+	srv, _ := lookupServer(t, fakeTMDB{err: errors.New("boom")})
+	rec := postForm(srv, "/items/new", "sub-kaleb", url.Values{
+		"kind": {"tv"}, "pick": {"tmdb:tv/2390"}, "title": {"Draft"}, "season_count": {"501"},
+	})
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "TMDB didn&#39;t answer.")
+	assert.Contains(t, fieldBlock(t, rec.Body.String(), "title"), `value="Draft"`)
+	assert.Contains(t, fieldBlock(t, rec.Body.String(), "season_count"), `value="501"`)
+	assert.NotContains(t, rec.Body.String(), `name="external_id"`)
 }
 
 func TestLookupWrongProviderLink(t *testing.T) {

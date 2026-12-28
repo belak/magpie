@@ -67,6 +67,7 @@ func New(cfg Config) (http.Handler, error) {
 		r.Use(parseForm, s.identity, s.requireHousehold)
 		r.Handle("GET /{$}", s.home)
 		r.Handle("GET /items/new", s.newItemPage)
+		r.Handle("POST /items/new", s.applyItemMatch)
 		r.Handle("GET /items/new/copies", s.newCopiesPanel)
 		r.Handle("POST /items", s.createItem)
 		r.Handle("GET /items/{id}", s.itemPage)

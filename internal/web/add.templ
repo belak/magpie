@@ -23,11 +23,13 @@ templ addItemForm(d itemFormData) {
 	if d.Import != nil {
 		@importSheetPanel(d)
 	}
+	// Keep Enter on item fields bound to Save when lookup offers match buttons.
+	<button type="submit" form="add-item" hidden></button>
 	if d.Lookup.Lookup != nil {
 		@lookupPanel(d.Lookup)
 	}
-	<form method="post" action="/items">
-		<input type="hidden" name="kind" value={ d.Kind.Name() }/>
+	<form id="add-item" method="post" action="/items">
+		<input id="draft-copy-kind" type="hidden" name="kind" value={ d.Kind.Name() }/>
 		if d.External != nil {
 			<input type="hidden" name="provider" value={ d.External.Provider }/>
 			<input type="hidden" name="external_id" value={ d.External.ID }/>
@@ -65,16 +67,21 @@ templ copiesTable(d itemFormData) {
 	<section
 		class="panel"
 		id="new-copies"
-		hx-get="/items/new/copies"
-		hx-trigger="change from:#kind-details"
-		hx-include="closest form"
-		hx-target="this"
+		if d.Kind.Seasonal() {
+			hx-get="/items/new/copies"
+			hx-trigger="change from:#kind-details"
+			hx-include="#draft-copy-kind, #kind-details [name='season_count'], #new-copies"
+		} else {
+			hx-include="#draft-copy-kind, #new-copies"
+		}
+		hx-target="#new-copies"
 		hx-swap="outerHTML"
+		hx-disabled-elt="#new-copies :is(button, select, input[type=checkbox]), #add-item button[type=submit], button[form=add-item], #add-item [name=season_count]"
 	>
 		<header>
 			<span>Your copies</span>
 			if !d.Kind.Seasonal() {
-				@newCopyButton("Add", map[string]string{"add": ""})
+				@draftCopyButton("Add", "add", "")
 			}
 		</header>
 		<input type="hidden" name="default_format" value={ d.CopyDefaults.Format }/>
@@ -106,7 +113,7 @@ templ copiesTable(d itemFormData) {
 								<td>{ g.Label }</td>
 								<td colspan={ strconv.Itoa(d.copyColumns() - 2) }>—</td>
 								<td class="actions">
-									@newCopyButton("Add", map[string]string{"add": g.Label})
+									@draftCopyButton("Add", "add", g.Label)
 								</td>
 							</tr>
 						}
@@ -128,18 +135,9 @@ templ copiesTable(d itemFormData) {
 	</section>
 }
 
-// newCopyButton reloads the add page's copies table with one more or one
-// fewer copy, as vals say.
-templ newCopyButton(text string, vals map[string]string) {
-	<button
-		type="button"
-		class="link"
-		hx-get="/items/new/copies"
-		hx-include="closest form"
-		hx-target="#new-copies"
-		hx-swap="outerHTML"
-		hx-vals={ templ.JSONString(vals) }
-	>{ text }</button>
+// The button's name and value identify the requested draft edit.
+templ draftCopyButton(label, action, value string) {
+	<button type="button" class="link" name={ action } value={ value } hx-get="/items/new/copies">{ label }</button>
 }
 
 // newCopyRow is one copy, editable in place, with Remove where the item
@@ -167,7 +165,7 @@ templ newCopyRow(d itemFormData, c newCopy) {
 			</td>
 		}
 		<td class="actions">
-			@newCopyButton("Remove", map[string]string{"remove": strconv.Itoa(c.Index)})
+			@draftCopyButton("Remove", "remove", strconv.Itoa(c.Index))
 		</td>
 	</tr>
 	if c.Error != "" {
@@ -195,7 +193,7 @@ templ itemFields(d itemFormData) {
 		<label>Notes <textarea name="notes">{ d.Notes }</textarea></label>
 	</div>
 	<div id="kind-details">
-		@d.Form.DetailsFields(d.Details, d.Errors["details"])
+		@d.Form.DetailsFields(d.Details, d.SubmittedDetails, d.Errors["details"])
 	</div>
 }
 

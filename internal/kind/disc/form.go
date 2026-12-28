@@ -47,7 +47,7 @@ func (NoDetails) SearchText(json.RawMessage) []string { return nil }
 
 func (NoDetails) Byline(json.RawMessage) string { return "" }
 
-func (NoDetails) DetailsFields(_ json.RawMessage, errMsg string) templ.Component {
+func (NoDetails) DetailsFields(_ json.RawMessage, _ url.Values, errMsg string) templ.Component {
 	return ui.FieldError(errMsg)
 }
 

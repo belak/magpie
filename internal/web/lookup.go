@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/a-h/templ"
 	"github.com/belak/x/slogx"
 
 	"github.com/belak/magpie/internal/catalog"
@@ -19,7 +18,6 @@ import (
 type lookupData struct {
 	Lookup   catalog.Lookup
 	Kind     catalog.Kind
-	Title    string // the add form's title, kept on every link
 	Query    string
 	Matches  []catalog.Match
 	Picked   *catalog.Match
@@ -30,25 +28,6 @@ type lookupData struct {
 	Keep url.Values
 }
 
-// addURL is the add page with q, plus the parameters d keeps.
-func (d lookupData) addURL(q url.Values) templ.SafeURL {
-	q.Set("kind", d.Kind.Name())
-	for k, v := range d.Keep {
-		q[k] = v
-	}
-	return templ.SafeURL("/items/new?" + q.Encode())
-}
-
-// searchURL is the add page searching for query.
-func (d lookupData) searchURL(query string) templ.SafeURL {
-	return d.addURL(url.Values{"lookup": {query}})
-}
-
-// pickURL is the add page filled in from a match.
-func (d lookupData) pickURL(m catalog.Match) templ.SafeURL {
-	return d.addURL(url.Values{"pick": {m.Provider + ":" + m.ID}})
-}
-
 // looksLikeLink reports whether search text is a link or path rather than
 // words, so a link for the wrong provider isn't searched as text.
 func looksLikeLink(s string) bool {
@@ -57,17 +36,16 @@ func looksLikeLink(s string) bool {
 
 // lookup runs the search or fetch the add page asked for. Provider trouble
 // becomes a message in the panel, never an error page.
-func (s *server) lookup(r *http.Request, kind catalog.Kind, title string, keep url.Values) lookupData {
+func (s *server) lookup(r *http.Request, kind catalog.Kind, title string, keep, q url.Values) lookupData {
 	l, ok := s.cfg.Lookups[kind.Name()]
 	if !ok {
 		return lookupData{}
 	}
-	d := lookupData{Lookup: l, Kind: kind, Title: title, Query: title, Keep: keep}
+	d := lookupData{Lookup: l, Kind: kind, Query: title, Keep: keep}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
-	q := r.URL.Query()
 	ref := q.Get("pick")
 	if q.Has("lookup") {
 		query := strings.TrimSpace(q.Get("lookup"))
@@ -98,6 +76,10 @@ func (s *server) lookup(r *http.Request, kind catalog.Kind, title string, keep u
 	m, err := l.Fetch(ctx, ref)
 	if err != nil {
 		d.Message = s.lookupMessage(l, kind, err)
+		return d
+	}
+	if q.Has("lookup") {
+		d.Matches = []catalog.Match{m}
 		return d
 	}
 	d.Picked = &m

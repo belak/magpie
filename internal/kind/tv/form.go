@@ -71,7 +71,10 @@ func FormRanges(seasons []int) string {
 	return strings.ReplaceAll(Ranges(seasons), "S", "")
 }
 
-func (*Kind) DetailsFields(raw json.RawMessage, errMsg string) templ.Component {
+func (*Kind) DetailsFields(raw json.RawMessage, submitted url.Values, errMsg string) templ.Component {
+	if submitted != nil {
+		return detailsFields(submitted.Get("season_count"), errMsg)
+	}
 	seasons := decodeDetails(raw).Seasons
 	count := ""
 	if len(seasons) > 0 {

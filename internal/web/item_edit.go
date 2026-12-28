@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 
 	"github.com/belak/magpie/internal/catalog"
 )
@@ -32,7 +33,7 @@ func (s *server) updateItem(w http.ResponseWriter, r *http.Request) {
 	}
 	item := d.View.Item
 	data := itemFormData{Action: itemPath(item.ID, ""), Kind: d.Kind, Form: d.Form}
-	in, errs := readItemForm(r, &data)
+	in, errs := readItemForm(r.PostForm, &data)
 	if len(errs) > 0 {
 		data.Errors = errs
 		s.render(w, r, http.StatusUnprocessableEntity, s.page(r, d.Kind.Label(), editItemForm(data)))
@@ -64,11 +65,11 @@ func (s *server) deleteItem(w http.ResponseWriter, r *http.Request) {
 
 // readItemForm fills data from the request and returns the item input
 // along with any parse errors.
-func readItemForm(r *http.Request, data *itemFormData) (catalog.ItemInput, formErrors) {
-	data.Title = r.PostFormValue("title")
-	data.SortTitle = r.PostFormValue("sort_title")
-	data.Year = r.PostFormValue("year")
-	data.Notes = r.PostFormValue("notes")
+func readItemForm(form url.Values, data *itemFormData) (catalog.ItemInput, formErrors) {
+	data.Title = form.Get("title")
+	data.SortTitle = form.Get("sort_title")
+	data.Year = form.Get("year")
+	data.Notes = form.Get("notes")
 
 	in := catalog.ItemInput{
 		Kind: data.Kind.Name(), Title: data.Title, SortTitle: data.SortTitle, Notes: data.Notes,
@@ -77,7 +78,8 @@ func readItemForm(r *http.Request, data *itemFormData) (catalog.ItemInput, formE
 	year, err := parseYear(data.Year)
 	errs.add(err)
 	in.Year = year
-	data.Details, err = data.Form.ParseDetails(r.PostForm)
+	data.SubmittedDetails = form
+	data.Details, err = data.Form.ParseDetails(form)
 	errs.add(err)
 	in.Details = data.Details
 	return in, errs

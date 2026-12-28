@@ -182,6 +182,10 @@ button,
   cursor: pointer;
 }
 
+button[hidden] {
+  display: none;
+}
+
 .button:hover {
   text-decoration: none;
 }
@@ -593,8 +597,7 @@ tr:has(> td.actions :is(a, button)):hover {
   background: var(--color-bg-alt);
 }
 
-/* A lookup match: the link that picks it, and a link to its page at the
-   provider. */
+/* A lookup match and a link to its page at the provider. */
 .result.match {
   display: flex;
   gap: 0.8rem;
@@ -606,16 +609,8 @@ tr:has(> td.actions :is(a, button)):hover {
   color: var(--color-text);
 }
 
-.result.match > a.pick:hover {
-  text-decoration: none;
-}
-
-.result.match > a.pick strong {
-  color: var(--color-link);
-}
-
-.result.match:has(> a.pick:hover) {
-  background: var(--color-bg-alt);
+.result.match .pick button {
+  margin-top: 0.4rem;
 }
 
 .result.match > .provider {

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/belak/magpie/internal/catalog"
 	"github.com/belak/magpie/internal/importer"
@@ -12,18 +13,19 @@ import (
 
 // itemFormData backs the add form and the edit item form.
 type itemFormData struct {
-	Action    string
-	Kind      catalog.Kind
-	Kinds     []catalog.Kind
-	Form      KindForm
-	Title     string
-	SortTitle string
-	Year      string
-	Notes     string
-	Details   json.RawMessage
-	Errors    formErrors
-	External  *catalog.ExternalRef // the picked match, carried in hidden fields
-	Lookup    lookupData
+	Action           string
+	Kind             catalog.Kind
+	Kinds            []catalog.Kind
+	Form             KindForm
+	Title            string
+	SortTitle        string
+	Year             string
+	Notes            string
+	Details          json.RawMessage
+	SubmittedDetails url.Values
+	Errors           formErrors
+	External         *catalog.ExternalRef // the picked match, carried in hidden fields
+	Lookup           lookupData
 	// Add page only: the copies to save with the item, what new ones
 	// start as, and the item "add another" just saved.
 	Copies       []newCopy
@@ -105,13 +107,9 @@ func (s *server) newItemPage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	data.Lookup = s.lookup(r, data.Kind, data.Title, keep)
-	if isHTMX(r) && data.Lookup.Lookup != nil {
-		// A pasted link was fetched: load the page filled in from it.
-		if m := data.Lookup.Picked; m != nil {
-			w.Header().Set("HX-Redirect", string(data.Lookup.pickURL(*m)))
-			return
-		}
+	data.Lookup = s.lookup(r, data.Kind, data.Title, keep, q)
+	w.Header().Add("Vary", "HX-Request, HX-History-Restore-Request")
+	if isHTMX(r) && r.Header.Get("HX-History-Restore-Request") != "true" && data.Lookup.Lookup != nil {
 		s.render(w, r, http.StatusOK, lookupResults(data.Lookup))
 		return
 	}
@@ -143,27 +141,7 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unknown kind.", http.StatusBadRequest)
 		return
 	}
-	in, errs := readItemForm(r, &data)
-	keep := url.Values{}
-	if e, ok := s.importLine(r, parseID(r.PostFormValue("import"))); ok {
-		data.Import = &e
-		keep.Set("import", strconv.FormatInt(e.ID, 10))
-	}
-	// Keep the picked match only if it's a well-formed ref for this kind's
-	// provider.
-	provider, externalID := r.PostFormValue("provider"), r.PostFormValue("external_id")
-	if l, ok := s.cfg.Lookups[data.Kind.Name()]; ok {
-		data.Lookup = lookupData{Lookup: l, Kind: data.Kind, Title: data.Title, Query: data.Title, Keep: keep}
-		if provider == l.Provider() && externalID != "" && l.IsRef(provider+":"+externalID) {
-			data.External = &catalog.ExternalRef{Provider: provider, ID: externalID}
-			in.External = data.External
-			data.Lookup.Picked = &catalog.Match{Provider: provider, ID: externalID, Title: data.Title}
-		}
-	}
-	data.CopyDefaults = copyDefaults{
-		Format: r.PostFormValue("default_format"), Ripped: r.PostFormValue("default_ripped") != "",
-	}
-	data.Copies = readCopies(r.PostForm)
+	in, errs := s.readAddDraft(r, &data)
 	copies, copiesOK := parseCopies(data.Form, data.provisional(), viewerFrom(r.Context()).Household.ID, data.Copies)
 	if len(errs) > 0 || !copiesOK {
 		data.Errors = errs
@@ -196,6 +174,62 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, itemPath(item.ID, ""), http.StatusSeeOther)
+}
+
+// applyItemMatch previews an explicit selection using the current draft.
+func (s *server) applyItemMatch(w http.ResponseWriter, r *http.Request) {
+	data, ok := s.addForm(r.PostFormValue("kind"))
+	if !ok || s.cfg.Lookups[data.Kind.Name()] == nil {
+		http.NotFound(w, r)
+		return
+	}
+	ref := r.PostFormValue("pick")
+	match := s.lookup(r, data.Kind, "", nil, url.Values{"pick": {ref}})
+	if m := match.Picked; m != nil {
+		for _, field := range []string{"title", "year", "sort_title", "artist", "season_count"} {
+			if value := m.Values.Get(field); value != "" && strings.TrimSpace(r.PostForm.Get(field)) == "" {
+				r.PostForm.Set(field, value)
+			}
+		}
+	}
+	_, data.Errors = s.readAddDraft(r, &data)
+	data.Lookup.Message = match.Message
+	if m := match.Picked; m != nil {
+		data.Lookup.Picked = m
+		data.Lookup.Existing = match.Existing
+		data.External = &catalog.ExternalRef{Provider: m.Provider, ID: m.ID}
+	}
+	s.render(w, r, http.StatusOK, s.page(r, "Add an item", addItemForm(data)))
+}
+
+func (s *server) readAddDraft(r *http.Request, data *itemFormData) (catalog.ItemInput, formErrors) {
+	in, errs := readItemForm(r.PostForm, data)
+	keep := url.Values{}
+	if e, ok := s.importLine(r, parseID(r.PostFormValue("import"))); ok {
+		data.Import = &e
+		keep.Set("import", strconv.FormatInt(e.ID, 10))
+		for _, field := range []string{"format", "ripped"} {
+			if value := r.PostFormValue("default_" + field); value != "" {
+				keep.Set(field, value)
+			}
+		}
+	}
+	// Keep the picked match only if it's a well-formed ref for this kind's
+	// provider.
+	provider, externalID := r.PostFormValue("provider"), r.PostFormValue("external_id")
+	if l, ok := s.cfg.Lookups[data.Kind.Name()]; ok {
+		data.Lookup = lookupData{Lookup: l, Kind: data.Kind, Query: data.Title, Keep: keep}
+		if provider == l.Provider() && externalID != "" && l.IsRef(provider+":"+externalID) {
+			data.External = &catalog.ExternalRef{Provider: provider, ID: externalID}
+			in.External = data.External
+			data.Lookup.Picked = &catalog.Match{Provider: provider, ID: externalID, Title: data.Title}
+		}
+	}
+	data.CopyDefaults = copyDefaults{
+		Format: r.PostFormValue("default_format"), Ripped: r.PostFormValue("default_ripped") != "",
+	}
+	data.Copies = readCopies(r.PostForm)
+	return in, errs
 }
 
 // addAnotherURL is the add page after an "add another", noting what was
