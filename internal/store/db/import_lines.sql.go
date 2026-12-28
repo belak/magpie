@@ -212,6 +212,21 @@ func (q *Queries) ListProposedImportIDs(ctx context.Context, arg ListProposedImp
 	return items, nil
 }
 
+const moveImportLines = `-- name: MoveImportLines :exec
+UPDATE OR IGNORE import_lines SET household_id = ?1
+WHERE household_id = ?2
+`
+
+type MoveImportLinesParams struct {
+	ToID   int64
+	FromID int64
+}
+
+func (q *Queries) MoveImportLines(ctx context.Context, arg MoveImportLinesParams) error {
+	_, err := q.db.ExecContext(ctx, moveImportLines, arg.ToID, arg.FromID)
+	return err
+}
+
 const nextDueImportLine = `-- name: NextDueImportLine :one
 SELECT id, household_id, kind, year, artist, title, dedup_key, format, ripped, state, reason, match_provider, match_id, match_values, attempts, due_at, item_id, created_at, updated_at FROM import_lines
 WHERE kind = ? AND state = 'pending' AND due_at <= ?

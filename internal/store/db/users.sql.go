@@ -9,6 +9,24 @@ import (
 	"context"
 )
 
+const getUser = `-- name: GetUser :one
+SELECT id, subject, email, name, household_id, created_at FROM users WHERE id = ?
+`
+
+func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
+	row := q.db.QueryRowContext(ctx, getUser, id)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Subject,
+		&i.Email,
+		&i.Name,
+		&i.HouseholdID,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const listUsers = `-- name: ListUsers :many
 SELECT id, subject, email, name, household_id, created_at FROM users ORDER BY id
 `
@@ -41,6 +59,20 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const moveUsers = `-- name: MoveUsers :exec
+UPDATE users SET household_id = ?1 WHERE household_id = ?2
+`
+
+type MoveUsersParams struct {
+	ToID   *int64
+	FromID *int64
+}
+
+func (q *Queries) MoveUsers(ctx context.Context, arg MoveUsersParams) error {
+	_, err := q.db.ExecContext(ctx, moveUsers, arg.ToID, arg.FromID)
+	return err
 }
 
 const setUserHousehold = `-- name: SetUserHousehold :execrows

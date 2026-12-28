@@ -20,6 +20,18 @@ func (q *Queries) CreateHousehold(ctx context.Context, name string) (Household, 
 	return i, err
 }
 
+const deleteHousehold = `-- name: DeleteHousehold :execrows
+DELETE FROM households WHERE id = ?
+`
+
+func (q *Queries) DeleteHousehold(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteHousehold, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getHousehold = `-- name: GetHousehold :one
 SELECT id, name, created_at FROM households WHERE id = ?
 `
@@ -56,4 +68,21 @@ func (q *Queries) ListHouseholds(ctx context.Context) ([]Household, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const renameHousehold = `-- name: RenameHousehold :execrows
+UPDATE households SET name = ? WHERE id = ?
+`
+
+type RenameHouseholdParams struct {
+	Name string
+	ID   int64
+}
+
+func (q *Queries) RenameHousehold(ctx context.Context, arg RenameHouseholdParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameHousehold, arg.Name, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

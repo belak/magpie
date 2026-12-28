@@ -161,6 +161,37 @@ func (q *Queries) ListWantsForItems(ctx context.Context, itemIds []int64) ([]Wan
 	return items, nil
 }
 
+const moveWants = `-- name: MoveWants :exec
+UPDATE wants SET household_id = ?1 WHERE household_id = ?2
+`
+
+type MoveWantsParams struct {
+	ToID   int64
+	FromID int64
+}
+
+func (q *Queries) MoveWants(ctx context.Context, arg MoveWantsParams) error {
+	_, err := q.db.ExecContext(ctx, moveWants, arg.ToID, arg.FromID)
+	return err
+}
+
+const transferWant = `-- name: TransferWant :execrows
+UPDATE wants SET household_id = ? WHERE id = ?
+`
+
+type TransferWantParams struct {
+	HouseholdID int64
+	ID          int64
+}
+
+func (q *Queries) TransferWant(ctx context.Context, arg TransferWantParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, transferWant, arg.HouseholdID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateWant = `-- name: UpdateWant :one
 UPDATE wants SET format = ?, note = ?, details = ?
 WHERE id = ? AND household_id = ?

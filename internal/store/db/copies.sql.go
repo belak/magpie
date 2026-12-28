@@ -165,6 +165,20 @@ func (q *Queries) ListCopiesForItems(ctx context.Context, itemIds []int64) ([]Co
 	return items, nil
 }
 
+const moveCopies = `-- name: MoveCopies :exec
+UPDATE copies SET household_id = ?1 WHERE household_id = ?2
+`
+
+type MoveCopiesParams struct {
+	ToID   int64
+	FromID int64
+}
+
+func (q *Queries) MoveCopies(ctx context.Context, arg MoveCopiesParams) error {
+	_, err := q.db.ExecContext(ctx, moveCopies, arg.ToID, arg.FromID)
+	return err
+}
+
 const transferCopy = `-- name: TransferCopy :execrows
 UPDATE copies SET household_id = ? WHERE id = ?
 `
