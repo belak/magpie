@@ -12,7 +12,8 @@ templ searchPage(form searchForm, res searchResult) {
 		action="/"
 		role="search"
 		hx-get="/"
-		hx-trigger="input changed delay:250ms, search, change"
+		hx-trigger="input changed delay:250ms, submit, change from:find .search-filters"
+		hx-sync="this:replace"
 		hx-target="#results"
 		hx-replace-url="true"
 	>
