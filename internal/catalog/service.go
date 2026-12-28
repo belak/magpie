@@ -57,7 +57,7 @@ type SearchQuery struct {
 	Text        string
 	Kind        string
 	HouseholdID int64
-	Show        string // "", ShowWishlist, ShowUnripped, ShowUnowned, or ShowUpgrade
+	Show        string // "", ShowWishlist, ShowOwned, ShowUnowned, or ShowUpgrade
 	Limit       int    // 0 means no limit
 }
 
@@ -66,7 +66,7 @@ type SearchQuery struct {
 // there's no household.
 const (
 	ShowWishlist = store.ShowWishlist // a wishlist entry
-	ShowUnripped = store.ShowUnripped // a copy that isn't ripped
+	ShowOwned    = store.ShowOwned    // at least one copy
 	ShowUnowned  = store.ShowUnowned  // no copy
 	ShowUpgrade  = store.ShowUpgrade  // only copies worth upgrading
 )

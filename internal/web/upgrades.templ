@@ -29,7 +29,7 @@ templ upgradeSuggestions(candidates []upgradeCandidate, state upgradeListState) 
 }
 
 templ upgradeRow(c upgradeCandidate, focused bool) {
-	<div class="result upgrade-row">
+	<div class="result tool-row">
 		<div>
 			<strong><a href={ itemURL(c.Item.ID, "") }>{ c.Item.Title }</a></strong>
 			<div class="muted">{ c.Meta }</div>
@@ -45,7 +45,7 @@ templ upgradeRow(c upgradeCandidate, focused bool) {
 }
 
 templ inlineUpgradeReview(c upgradeCandidate, draft upgradeDraft) {
-	<div class="result upgrade-editor">
+	<div class="result tool-editor">
 		<h2 tabindex="-1" autofocus>Review { c.Item.Title }</h2>
 		<form method="post" action={ c.path() } hx-post={ string(c.path()) }>
 			@upgradeFields(c, draft)

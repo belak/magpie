@@ -1,0 +1,66 @@
+package web
+
+templ ripList(candidates []ripCandidate, state ripListState) {
+	<h1>{ ripNeededTitle }</h1>
+	@ripQueue(candidates, state)
+}
+
+templ ripQueue(candidates []ripCandidate, state ripListState) {
+	<div id="rip-queue" hx-target="#rip-queue" hx-swap="outerHTML" hx-sync="this:drop">
+		if state.Notice != "" {
+			<p class="notice" role="status" tabindex="-1" autofocus>{ state.Notice }</p>
+		}
+		<section class="panel">
+			<header><span>Copies to rip</span></header>
+			if len(candidates) == 0 {
+				<div class="body"><p class="muted">No copies to rip for your household.</p></div>
+			}
+			for _, c := range candidates {
+				if c.CopyID == state.EditID {
+					@inlineRipCopy(state.Draft)
+				} else {
+					@ripRow(c, c.CopyID == state.FocusID)
+				}
+			}
+		</section>
+	</div>
+}
+
+templ ripRow(c ripCandidate, focused bool) {
+	<div class="result tool-row">
+		<div>
+			<strong><a href={ itemURL(c.Item.ID, "") }>{ c.Item.Title }</a></strong>
+			<div class="muted">{ c.Meta }</div>
+			<div class="summary">{ c.CopyText }</div>
+		</div>
+		<a class="button" href={ ripEditURL(c.CopyID) } hx-get={ string(ripEditURL(c.CopyID)) } autofocus?={ focused }>
+			Edit copy<span class="sr-only">{ " of " + c.Item.Title + ": " + c.CopyText }</span>
+		</a>
+	</div>
+}
+
+templ inlineRipCopy(d copyFormData) {
+	<div class="result tool-editor">
+		<h2 tabindex="-1" autofocus>{ d.heading() }</h2>
+		<form method="post" action={ templ.SafeURL(d.Action) } hx-post={ d.Action }>
+			@copyFields(d)
+			<div class="inline-actions">
+				<button type="submit" class="primary">Save copy</button>
+				<a href={ ripNeededPath } hx-get={ d.Action } hx-vals={ `{"close":"1"}` }>Cancel</a>
+			</div>
+		</form>
+	</div>
+}
+
+templ ripCopyPage(d copyFormData) {
+	<h1>{ d.heading() }</h1>
+	<form method="post" action={ templ.SafeURL(d.Action) }>
+		<section class="panel">
+			<header><span>Copy</span></header>
+			<div class="body">
+				@copyFields(d)
+			</div>
+		</section>
+		@buttonStack("Save copy", "primary", ripNeededPath)
+	</form>
+}

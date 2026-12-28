@@ -117,7 +117,6 @@ func TestSearchShow(t *testing.T) {
 	}
 	copyOf(ripped, a.ID, `{"ripped":true}`)
 	copyOf(unripped, a.ID, `{"ripped":false}`)
-	// One season of a show ripped, one not: it still needs ripping.
 	copyOf(tvShow, a.ID, `{"season":1,"ripped":true}`)
 	copyOf(tvShow, a.ID, `{"season":2,"ripped":false}`)
 	copyOf(theirs, b.ID, `{}`)
@@ -134,13 +133,13 @@ func TestSearchShow(t *testing.T) {
 	}
 	assert.Equal(t, []int64{wanted}, search(store.SearchFilter{HouseholdID: a.ID, Show: store.ShowWishlist}))
 	assert.Equal(t, []int64(nil), search(store.SearchFilter{HouseholdID: b.ID, Show: store.ShowWishlist}))
-	assert.Equal(t, []int64{unripped, tvShow}, search(store.SearchFilter{HouseholdID: a.ID, Show: store.ShowUnripped}))
-	// A copy with no ripped flag counts as not ripped.
-	assert.Equal(t, []int64{unripped, tvShow, theirs}, search(store.SearchFilter{Show: store.ShowUnripped}))
+	assert.Equal(t, []int64{ripped, unripped, tvShow}, search(store.SearchFilter{HouseholdID: a.ID, Show: store.ShowOwned}))
+	assert.Equal(t, []int64{ripped, unripped, tvShow, theirs}, search(store.SearchFilter{Show: store.ShowOwned}))
 	assert.Equal(t, []int64{wanted, theirs}, search(store.SearchFilter{HouseholdID: a.ID, Show: store.ShowUnowned}))
 	assert.Equal(t, []int64{wanted}, search(store.SearchFilter{Show: store.ShowUnowned}))
 	// Show works with text search too.
-	assert.Equal(t, []int64{unripped}, search(store.SearchFilter{Text: "braz", Show: store.ShowUnripped}))
+	assert.Equal(t, []int64{unripped}, search(store.SearchFilter{Text: "braz", Show: store.ShowOwned}))
+	assert.Equal(t, []int64(nil), search(store.SearchFilter{Text: "dun", Show: store.ShowOwned}))
 }
 
 func TestSearchShowUpgrade(t *testing.T) {

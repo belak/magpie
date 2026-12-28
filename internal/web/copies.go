@@ -47,6 +47,12 @@ func newCopyForm(d itemPageData, action string) copyFormData {
 	}
 }
 
+func editCopyForm(d itemPageData, c catalog.Copy, action string) copyFormData {
+	data := newCopyForm(d, action)
+	data.HouseholdID, data.Format, data.Notes, data.Details = c.HouseholdID, c.Format, c.Notes, c.Details
+	return data
+}
+
 // readCopyForm fills data from the request and returns the copy input.
 func readCopyForm(r *http.Request, data *copyFormData) (catalog.CopyInput, error) {
 	data.HouseholdID = parseID(r.PostFormValue("household_id"))
@@ -122,8 +128,7 @@ func (s *server) editCopyPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data := newCopyForm(d, copyURL(c.ID, ""))
-	data.HouseholdID, data.Format, data.Notes, data.Details = c.HouseholdID, c.Format, c.Notes, c.Details
+	data := editCopyForm(d, c, copyURL(c.ID, ""))
 	w.Header().Add("Vary", "HX-Request")
 	if isHTMX(r) {
 		s.render(w, r, http.StatusOK, itemCollection(d, &data, nil, false))
@@ -137,7 +142,7 @@ func (s *server) updateCopy(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data := newCopyForm(d, copyURL(c.ID, ""))
+	data := editCopyForm(d, c, copyURL(c.ID, ""))
 	in, err := readCopyForm(r, &data)
 	if err == nil {
 		c, err = s.cfg.Catalog.UpdateCopy(r.Context(), c.ID, in)

@@ -551,7 +551,7 @@ a.result strong {
   color: var(--color-link);
 }
 
-.upgrade-row {
+.tool-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -559,16 +559,16 @@ a.result strong {
   gap: 0.5rem 1rem;
 }
 
-.upgrade-editor {
+.tool-editor {
   background: var(--color-bg-alt);
 }
 
-.upgrade-editor h2 {
+.tool-editor h2 {
   margin: 0 0 var(--space);
   font-size: 1rem;
 }
 
-.upgrade-editor .inline-actions {
+.tool-editor .inline-actions {
   flex-wrap: wrap;
 }
 
@@ -648,11 +648,6 @@ a.result strong {
   border: 1px solid var(--color-border);
   font-size: 0.8rem;
   white-space: nowrap;
-}
-
-.tag.rip-needed {
-  border-color: var(--color-danger);
-  color: var(--color-danger);
 }
 
 .tag.wishlisted {

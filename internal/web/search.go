@@ -12,16 +12,12 @@ import (
 	"github.com/belak/magpie/internal/catalog"
 )
 
-const (
-	ripNeededLabel  = "Rip Needed"
-	wishlistedLabel = "Wishlisted"
-)
+const wishlistedLabel = "Wishlisted"
 
-// resultRow shows each action once in the selected household scope.
+// resultRow summarizes copies and wishlist status in the household scope.
 type resultRow struct {
 	Item       catalog.Item
 	Meta       string
-	RipNeeded  bool
 	Wishlisted bool
 }
 
@@ -36,9 +32,6 @@ func newResultRow(view catalog.ItemView, kind catalog.Kind, householdID int64) r
 		owned = true
 		if c.Format != "" && !slices.Contains(formats, c.Format) {
 			formats = append(formats, c.Format)
-		}
-		if ripped, applies := kind.Ripped(c.Details); applies && !ripped {
-			row.RipNeeded = true
 		}
 	}
 	row.Wishlisted = slices.ContainsFunc(view.Wants, func(w catalog.Want) bool {
@@ -87,12 +80,11 @@ type showChoice struct {
 	Label string
 }
 
-// showChoices narrow the list to what needs doing, for the chosen
-// household or any household.
+// showChoices narrow the list by ownership or wishlist status.
 var showChoices = []showChoice{
 	{"", "Everything"},
 	{catalog.ShowWishlist, wishlistedLabel},
-	{catalog.ShowUnripped, ripNeededLabel},
+	{catalog.ShowOwned, "Owned"},
 	{catalog.ShowUnowned, "Not owned"},
 }
 

@@ -36,9 +36,10 @@ func TestSearchShowsSummary(t *testing.T) {
 	assert.NotContains(t, rec.Body.String(), "<html")
 	assert.Contains(t, rec.Body.String(), "007: Skyfall")
 
-	// Dan's DVD is unripped; upgrade suggestions stay off the catalog.
+	// Dan's DVD is unripped, but ripping and upgrades live under Tools.
 	rocky := get(srv, "/?q=rocky", "sub-kaleb").Body.String()
-	assert.Contains(t, rocky, `<span class="tag rip-needed">Rip Needed</span>`)
+	assert.NotContains(t, rocky, `Rip Needed`)
+	assert.NotContains(t, rocky, `value="unripped"`)
 	assert.Contains(t, rocky, `Movie · DVD</span>`)
 	assert.Contains(t, rocky, `<a href="/tools">Tools</a>`)
 	assert.NotContains(t, rocky, `href="/upgrades"`)
@@ -99,7 +100,7 @@ func TestSearchFilterNothingHere(t *testing.T) {
 	assert.Contains(t, body, `class="button" href="/items/new?kind=music&amp;title=Romanza"`)
 }
 
-func TestSearchShowsEachActionOnceForMultipleSeasons(t *testing.T) {
+func TestSearchShowsWishlistedOnceForMultipleSeasons(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	item := tvItem(t, svc, "[1,2,3]", season(1, 1), season(1, 2))
 	for _, n := range []int{2, 3} {
@@ -109,7 +110,6 @@ func TestSearchShowsEachActionOnceForMultipleSeasons(t *testing.T) {
 		assert.NoError(t, err)
 	}
 	body := getHTMX(srv, "/", "sub-kaleb").Body.String()
-	assert.Equal(t, 1, strings.Count(body, `<span class="tag rip-needed">Rip Needed</span>`))
 	assert.Equal(t, 1, strings.Count(body, `<span class="tag wishlisted">Wishlisted</span>`))
 	assert.Contains(t, body, `TV · Blu-ray</span>`)
 	assert.NotContains(t, body, "S1")
@@ -213,6 +213,8 @@ func TestSearchNothingFoundOneButton(t *testing.T) {
 
 func TestSearchShow(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	dan, err := svc.CreateHousehold(t.Context(), "Dan")
+	assert.NoError(t, err)
 	add := func(title string, copies []catalog.CopyInput, wants []catalog.WantInput) {
 		t.Helper()
 		_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: title}, copies, wants)
@@ -221,28 +223,30 @@ func TestSearchShow(t *testing.T) {
 	add("Alien", []catalog.CopyInput{{HouseholdID: 1, Format: "DVD", Details: json.RawMessage(`{"ripped":true}`)}}, nil)
 	add("Brazil", []catalog.CopyInput{{HouseholdID: 1, Format: "DVD"}}, nil)
 	add("Dune", nil, []catalog.WantInput{{HouseholdID: 1}})
+	add("Eraserhead", []catalog.CopyInput{{HouseholdID: dan.ID}}, nil)
 
 	titles := func(path string) []string {
 		t.Helper()
 		body := get(srv, path, "sub-kaleb").Body.String()
 		var out []string
-		for _, title := range []string{"Alien", "Brazil", "Dune"} {
+		for _, title := range []string{"Alien", "Brazil", "Dune", "Eraserhead"} {
 			if strings.Contains(body, `<strong class="row-main">`+title+`</strong>`) {
 				out = append(out, title)
 			}
 		}
 		return out
 	}
-	assert.Equal(t, []string{"Alien", "Brazil", "Dune"}, titles("/"))
+	assert.Equal(t, []string{"Alien", "Brazil", "Dune", "Eraserhead"}, titles("/"))
 	assert.Equal(t, []string{"Dune"}, titles("/?show=wishlist"))
-	assert.Equal(t, []string{"Brazil"}, titles("/?show=unripped&household=1"))
+	assert.Equal(t, []string{"Alien", "Brazil", "Eraserhead"}, titles("/?show=owned"))
+	assert.Equal(t, []string{"Alien", "Brazil"}, titles("/?show=owned&household=1"))
 	assert.Equal(t, []string{"Dune"}, titles("/?show=unowned"))
 	// An unknown value shows everything.
-	assert.Equal(t, []string{"Alien", "Brazil", "Dune"}, titles("/?show=bogus"))
-	assert.Contains(t, get(srv, "/?show=unripped", "sub-kaleb").Body.String(), `<option value="unripped" selected>Rip Needed</option>`)
+	assert.Equal(t, []string{"Alien", "Brazil", "Dune", "Eraserhead"}, titles("/?show=bogus"))
+	assert.Contains(t, get(srv, "/?show=owned", "sub-kaleb").Body.String(), `<option value="owned" selected>Owned</option>`)
 }
 
-func TestSearchActionsRespectHousehold(t *testing.T) {
+func TestSearchWishlistedRespectsHousehold(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	dan, err := svc.CreateHousehold(t.Context(), "Dan")
 	assert.NoError(t, err)
@@ -257,7 +261,6 @@ func TestSearchActionsRespectHousehold(t *testing.T) {
 	assert.NoError(t, err)
 
 	body := getHTMX(srv, "/", "sub-kaleb").Body.String()
-	assert.Contains(t, body, `<span class="tag rip-needed">Rip Needed</span>`)
 	assert.Contains(t, body, `<span class="tag wishlisted">Wishlisted</span>`)
 	assert.NotContains(t, body, "4K")
 	body = getHTMX(srv, "/?household=1", "sub-kaleb").Body.String()

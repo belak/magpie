@@ -12,11 +12,10 @@ import (
 
 // SearchFilter narrows SearchItemIDs. Zero values mean "no filter".
 //
-// Show picks what about the household (any household when HouseholdID is
-// 0) an item must have: "" a copy, ShowWishlist a wishlist entry,
-// ShowUnripped a copy that isn't ripped, ShowUnowned no copy, ShowUpgrade
-// a copy in a format worth upgrading with no copy in a better one (for TV,
-// of the same season). Digital, Other, and no format aren't better. With no household and no Show, every item matches.
+// Show matches copies or wishlist entries for the selected household, or
+// any household when HouseholdID is 0. With neither filter, every item
+// matches. ShowUpgrade matches copies worth upgrading with no better copy
+// of the same item or TV season.
 //
 // Upgrades lists each kind's formats worth upgrading, for ShowUpgrade.
 type SearchFilter struct {
@@ -31,7 +30,7 @@ type SearchFilter struct {
 // Values for SearchFilter.Show.
 const (
 	ShowWishlist = "wishlist"
-	ShowUnripped = "unripped"
+	ShowOwned    = "owned"
 	ShowUnowned  = "unowned"
 	ShowUpgrade  = "upgrade"
 )
@@ -71,19 +70,17 @@ func UnindexItem(ctx context.Context, q db.DBTX, itemID int64) error {
 }
 
 // searchFilters takes kind (?1), household (?2), show (?4), and the
-// formats worth upgrading as a JSON object of kind to formats (?5). A
-// copy's ripped flag and season are in its details JSON; a missing ripped
-// flag counts as not ripped, and copies without seasons compare as equal.
+// formats worth upgrading as a JSON object of kind to formats (?5).
+// Copies without seasons compare as equal for upgrades.
 const searchFilters = `
   (?1 = '' OR items.kind = ?1)
   AND CASE ?4
     WHEN 'wishlist' THEN EXISTS (
       SELECT 1 FROM wants w
       WHERE w.item_id = items.id AND (?2 = 0 OR w.household_id = ?2))
-    WHEN 'unripped' THEN EXISTS (
+    WHEN 'owned' THEN EXISTS (
       SELECT 1 FROM copies c
-      WHERE c.item_id = items.id AND (?2 = 0 OR c.household_id = ?2)
-        AND coalesce(json_extract(c.details, '$.ripped'), 0) = 0)
+      WHERE c.item_id = items.id AND (?2 = 0 OR c.household_id = ?2))
     WHEN 'unowned' THEN NOT EXISTS (
       SELECT 1 FROM copies c
       WHERE c.item_id = items.id AND (?2 = 0 OR c.household_id = ?2))

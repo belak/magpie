@@ -12,11 +12,16 @@ format, a note, or neither. The add page saves an item along
 with your household's copies of it, added the same way as on the item's
 page, and "Save and add another" returns to it for the next one. Wishlist
 entries are added on the item's page. The catalog is shared; open an
-item to see which households own copies.
+item to see which households own copies. In the catalog, **Show → Owned**
+keeps only items with a copy in the selected household, or in any
+household when **Everyone** is selected.
 
-Under **Tools**, **Find upgrades** suggests better formats for copies
-your household owns. Review a suggestion inline, change the preselected
-format if needed, and add a note before saving it to your wishlist. Already-wishlisted items
+Under **Tools**, **Rip Needed** lists your household's unripped copies,
+including individual TV seasons. Edit a copy inline to mark it ripped
+and remove it from the list.
+**Find upgrades** suggests better formats for copies your household owns.
+Review a suggestion inline, change the preselected format if needed, and
+add a note before saving it to your wishlist. Already-wishlisted items
 and seasons are skipped, and nothing is added automatically.
 
 The design lives in
