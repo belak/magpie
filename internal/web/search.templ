@@ -17,12 +17,12 @@ templ searchPage(form searchForm, res searchResult) {
 		hx-replace-url="true"
 	>
 		<div class="field">
-			<label>Search <input type="search" name="q" value={ form.Text } autocomplete="off" autofocus/></label>
+			<label><span>Search</span> <input type="search" name="q" value={ form.Text } placeholder="Search" autocomplete="off" autofocus/></label>
 		</div>
 		<div class="search-filters">
 			<div class="field">
 				<label>
-					Kind
+					<span>Kind</span>
 					<select name="kind">
 						<option value="">All kinds</option>
 						for _, k := range form.Kinds {
@@ -33,7 +33,7 @@ templ searchPage(form searchForm, res searchResult) {
 			</div>
 			<div class="field">
 				<label>
-					Household
+					<span>Household</span>
 					<select name="household">
 						<option value="">Everyone</option>
 						for _, h := range form.Households {
@@ -44,7 +44,7 @@ templ searchPage(form searchForm, res searchResult) {
 			</div>
 			<div class="field">
 				<label>
-					Show
+					<span>Show</span>
 					<select name="show">
 						for _, c := range showChoices {
 							<option value={ c.Value } selected?={ c.Value == form.Show }>{ c.Label }</option>

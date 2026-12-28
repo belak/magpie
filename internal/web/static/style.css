@@ -581,6 +581,11 @@ a.result strong {
   flex-wrap: wrap;
 }
 
+/* The search placeholder stands in for the label, which only phones hide. */
+form[role="search"] ::placeholder {
+  color: transparent;
+}
+
 .search-filters {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -621,12 +626,32 @@ a.result strong {
     min-height: 2.5rem;
   }
 
+  /* Filters fit one row; the form's labels are left to screen readers. */
   .search-filters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 0.4rem;
   }
 
-  .search-filters > :last-child {
-    grid-column: 1 / -1;
+  form[role="search"] ::placeholder {
+    color: var(--color-text-muted);
+    opacity: 1;
+  }
+
+  form[role="search"] label > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  form[role="search"] :is(input, select) {
+    margin-top: 0;
+  }
+
+  .search-filters select {
+    padding-inline: 0.5rem 1.4rem;
+    background-position: right 0.45rem center;
+    text-overflow: ellipsis;
   }
 
   .row-line {
