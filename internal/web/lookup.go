@@ -104,11 +104,42 @@ func (s *server) lookupMessage(l catalog.Lookup, kind catalog.Kind, err error) s
 	return l.ProviderLabel() + " didn't answer. Fill the form in below."
 }
 
+// matchFields are the add form's fields a match can fill in.
+var matchFields = []string{"title", "year", "sort_title", "artist", "season_count"}
+
+// filledField names the hidden field holding what was filled into field.
+func filledField(field string) string { return "filled." + field }
+
+// readFilled reads what was filled into each of fields.
+func readFilled(form url.Values, fields ...string) url.Values {
+	filled := url.Values{}
+	for _, field := range fields {
+		filled.Set(field, form.Get(filledField(field)))
+	}
+	return filled
+}
+
+// fillFromMatch puts m's details in a submitted add form, replacing blank
+// fields and ones that weren't typed. A detail m doesn't have is cleared.
+func fillFromMatch(form url.Values, m catalog.Match) {
+	for _, field := range matchFields {
+		current := strings.TrimSpace(form.Get(field))
+		if current != "" && current != strings.TrimSpace(form.Get(filledField(field))) {
+			form.Del(filledField(field))
+			continue
+		}
+		value := m.Values.Get(field)
+		form.Set(field, value)
+		form.Set(filledField(field), value)
+	}
+}
+
 // prefill fills the add form from a picked match.
 func prefill(data *itemFormData, m catalog.Match) {
 	data.Title = m.Values.Get("title")
 	data.Year = m.Values.Get("year")
 	data.SortTitle = m.Values.Get("sort_title")
+	data.Filled = m.Values
 	if details, err := data.Form.ParseDetails(m.Values); err == nil {
 		data.Details = details
 	}

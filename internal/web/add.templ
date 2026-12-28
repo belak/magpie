@@ -37,6 +37,11 @@ templ addItemForm(d itemFormData) {
 			<input type="hidden" name="provider" value={ d.External.Provider }/>
 			<input type="hidden" name="external_id" value={ d.External.ID }/>
 		}
+		for _, field := range matchFields {
+			if value := d.Filled.Get(field); value != "" {
+				<input type="hidden" name={ filledField(field) } value={ value }/>
+			}
+		}
 		if d.Import != nil {
 			<input type="hidden" name="import" value={ strconv.FormatInt(d.Import.ID, 10) }/>
 		}
@@ -101,8 +106,8 @@ templ editItemForm(d itemFormData) {
 }
 
 // importSheetPanel shows the import line being added, as pasted. When the
-// picked match is already in the catalog, it offers to use that item
-// instead of making another.
+// picked match is already in the catalog, it offers to add the line's copy
+// there without going through the form.
 templ importSheetPanel(d itemFormData) {
 	<section class="panel">
 		<header><span>From the sheet</span></header>
@@ -118,7 +123,7 @@ templ importSheetPanel(d itemFormData) {
 					<p>
 						{ d.Lookup.Existing.Title } is already in the catalog.
 						<button type="submit" class="link">Use it</button>
-						to add your copy there instead of a second item.
+						to add your copy as it is on the sheet.
 					</p>
 				</form>
 			}

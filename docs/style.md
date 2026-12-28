@@ -153,7 +153,10 @@ this when choosing posts a form; use plain links when it only navigates.
 
 Provider lookup is marked optional and sits above the manual fields.
 Give the search field a "Title or link" prompt and explain that details
-can be entered below. A picked match is headed "From <provider>".
+can be entered below. A picked match is headed "From <provider>". It
+replaces details that were filled in, never ones that were typed. If it's
+already in the catalog, the panel links to that item and says saving adds
+to it.
 Provider trouble is one dim sentence in the panel; the form below still
 works.
 

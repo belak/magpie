@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 
 	"github.com/belak/magpie/internal/catalog"
 	"github.com/belak/magpie/internal/importer"
@@ -26,7 +25,10 @@ type itemFormData struct {
 	SubmittedDetails url.Values
 	Errors           formErrors
 	External         *catalog.ExternalRef // the picked match, carried in hidden fields
-	Lookup           lookupData
+	// Add page only: what the search text or a match put in each field. A
+	// field that still holds it wasn't typed, so another match replaces it.
+	Filled url.Values
+	Lookup lookupData
 	// Add page only: the copies and wishlist entries to save with the
 	// item, and the item "add another" just saved.
 	Household catalog.Household
@@ -88,8 +90,11 @@ func (s *server) newItemPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if m := data.Lookup.Picked; m != nil {
 		prefill(&data, *m)
-	} else if data.Import != nil {
-		data.Year = q.Get("year")
+	} else {
+		if data.Import != nil {
+			data.Year = q.Get("year")
+		}
+		data.Filled = url.Values{"title": {data.Title}, "year": {data.Year}}
 	}
 	if id := parseID(q.Get("added")); id != 0 {
 		// The item may have been deleted since; then there's nothing to show.
@@ -187,11 +192,7 @@ func (s *server) applyItemMatch(w http.ResponseWriter, r *http.Request) {
 	ref := r.PostFormValue("pick")
 	match := s.lookup(r, data.Kind, "", nil, url.Values{"pick": {ref}})
 	if m := match.Picked; m != nil {
-		for _, field := range []string{"title", "year", "sort_title", "artist", "season_count"} {
-			if value := m.Values.Get(field); value != "" && strings.TrimSpace(r.PostForm.Get(field)) == "" {
-				r.PostForm.Set(field, value)
-			}
-		}
+		fillFromMatch(r.PostForm, *m)
 	}
 	_, data.Errors = s.readAddItem(r, &data)
 	data.Lookup.Message = match.Message
@@ -214,6 +215,7 @@ func (s *server) switchItemKind(w http.ResponseWriter, r *http.Request, kind str
 	data.Year = r.PostFormValue("year")
 	data.SortTitle = r.PostFormValue("sort_title")
 	data.Notes = r.PostFormValue("notes")
+	data.Filled = readFilled(r.PostForm, "title", "year", "sort_title")
 	if l, ok := s.cfg.Lookups[kind]; ok {
 		data.Lookup = lookupData{Lookup: l, Kind: data.Kind, Query: data.Title}
 	}
@@ -244,6 +246,7 @@ func (s *server) loadAddImport(r *http.Request, form url.Values, data *itemFormD
 // along with any parse errors.
 func (s *server) readAddItem(r *http.Request, data *itemFormData) (catalog.ItemInput, formErrors) {
 	in, errs := readItemForm(r.PostForm, data)
+	data.Filled = readFilled(r.PostForm, matchFields...)
 	keep := url.Values{}
 	if data.Import != nil {
 		keep.Set("import", strconv.FormatInt(data.Import.ID, 10))

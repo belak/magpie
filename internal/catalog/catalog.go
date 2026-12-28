@@ -61,6 +61,10 @@ type ExternalRef struct {
 	ID       string
 }
 
+func (r *ExternalRef) valid() bool {
+	return r != nil && r.Provider != "" && r.ID != ""
+}
+
 // ItemView is an item with its copies and wants.
 type ItemView struct {
 	Item   Item

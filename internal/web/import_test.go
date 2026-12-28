@@ -314,6 +314,17 @@ func TestImportNoMatchAddByHand(t *testing.T) {
 	assert.Contains(t, page, `<input type="hidden" name="import" value="`+itoa(e.ID)+`">`)
 }
 
+func TestImportPickReplacesSheetDetails(t *testing.T) {
+	srv, _, imports := importServer(t)
+	e := queueAndMatch(t, imports, "1994\tSome Obscure Film\n")[0]
+	link := "/items/new?import=" + itoa(e.ID) + "&kind=movie&title=Some+Obscure+Film&year=1994"
+	form := formValues(t, get(srv, link, "sub-kaleb").Body.String())
+	form.Set("pick", "tmdb:movie/37233")
+	form = formValues(t, postForm(srv, "/items/new", "sub-kaleb", form).Body.String())
+	assert.Equal(t, "The Firm", form.Get("title"))
+	assert.Equal(t, "1993", form.Get("year"))
+}
+
 func TestImportUseExisting(t *testing.T) {
 	srv, svc, imports := importServer(t)
 	other, err := svc.CreateHousehold(t.Context(), "Dan")

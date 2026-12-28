@@ -263,7 +263,8 @@ func userFromRow(row db.User) User {
 }
 
 // CreateItem adds an item, optionally with copies and wishlist entries, in
-// one transaction.
+// one transaction. If an item already holds in.External, the copies and
+// entries go there instead, and that item is returned unchanged.
 func (s *Service) CreateItem(ctx context.Context, in ItemInput, copies []CopyInput, wants []WantInput) (Item, error) {
 	kind, err := s.kind(in.Kind)
 	if err != nil {
@@ -276,23 +277,18 @@ func (s *Service) CreateItem(ctx context.Context, in ItemInput, copies []CopyInp
 
 	var item Item
 	err = s.tx(ctx, func(tx *sql.Tx, q *db.Queries) error {
-		row, err := q.CreateItem(ctx, db.CreateItemParams{
-			Kind: kind.Name(), Title: params.Title, SortTitle: params.SortTitle,
-			Year: params.Year, Notes: params.Notes, Details: string(params.Details),
-		})
-		if err != nil {
-			return fmt.Errorf("create item: %w", err)
+		var found bool
+		var err error
+		if item, found, err = findExternal(ctx, q, in.External); err != nil {
+			return err
 		}
-		item = itemFromRow(row)
-
-		// A match already on another item is left there; this item is
-		// created without it.
-		if ref := in.External; ref != nil && ref.Provider != "" && ref.ID != "" {
-			if err := q.AddExternalID(ctx, db.AddExternalIDParams{
-				ItemID: item.ID, Provider: ref.Provider, ExternalID: ref.ID,
-			}); err != nil {
-				return fmt.Errorf("add external id: %w", err)
+		if found {
+			// Copies and wants follow the rules of the item they join.
+			if kind, err = s.kind(item.Kind); err != nil {
+				return err
 			}
+		} else if item, err = s.insertItem(ctx, tx, q, kind, params); err != nil {
+			return err
 		}
 
 		for _, c := range copies {
@@ -305,9 +301,48 @@ func (s *Service) CreateItem(ctx context.Context, in ItemInput, copies []CopyInp
 				return err
 			}
 		}
-		return s.index(ctx, tx, kind, item)
+		return nil
 	})
-	return item, err
+	if err != nil {
+		return Item{}, err
+	}
+	return item, nil
+}
+
+// findExternal finds the item holding ref, if there is one.
+func findExternal(ctx context.Context, q *db.Queries, ref *ExternalRef) (Item, bool, error) {
+	if !ref.valid() {
+		return Item{}, false, nil
+	}
+	row, err := q.ItemByExternalID(ctx, db.ItemByExternalIDParams{Provider: ref.Provider, ExternalID: ref.ID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return Item{}, false, nil
+	}
+	if err != nil {
+		return Item{}, false, fmt.Errorf("item by external id: %w", err)
+	}
+	return itemFromRow(row), true, nil
+}
+
+// insertItem saves a new item with its external ID and search text. in has
+// been through itemParams.
+func (s *Service) insertItem(ctx context.Context, tx *sql.Tx, q *db.Queries, kind Kind, in ItemInput) (Item, error) {
+	row, err := q.CreateItem(ctx, db.CreateItemParams{
+		Kind: kind.Name(), Title: in.Title, SortTitle: in.SortTitle,
+		Year: in.Year, Notes: in.Notes, Details: string(in.Details),
+	})
+	if err != nil {
+		return Item{}, fmt.Errorf("create item: %w", err)
+	}
+	item := itemFromRow(row)
+	if ref := in.External; ref.valid() {
+		if err := q.AddExternalID(ctx, db.AddExternalIDParams{
+			ItemID: item.ID, Provider: ref.Provider, ExternalID: ref.ID,
+		}); err != nil {
+			return Item{}, fmt.Errorf("add external id: %w", err)
+		}
+	}
+	return item, s.index(ctx, tx, kind, item)
 }
 
 // UpdateItem changes an item's fields. Its kind can't change.
@@ -508,14 +543,22 @@ func (s *Service) TransferCopy(ctx context.Context, id, householdID int64) error
 	return nil
 }
 
-// AddWant puts an item on a household's wishlist.
+// AddWant puts an item on a household's wishlist. If the household already
+// has an identical entry, it returns that one.
 func (s *Service) AddWant(ctx context.Context, itemID int64, in WantInput) (Want, error) {
-	q := db.New(s.db)
-	kind, err := s.itemKind(ctx, q, itemID)
+	var want Want
+	err := s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
+		kind, err := s.itemKind(ctx, q, itemID)
+		if err != nil {
+			return err
+		}
+		want, err = s.addWant(ctx, q, kind, itemID, in)
+		return err
+	})
 	if err != nil {
 		return Want{}, err
 	}
-	return s.addWant(ctx, q, kind, itemID, in)
+	return want, nil
 }
 
 // GetWant returns one wishlist entry.
@@ -688,6 +731,8 @@ func wantParams(kind Kind, in WantInput) (json.RawMessage, error) {
 	return details, nil
 }
 
+// addWant needs q to be in a transaction, so an identical entry can't be
+// added between the check and the insert.
 func (s *Service) addWant(ctx context.Context, q *db.Queries, kind Kind, itemID int64, in WantInput) (Want, error) {
 	if err := s.checkHousehold(ctx, q, in.HouseholdID); err != nil {
 		return Want{}, err
@@ -696,9 +741,19 @@ func (s *Service) addWant(ctx context.Context, q *db.Queries, kind Kind, itemID 
 	if err != nil {
 		return Want{}, err
 	}
+	note := strings.TrimSpace(in.Note)
+	existing, err := q.ListWantsForItem(ctx, itemID)
+	if err != nil {
+		return Want{}, fmt.Errorf("list wants: %w", err)
+	}
+	for _, w := range existing {
+		if w.HouseholdID == in.HouseholdID && w.Format == in.Format && w.Note == note && w.Details == string(details) {
+			return wantFromRow(w), nil
+		}
+	}
 	row, err := q.CreateWant(ctx, db.CreateWantParams{
 		ItemID: itemID, HouseholdID: in.HouseholdID, Format: in.Format,
-		Note: strings.TrimSpace(in.Note), Details: string(details),
+		Note: note, Details: string(details),
 	})
 	if err != nil {
 		return Want{}, fmt.Errorf("add want: %w", err)

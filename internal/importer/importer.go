@@ -185,7 +185,9 @@ func (im *Importer) Confirm(ctx context.Context, householdID, id int64, match *c
 	return saved, err
 }
 
-// AddManual creates a title and records the imported line in one transaction.
+// AddManual adds a title with its copies, or puts the copies on the title
+// already holding its match, and records the imported line in one
+// transaction.
 func (im *Importer) AddManual(ctx context.Context, householdID, id int64, in catalog.ItemInput, copies []catalog.CopyInput) error {
 	return im.editEntry(ctx, householdID, id, func(q *db.Queries, svc *catalog.Service, e Entry) error {
 		if e.finished() {

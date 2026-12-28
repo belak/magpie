@@ -315,16 +315,62 @@ func TestCreateItemStoresExternal(t *testing.T) {
 	assert.IsError(t, err, catalog.ErrNotFound)
 }
 
-func TestCreateItemDuplicateExternal(t *testing.T) {
-	svc, _ := newService(t)
-	ref := &catalog.ExternalRef{Provider: "tmdb", ID: "1399"}
-	first, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "tv", Title: "Game of Thrones", External: ref}, nil, nil)
+func TestCreateItemReusesExternal(t *testing.T) {
+	svc, h := newService(t)
+	ref := &catalog.ExternalRef{Provider: "tmdb", ID: "movie/603"}
+	first, err := svc.CreateItem(t.Context(), catalog.ItemInput{
+		Kind: "movie", Title: "The Matrix", Notes: "Shared note", External: ref,
+	}, []catalog.CopyInput{{HouseholdID: h.ID, Format: "DVD"}}, nil)
 	assert.NoError(t, err)
-	_, err = svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "tv", Title: "Game of Thrones", External: ref}, nil, nil)
+
+	second, err := svc.CreateItem(t.Context(), catalog.ItemInput{
+		Kind: "movie", Title: "Matrix, renamed", Notes: "Other note", External: ref,
+	}, []catalog.CopyInput{{HouseholdID: h.ID, Format: "Blu-ray"}}, []catalog.WantInput{{HouseholdID: h.ID, Format: "4K"}})
 	assert.NoError(t, err)
-	got, err := svc.ItemByExternalID(t.Context(), "tmdb", "1399")
+	assert.Equal(t, first, second)
+
+	views, err := svc.Search(t.Context(), catalog.SearchQuery{})
 	assert.NoError(t, err)
-	assert.Equal(t, first.ID, got.ID)
+	assert.Equal(t, 1, len(views))
+	assert.Equal(t, first, views[0].Item)
+	assert.Equal(t, 2, len(views[0].Copies))
+	assert.Equal(t, "Blu-ray", views[0].Copies[1].Format)
+	assert.Equal(t, 1, len(views[0].Wants))
+	assert.Equal(t, []string{}, search(t, svc, "renamed"))
+}
+
+func TestAddWantReturnsIdentical(t *testing.T) {
+	svc, h := newService(t)
+	other, err := svc.CreateHousehold(t.Context(), "Cedar")
+	assert.NoError(t, err)
+	base := catalog.WantInput{HouseholdID: h.ID, Format: "DVD", Note: "Box set", Details: json.RawMessage(`{"season":4}`)}
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "tv", Title: "Downton Abbey"}, nil,
+		[]catalog.WantInput{base, base})
+	assert.NoError(t, err)
+	view, err := svc.GetItem(t.Context(), item.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, 1, len(view.Wants))
+
+	for _, tt := range []struct {
+		name string
+		edit func(*catalog.WantInput)
+		same bool
+	}{
+		{"identical", func(*catalog.WantInput) {}, true},
+		{"note spacing", func(w *catalog.WantInput) { w.Note = " Box set " }, true},
+		{"format", func(w *catalog.WantInput) { w.Format = "Blu-ray" }, false},
+		{"note", func(w *catalog.WantInput) { w.Note = "" }, false},
+		{"season", func(w *catalog.WantInput) { w.Details = json.RawMessage(`{"season":5}`) }, false},
+		{"household", func(w *catalog.WantInput) { w.HouseholdID = other.ID }, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			in := base
+			tt.edit(&in)
+			got, err := svc.AddWant(t.Context(), item.ID, in)
+			assert.NoError(t, err)
+			assert.Equal(t, tt.same, got.ID == view.Wants[0].ID)
+		})
+	}
 }
 
 func TestDeleteItemRemovesExternal(t *testing.T) {

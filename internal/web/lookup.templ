@@ -16,6 +16,7 @@ templ lookupPanel(d lookupData) {
 			if d.Existing != nil {
 				<div class="result">
 					Already in the catalog. <a href={ itemURL(d.Existing.ID, "") }>Go to it</a>
+					<p class="muted hint">Saving adds to it and leaves its details as they are.</p>
 				</div>
 			}
 		} else {

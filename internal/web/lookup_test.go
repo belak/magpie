@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -20,6 +22,9 @@ type fakeTMDB struct{ err error }
 
 var rockford = tmdb.TV{ID: 2390, Name: "The Rockford Files", FirstAirDate: "1974-09-13", NumberOfSeasons: 6}
 
+// columbo has no year or season count, as a sparse TMDB entry might not.
+var columbo = tmdb.TV{ID: 1955, Name: "Columbo"}
+
 func (f fakeTMDB) SearchTV(context.Context, string) ([]tmdb.TV, error) {
 	return []tmdb.TV{rockford}, f.err
 }
@@ -27,10 +32,12 @@ func (f fakeTMDB) TV(_ context.Context, id int) (tmdb.TV, error) {
 	if f.err != nil {
 		return tmdb.TV{}, f.err
 	}
-	if id != rockford.ID {
-		return tmdb.TV{}, tmdb.ErrNotFound
+	for _, show := range []tmdb.TV{rockford, columbo} {
+		if show.ID == id {
+			return show, nil
+		}
 	}
-	return rockford, nil
+	return tmdb.TV{}, tmdb.ErrNotFound
 }
 
 func lookupServer(t *testing.T, client fakeTMDB) (http.Handler, *catalog.Service) {
@@ -95,9 +102,15 @@ func TestLookupDuplicateNotice(t *testing.T) {
 
 	rec := postForm(srv, "/items", "sub-kaleb", url.Values{
 		"kind": {"tv"}, "title": {"The Rockford Files"}, "provider": {"tmdb"}, "external_id": {"tv/2390"},
+		"copy.0.shown": {"1"}, "copy.0.season": {"1"}, "copy.0.format": {"DVD"},
+		"wish.0.shown": {"1"}, "wish.0.season": {"2"}, "wish.0.format": {"Blu-ray"},
 	})
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
-	assert.Equal(t, fmt.Sprintf("/items/%d", item.ID+1), rec.Header().Get("Location"))
+	assert.Equal(t, fmt.Sprintf("/items/%d", item.ID), rec.Header().Get("Location"))
+	view, err := svc.GetItem(t.Context(), item.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, 1, len(view.Copies))
+	assert.Equal(t, 1, len(view.Wants))
 }
 
 func TestLookupProviderError(t *testing.T) {
@@ -161,6 +174,74 @@ func TestApplyLookupMatchPreservesDraft(t *testing.T) {
 	items, err := svc.Search(t.Context(), catalog.SearchQuery{})
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(items))
+}
+
+// formValues reads the add form's text fields as a browser would post them.
+func formValues(t *testing.T, body string) url.Values {
+	t.Helper()
+	form := body[strings.Index(body, `<form id="add-item"`):]
+	form = form[:strings.Index(form, "</form>")]
+	values := url.Values{}
+	for _, m := range regexp.MustCompile(`<input type="(?:hidden|text|number)" name="([^"]+)"[^>]*? value="([^"]*)"`).FindAllStringSubmatch(form, -1) {
+		values.Set(m[1], html.UnescapeString(m[2]))
+	}
+	return values
+}
+
+func TestPickReplacesFilledDetails(t *testing.T) {
+	srv, _ := lookupServer(t, fakeTMDB{})
+	form := formValues(t, get(srv, "/items/new?kind=tv&title=rockford", "sub-kaleb").Body.String())
+	assert.Equal(t, "rockford", form.Get("title"))
+
+	// The search text gives way to the match.
+	form.Set("pick", "tmdb:tv/2390")
+	form = formValues(t, postForm(srv, "/items/new", "sub-kaleb", form).Body.String())
+	assert.Equal(t, "The Rockford Files", form.Get("title"))
+	assert.Equal(t, "1974", form.Get("year"))
+	assert.Equal(t, "6", form.Get("season_count"))
+
+	// A rejected save doesn't forget what was filled in.
+	form.Set("sort_title", "Typed")
+	rejected := url.Values{"copy.0.shown": {"1"}, "copy.0.season": {"x"}}
+	for k, v := range form {
+		rejected[k] = v
+	}
+	rec := postForm(srv, "/items", "sub-kaleb", rejected)
+	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	assert.Equal(t, "The Rockford Files", formValues(t, rec.Body.String()).Get("filled.title"))
+
+	// Another pick replaces every filled-in detail, even with nothing, but
+	// not what was typed.
+	form.Set("pick", "tmdb:tv/1955")
+	form = formValues(t, postForm(srv, "/items/new", "sub-kaleb", form).Body.String())
+	assert.Equal(t, "Columbo", form.Get("title"))
+	assert.Equal(t, "", form.Get("year"))
+	assert.Equal(t, "", form.Get("season_count"))
+	assert.Equal(t, "Typed", form.Get("sort_title"))
+	assert.Equal(t, "tv/1955", form.Get("external_id"))
+}
+
+func TestPickKeepsTypedDetails(t *testing.T) {
+	srv, _ := lookupServer(t, fakeTMDB{})
+	form := formValues(t, get(srv, "/items/new?kind=tv&pick=tmdb:tv/2390", "sub-kaleb").Body.String())
+	form.Set("title", "My title")
+	form.Set("season_count", "2")
+	form.Set("pick", "tmdb:tv/1955")
+	form = formValues(t, postForm(srv, "/items/new", "sub-kaleb", form).Body.String())
+	assert.Equal(t, "My title", form.Get("title"))
+	assert.Equal(t, "2", form.Get("season_count"))
+	assert.Equal(t, "", form.Get("year"))
+}
+
+func TestPickReplacesSearchTextAfterKindSwitch(t *testing.T) {
+	srv, _ := lookupServer(t, fakeTMDB{})
+	form := formValues(t, get(srv, "/items/new?title=rockford", "sub-kaleb").Body.String())
+	form.Set("switch_kind", "tv")
+	form = formValues(t, postForm(srv, "/items/new", "sub-kaleb", form).Body.String())
+	assert.Equal(t, "rockford", form.Get("title"))
+	form.Set("pick", "tmdb:tv/2390")
+	form = formValues(t, postForm(srv, "/items/new", "sub-kaleb", form).Body.String())
+	assert.Equal(t, "The Rockford Files", form.Get("title"))
 }
 
 func TestApplyLookupMatchFailureKeepsDraft(t *testing.T) {
