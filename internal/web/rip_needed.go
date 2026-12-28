@@ -27,7 +27,8 @@ func ripEditURL(id int64) templ.SafeURL {
 	return templ.SafeURL(ripNeededPath + "/" + strconv.FormatInt(id, 10))
 }
 
-func isRipFragment(r *http.Request) bool {
+// isFragment reports whether htmx wants part of a page, not a full one.
+func isFragment(r *http.Request) bool {
 	return isHTMX(r) && r.Header.Get("HX-History-Restore-Request") != "true"
 }
 
@@ -95,7 +96,7 @@ func (s *server) renderRipNeeded(w http.ResponseWriter, r *http.Request, state r
 			candidates = append(candidates, ripCandidates(view, kind, householdID)...)
 		}
 	}
-	if isRipFragment(r) {
+	if isFragment(r) {
 		s.render(w, r, http.StatusOK, ripQueue(candidates, state))
 		return
 	}
@@ -112,7 +113,7 @@ func (s *server) editRipCopy(w http.ResponseWriter, r *http.Request) {
 		s.finishRipEdit(w, r, false)
 		return
 	}
-	if r.Method == http.MethodGet && isRipFragment(r) && r.URL.Query().Has("close") {
+	if r.Method == http.MethodGet && isFragment(r) && r.URL.Query().Has("close") {
 		s.renderRipNeeded(w, r, ripListState{FocusID: c.ID})
 		return
 	}
@@ -137,7 +138,7 @@ func (s *server) editRipCopy(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusUnprocessableEntity
 	}
 
-	if isRipFragment(r) {
+	if isFragment(r) {
 		s.renderRipNeeded(w, r, ripListState{EditID: c.ID, Draft: draft})
 		return
 	}
@@ -149,7 +150,7 @@ func (s *server) finishRipEdit(w http.ResponseWriter, r *http.Request, saved boo
 	if saved {
 		query, notice = "?saved=1", ripSavedNotice
 	}
-	if isRipFragment(r) {
+	if isFragment(r) {
 		s.renderRipNeeded(w, r, ripListState{Notice: notice})
 		return
 	}

@@ -53,23 +53,8 @@ func upgradeCandidates(view catalog.ItemView, kind catalog.Kind, householdID int
 	if index < 0 {
 		return nil
 	}
-	var copies []catalog.Copy
-	for _, c := range view.Copies {
-		if c.HouseholdID == householdID {
-			copies = append(copies, c)
-		}
-	}
-	var wants []catalog.Want
-	for _, w := range view.Wants {
-		if w.HouseholdID == householdID {
-			wants = append(wants, w)
-		}
-	}
-	groups := kind.Groups(view.Item, copies, wants)
-	// A whole-item wishlist entry also covers every season.
-	if slices.ContainsFunc(groups, func(g catalog.Group) bool {
-		return g.Season == 0 && len(g.Wants) > 0
-	}) {
+	groups := householdGroups(view, kind, householdID)
+	if wishesForAll(groups) {
 		return nil
 	}
 
