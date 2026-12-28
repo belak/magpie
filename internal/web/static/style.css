@@ -264,14 +264,6 @@ td.actions {
   white-space: nowrap;
 }
 
-/* Flex drops the whitespace between actions, so their padding spaces them
-   evenly. */
-.row-actions {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-}
-
 #item-collection :is(header, td.actions) a,
 #item-collection :is(header, td.actions) button.link {
   display: inline-flex;

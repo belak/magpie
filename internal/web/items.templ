@@ -103,15 +103,15 @@ templ draftButton(step, class string) {
 }
 
 // addLink opens a form for a new entry. what is "copy" or "wish"; season is
-// 0 unless it's for an unowned season's row.
-templ addLink(d itemPageData, what string, season int, label, context string) {
+// 0 unless it's a copy for an unowned season's row.
+templ addLink(d itemPageData, what string, season int, context string) {
 	if d.Draft != nil {
 		<button type="button" class="link" name="draft" value={ addStep(what, season) } hx-post={ draftPath } data-collection-open={ addStep(what, season) }>
-			{ label }<span class="sr-only">{ context }</span>
+			Add<span class="sr-only">{ context }</span>
 		</button>
 	} else {
 		<a href={ newEntryURL(what, d.View.Item.ID, season) } hx-get={ string(newEntryURL(what, d.View.Item.ID, season)) } data-collection-open={ addStep(what, season) }>
-			{ label }<span class="sr-only">{ context }</span>
+			Add<span class="sr-only">{ context }</span>
 		</a>
 	}
 }
@@ -267,7 +267,7 @@ templ copiesPanel(d itemPageData) {
 	<section class="panel" id="copies">
 		<header>
 			<span>Copies</span>
-			@addLink(d, "copy", 0, "Add", " a copy")
+			@addLink(d, "copy", 0, " a copy")
 		</header>
 		if d.addsUnderHeader() && d.Editor.Copy != nil {
 			@collectionForm(d)
@@ -319,19 +319,9 @@ templ copiesPanel(d itemPageData) {
 templ unownedRow(d itemPageData, g catalog.Group) {
 	<tr>
 		<td>{ g.Label }</td>
-		if d.onWishlist(g) {
-			<td colspan={ strconv.Itoa(d.copyColumns() - 2) } class="muted">On wishlist</td>
-		} else {
-			<td colspan={ strconv.Itoa(d.copyColumns() - 2) }>—</td>
-		}
+		<td colspan={ strconv.Itoa(d.copyColumns() - 2) }>—</td>
 		<td class="actions">
-			<div class="row-actions">
-				if !d.onWishlist(g) && (d.Draft == nil || !d.Draft.NoWishlist) {
-					@addLink(d, "wish", g.Season, "Wishlist", seasonContext(g))
-					<span class="muted" aria-hidden="true">·</span>
-				}
-				@addLink(d, "copy", g.Season, "Add", " a copy"+seasonContext(g))
-			</div>
+			@addLink(d, "copy", g.Season, " a copy"+seasonContext(g))
 		</td>
 	</tr>
 }
@@ -344,7 +334,7 @@ templ wishlistPanel(d itemPageData) {
 			if len(d.View.Wants) == 0 {
 				<span class="empty">Nothing wishlisted yet.</span>
 			}
-			@addLink(d, "wish", 0, "Add", " to wishlist")
+			@addLink(d, "wish", 0, " to wishlist")
 		</header>
 		if d.addsUnderHeader() && d.Editor.Wish != nil {
 			@collectionForm(d)

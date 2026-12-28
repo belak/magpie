@@ -80,7 +80,7 @@ func (s *server) addWishPage(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Add("Vary", "HX-Request")
 	if isHTMX(r) {
-		s.renderEditor(w, r, d, collectionEditor{Wish: &data, At: int(parseID(q.Get("season")))})
+		s.renderEditor(w, r, d, collectionEditor{Wish: &data})
 		return
 	}
 	s.render(w, r, http.StatusOK, s.page(r, data.heading(), wishPage(data)))
@@ -208,7 +208,7 @@ func (s *server) wishFormError(w http.ResponseWriter, r *http.Request, d itemPag
 	}
 	data.Errors = errs
 	if isHTMX(r) {
-		s.renderEditor(w, r, d, collectionEditor{Wish: &data, ID: data.WishID, At: int(parseID(r.PostFormValue("at")))})
+		s.renderEditor(w, r, d, collectionEditor{Wish: &data, ID: data.WishID})
 		return
 	}
 	s.render(w, r, http.StatusUnprocessableEntity, s.page(r, data.heading(), wishPage(data)))

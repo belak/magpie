@@ -108,19 +108,16 @@ func TestInlineAddErrorStaysInItsRow(t *testing.T) {
 	assert.Contains(t, body, `name="at" value="2"`)
 }
 
-func TestWishlistFromGapRow(t *testing.T) {
+func TestCopiesTableLeavesOutWishlist(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	downtonWithGap(t, svc)
-	body := get(srv, "/items/1", "sub-kaleb").Body.String()
-	assert.Contains(t, body, `href="/items/1/wishlist/new?season=2"`)
-
-	body = assertCollection(t, htmx(srv, "GET", "/items/1/wishlist/new?season=2", nil))
-	assertInOrder(t, body, "<td>1</td>", `name="want_seasons"`, "</table>", `id="wishlist"`)
-
-	body = assertCollection(t, htmx(srv, "POST", "/items/1/wishlist", url.Values{"at": {"2"}, "want_seasons": {"2"}}))
-	assert.Contains(t, body, "On wishlist")
-	assert.NotContains(t, body, `href="/items/1/wishlist/new?season=2"`)
-	assert.Contains(t, body, `href="/items/1/copies/new?season=2"`)
+	body := assertCollection(t, htmx(srv, "POST", "/items/1/wishlist", url.Values{"want_seasons": {"2"}}))
+	copies, wishlist, _ := strings.Cut(body, `id="wishlist"`)
+	assert.Contains(t, copies, `<td>2</td><td colspan="3">—</td>`)
+	assert.NotContains(t, strings.ToLower(copies[strings.Index(copies, `id="copies"`):]), "wishlist")
+	// The wishlist has only what was added, not every season.
+	assert.Contains(t, wishlist, "<td>2</td>")
+	assert.NotContains(t, wishlist, "<td>1</td>")
 }
 
 func TestInlineEditWish(t *testing.T) {

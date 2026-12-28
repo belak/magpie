@@ -88,8 +88,9 @@ uppercase with a little letter spacing.
 - Save and Cancel sit side by side, with Delete on the right when
   available. Opening the form moves focus to it. Closing it returns focus
   to the action that opened it.
-- A season nobody owns offers Wishlist and Add in its row, and says "On
-  wishlist" once it is. Don't list seasons again in the wishlist.
+- Copies shows only what's owned, and the wishlist only what's been added
+  to it. Neither shows the other's state, and the wishlist doesn't list
+  every season.
 - An empty wishlist is only its header, with "Nothing wishlisted yet."
   centered in it. There's nothing to expand, so it has no toggle.
 - Without JavaScript, every in-place editor is a link to a full page with

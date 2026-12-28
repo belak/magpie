@@ -14,7 +14,7 @@ type collectionEditor struct {
 	Copy *copyFormData
 	Wish *wishFormData
 	ID   int64 // the entry being edited, or 0 when adding
-	At   int   // the unowned season it was opened from, or 0
+	At   int   // the unowned season a new copy was opened from, or 0
 }
 
 // itemPageData is everything the item page shows.
@@ -42,25 +42,16 @@ func (d itemPageData) editsWish(w catalog.Want) bool {
 	return d.Editor != nil && d.Editor.Wish != nil && d.Editor.ID == w.ID
 }
 
-// addsAt reports whether g is the unowned season whose row is showing a
-// form.
+// addsAt reports whether g is the unowned season whose row is showing the
+// copy form.
 func (d itemPageData) addsAt(g catalog.Group) bool {
-	return d.Editor != nil && d.Editor.ID == 0 && g.Season > 0 && g.Season == d.Editor.At && len(g.Copies) == 0
+	return d.Editor != nil && d.Editor.Copy != nil && d.Editor.ID == 0 && g.Season > 0 && g.Season == d.Editor.At && len(g.Copies) == 0
 }
 
 // addsUnderHeader reports whether a form is open for a new entry that
 // isn't tied to a season's row.
 func (d itemPageData) addsUnderHeader() bool {
 	return d.Editor != nil && d.Editor.ID == 0 && !slices.ContainsFunc(d.Groups, d.addsAt)
-}
-
-// onWishlist reports whether the viewer's household wants g's season, on
-// its own or as part of the whole show.
-func (d itemPageData) onWishlist(g catalog.Group) bool {
-	return slices.ContainsFunc(d.Groups, func(o catalog.Group) bool {
-		return (o.Season == g.Season || o.Season == 0) &&
-			slices.ContainsFunc(o.Wants, func(w catalog.Want) bool { return w.HouseholdID == d.Household.ID })
-	})
 }
 
 // seasonal reports whether the tables need a season column.

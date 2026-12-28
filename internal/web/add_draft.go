@@ -43,7 +43,7 @@ type draftEditor struct {
 	Copy   *newCopy
 	Wish   *newWish
 	New    bool // adding rather than editing the entry with its Index
-	At     int  // the unowned season it was opened from, or 0
+	At     int  // the unowned season a new copy was opened from, or 0
 	Errors formErrors
 }
 
@@ -141,8 +141,8 @@ func (d *addDraft) nextCopy(season string) newCopy {
 	return next
 }
 
-func (d *addDraft) nextWish(season string) newWish {
-	next := newWish{Season: season, Format: d.WishFormat}
+func (d *addDraft) nextWish() newWish {
+	next := newWish{Format: d.WishFormat}
 	if n := len(d.Wishes); n > 0 {
 		last := d.Wishes[n-1]
 		next.Index, next.Format = last.Index+1, last.Format
@@ -174,7 +174,7 @@ func (d *addDraft) closeEditor(form KindForm, item catalog.Item) bool {
 			return false
 		}
 		if e.New {
-			e.Wish.Index = d.nextWish("").Index
+			e.Wish.Index = d.nextWish().Index
 			d.Wishes = append(d.Wishes, *e.Wish)
 		} else if i := slices.IndexFunc(d.Wishes, func(w newWish) bool { return w.Index == e.Wish.Index }); i >= 0 {
 			d.Wishes[i] = *e.Wish
@@ -207,8 +207,8 @@ func (d *addDraft) open(what, action, n string) {
 		c := d.nextCopy(n)
 		d.Editor = &draftEditor{Copy: &c, New: true, At: number}
 	case what == "wish" && action == "new" && !d.NoWishlist:
-		w := d.nextWish(n)
-		d.Editor = &draftEditor{Wish: &w, New: true, At: number}
+		w := d.nextWish()
+		d.Editor = &draftEditor{Wish: &w, New: true}
 	case what == "copy" && action == "edit" && err == nil:
 		if i := slices.IndexFunc(d.Copies, func(c newCopy) bool { return c.Index == number }); i >= 0 {
 			c := d.Copies[i]

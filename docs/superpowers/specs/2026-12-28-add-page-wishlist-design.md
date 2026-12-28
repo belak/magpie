@@ -20,8 +20,8 @@ This replaces the editable table in `2026-12-20-bulk-add-design.md`.
   it moves, even when another form was open higher up.
 - **Fields follow the table's columns**: season, format, ripped, note.
 - **Copy notes show in the table**, under the format, as wishlist notes do.
-- **Unowned seasons offer Wishlist and Add.** Once wished for, on its own
-  or as part of the whole show, the row says "On wishlist".
+- **The tables stay separate.** Copies shows only what's owned, and the
+  wishlist only what's been added to it, not every season.
 - **An empty wishlist is one line** with "Nothing wishlisted yet."
   and Add.
 - **Buttons don't name the household**, here and in the tools.
@@ -50,6 +50,10 @@ On the add page:
   picked this one.
 - **Listing every season in the wishlist** would show each season twice,
   which the design pass set out to remove.
+- **A Wishlist action and "On wishlist" in an unowned season's row** was
+  built and removed. It made the copies table answer two questions.
+- **One table for both** keeps a season's copies and wishes together, but
+  a wanted format looks too much like an owned one.
 
 ## Calls made in this note
 
