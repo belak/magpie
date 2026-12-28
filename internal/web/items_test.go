@@ -36,11 +36,14 @@ func TestSearchShowsSummary(t *testing.T) {
 	assert.NotContains(t, rec.Body.String(), "<html")
 	assert.Contains(t, rec.Body.String(), "007: Skyfall")
 
-	// Dan's DVD isn't ripped and is worth upgrading.
+	// Dan's DVD is unripped; upgrade suggestions stay off the catalog.
 	rocky := get(srv, "/?q=rocky", "sub-kaleb").Body.String()
 	assert.Contains(t, rocky, `<span class="tag rip-needed">Rip Needed</span>`)
-	assert.Contains(t, rocky, `<span class="tag upgrade">Upgrade</span>`)
 	assert.Contains(t, rocky, `Movie · DVD</span>`)
+	assert.Contains(t, rocky, `<a href="/tools">Tools</a>`)
+	assert.NotContains(t, rocky, `href="/upgrades"`)
+	assert.NotContains(t, rocky, `value="upgrade"`)
+	assert.NotContains(t, rocky, `class="tag upgrade"`)
 	assert.Contains(t, get(srv, fmt.Sprintf("/?household=%d", dan.ID), "sub-kaleb").Body.String(), "Rocky IV")
 }
 
@@ -218,25 +221,18 @@ func TestSearchShow(t *testing.T) {
 	assert.Equal(t, []string{"Dune"}, titles("/?show=wishlist"))
 	assert.Equal(t, []string{"Brazil"}, titles("/?show=unripped&household=1"))
 	assert.Equal(t, []string{"Dune"}, titles("/?show=unowned"))
-	assert.Equal(t, []string{"Alien", "Brazil"}, titles("/?show=upgrade"))
 	// An unknown value shows everything.
 	assert.Equal(t, []string{"Alien", "Brazil", "Dune"}, titles("/?show=bogus"))
 	assert.Contains(t, get(srv, "/?show=unripped", "sub-kaleb").Body.String(), `<option value="unripped" selected>Rip Needed</option>`)
 }
 
-func TestSearchActionsRespectHouseholdAndBetterCopies(t *testing.T) {
+func TestSearchActionsRespectHousehold(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	dan, err := svc.CreateHousehold(t.Context(), "Dan")
 	assert.NoError(t, err)
 	item := tvItem(t, svc, "[1,2]", catalog.CopyInput{
 		HouseholdID: 1, Format: "Blu-ray", Details: json.RawMessage(`{"season":1,"ripped":true}`),
 	})
-	for _, h := range []int64{1, dan.ID} {
-		_, err := svc.AddCopy(t.Context(), item.ID, catalog.CopyInput{
-			HouseholdID: h, Format: "DVD", Details: json.RawMessage(`{"season":1,"ripped":true}`),
-		})
-		assert.NoError(t, err)
-	}
 	_, err = svc.AddCopy(t.Context(), item.ID, catalog.CopyInput{
 		HouseholdID: dan.ID, Format: "Blu-ray", Details: json.RawMessage(`{"season":2}`),
 	})
@@ -244,10 +240,7 @@ func TestSearchActionsRespectHouseholdAndBetterCopies(t *testing.T) {
 	_, err = svc.AddWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: dan.ID, Note: "4K"})
 	assert.NoError(t, err)
 
-	// Another household's Blu-ray, or one of the wrong season, doesn't
-	// cover Dan's DVD. The viewer's Blu-ray covers their own DVD.
-	body := getHTMX(srv, "/?show=upgrade", "sub-kaleb").Body.String()
-	assert.Contains(t, body, `<span class="tag upgrade">Upgrade</span>`)
+	body := getHTMX(srv, "/", "sub-kaleb").Body.String()
 	assert.Contains(t, body, `<span class="tag rip-needed">Rip Needed</span>`)
 	assert.Contains(t, body, `<span class="tag wishlisted">Wishlisted</span>`)
 	assert.NotContains(t, body, "4K")

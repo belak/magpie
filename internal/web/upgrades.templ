@@ -1,0 +1,79 @@
+package web
+
+import "strconv"
+
+templ upgradeList(candidates []upgradeCandidate, state upgradeListState) {
+	<h1>Find upgrades</h1>
+	@upgradeSuggestions(candidates, state)
+}
+
+templ upgradeSuggestions(candidates []upgradeCandidate, state upgradeListState) {
+	<div id="upgrade-suggestions" hx-target="#upgrade-suggestions" hx-swap="outerHTML" hx-sync="this:drop">
+		if state.Notice != "" {
+			<p class="notice" role="status" tabindex="-1" autofocus>{ state.Notice }</p>
+		}
+		<section class="panel">
+			<header><span>Suggestions</span></header>
+			if len(candidates) == 0 {
+				<div class="body"><p class="muted">No upgrade suggestions for your household.</p></div>
+			}
+			for _, c := range candidates {
+				if state.Review == c.path() {
+					@inlineUpgradeReview(c)
+				} else {
+					@upgradeRow(c, state.Focus == c.path())
+				}
+			}
+		</section>
+	</div>
+}
+
+templ upgradeRow(c upgradeCandidate, focused bool) {
+	<div class="result upgrade-row">
+		<div>
+			<strong><a href={ itemURL(c.Item.ID, "") }>{ c.Item.Title }</a></strong>
+			<div class="muted">{ c.Meta }</div>
+			<div class="summary">{ c.copyText() } · Suggested: { c.Suggested }</div>
+		</div>
+		<a class="button" href={ c.path() } hx-get={ string(c.path()) } autofocus?={ focused }>
+			Review<span class="sr-only">{ " upgrade for " + c.Item.Title }</span>
+			if c.Season > 0 {
+				<span class="sr-only">{ ", season " + strconv.Itoa(c.Season) }</span>
+			}
+		</a>
+	</div>
+}
+
+templ inlineUpgradeReview(c upgradeCandidate) {
+	<div class="result upgrade-editor">
+		<h2 tabindex="-1" autofocus>Review { c.Item.Title }</h2>
+		<form method="post" action={ c.path() } hx-post={ string(c.path()) }>
+			@upgradeFields(c)
+			<div class="inline-actions">
+				<button type="submit" class="primary">Add to wishlist</button>
+				<a href="/upgrades" hx-get={ string(c.path()) } hx-vals={ `{"close":"1"}` }>Cancel</a>
+			</div>
+		</form>
+	</div>
+}
+
+templ upgradeFields(c upgradeCandidate) {
+	<p>{ c.copyText() }</p>
+	<div class="field">
+		<label>Looking for <input type="text" name="want_note" value={ c.Suggested }/></label>
+	</div>
+}
+
+templ upgradeReview(household string, c upgradeCandidate) {
+	<h1>Review upgrade</h1>
+	<p class="meta"><a href={ itemURL(c.Item.ID, "") }>{ c.Item.Title }</a> · { c.Meta }</p>
+	<form method="post" action={ c.path() }>
+		<section class="panel dashed">
+			<header><span>Wishlist for { household }</span></header>
+			<div class="body">
+				@upgradeFields(c)
+			</div>
+		</section>
+		@buttonStack("Add to wishlist", "primary", "/upgrades")
+	</form>
+}

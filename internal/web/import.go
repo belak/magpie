@@ -21,6 +21,8 @@ import (
 // once.
 const confirmPageSize = 50
 
+const bulkImportTitle = "Bulk import"
+
 // importPageData is the import page: the paste form for one kind, the
 // proposals to confirm, and every other queued line by state.
 type importPageData struct {
@@ -151,7 +153,7 @@ func (s *server) importPage(w http.ResponseWriter, r *http.Request) {
 			d.Notice += " " + plural(n, "line", "lines") + " couldn't be added and moved to No match."
 		}
 	}
-	s.render(w, r, http.StatusOK, s.page(r, "Import", importPage(d)))
+	s.render(w, r, http.StatusOK, s.page(r, bulkImportTitle, importPage(d)))
 }
 
 // importStatus re-renders the import page's lists, which htmx polls while
@@ -236,7 +238,7 @@ func (s *server) switchImportKind(w http.ResponseWriter, r *http.Request, kind s
 	if strings.TrimSpace(d.Lines) != "" {
 		d.Notice = "Pasted lines kept. Check the column order before queuing them."
 	}
-	s.render(w, r, http.StatusOK, s.page(r, "Import", importPage(d)))
+	s.render(w, r, http.StatusOK, s.page(r, bulkImportTitle, importPage(d)))
 }
 
 // importConfirm adds every checked line on the confirm list as its

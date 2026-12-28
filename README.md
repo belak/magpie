@@ -10,8 +10,13 @@ each TV copy is one season. Households keep a **wishlist** of items, or
 specific seasons, they're looking for. The add page saves an item along
 with your household's copies of it, added the same way as on the item's
 page, and "Save and add another" returns to it for the next one. Wishlist
-entries are added on the item's page. The catalog is shared, so searching
-for something shows who in the family already has it.
+entries are added on the item's page. The catalog is shared; open an
+item to see which households own copies.
+
+Under **Tools**, **Find upgrades** suggests better formats for copies
+your household owns. Review a suggestion inline and edit what you're
+looking for before adding it to your wishlist. Already-wishlisted items
+and seasons are skipped, and nothing is added automatically.
 
 The design lives in
 [docs/superpowers/specs/2026-12-09-magpie-design.md](docs/superpowers/specs/2026-12-09-magpie-design.md),
@@ -31,14 +36,15 @@ just lint
 just generate  # after editing .sql or .templ files; generated code is committed
 ```
 
-## Importing a list
+## Bulk import
 
-`/import` takes lines pasted from a spreadsheet, `year, title` for movies
-or `year, artist, title` for music, with one format and ripped setting for
-the whole paste. The year is optional, though lines without one match far
-less often. Magpie looks each line up in the background and proposes a
-match when exactly one result has the same title within a year. Nothing
-is added until it's confirmed: proposals are listed beside the lines as
+Open **Tools → Bulk import** (`/import`) to paste lines from a spreadsheet:
+`year, title` for movies or `year, artist, title` for music. Choose one
+format and ripped setting for the whole paste. The year is optional,
+though lines without one match far less often. Magpie looks each line up
+in the background and proposes a match when exactly one result has the
+same title within a year. Nothing is added until it's confirmed:
+proposals are listed beside the lines as
 pasted to confirm in bulk, and anything needing changes, or without a
 match, opens on the add page. Lookups are spaced out, and back off when a
 provider fails or asks Magpie to slow down. It's meant for loading an

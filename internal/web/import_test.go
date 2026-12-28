@@ -84,8 +84,13 @@ func importServer(t *testing.T) (http.Handler, *catalog.Service, *importer.Impor
 func TestImportPage(t *testing.T) {
 	srv, _, _ := importServer(t)
 	body := get(srv, "/import", "sub-kaleb").Body.String()
-	assert.Contains(t, body, "<h1>Import</h1>")
-	assert.Contains(t, body, `<a href="/import" aria-current="page">Import</a>`)
+	assert.Contains(t, body, "<h1>Bulk import</h1>")
+	assert.Contains(t, body, `<a href="/tools" aria-current="location">Tools</a>`)
+	assert.NotContains(t, body, `<a href="/import">Import</a>`)
+	tools := get(srv, "/tools", "sub-kaleb").Body.String()
+	assert.Contains(t, tools, `<a class="result" href="/import"><strong>Bulk import</strong>`)
+	assert.Contains(t, get(srv, "/import/clear", "sub-kaleb").Body.String(),
+		`<a href="/tools" aria-current="location">Tools</a>`)
 	assert.Contains(t, body, `<span aria-current="true">Movie</span>`)
 	// Music has no lookup in this server, so it can't be imported.
 	assert.NotContains(t, body, "kind=music")

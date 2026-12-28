@@ -492,7 +492,8 @@ label.check {
   border-top: 1px solid var(--color-rule);
 }
 
-.panel > header + .result {
+.panel > header + .result,
+.panel > .result:first-child {
   border-top: 0;
 }
 
@@ -548,6 +549,27 @@ a.result:hover {
 
 a.result strong {
   color: var(--color-link);
+}
+
+.upgrade-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.upgrade-editor {
+  background: var(--color-bg-alt);
+}
+
+.upgrade-editor h2 {
+  margin: 0 0 var(--space);
+  font-size: 1rem;
+}
+
+.upgrade-editor .inline-actions {
+  flex-wrap: wrap;
 }
 
 .search-filters {
@@ -626,11 +648,6 @@ a.result strong {
   border: 1px solid var(--color-border);
   font-size: 0.8rem;
   white-space: nowrap;
-}
-
-.tag.upgrade {
-  border-color: var(--color-warning);
-  color: var(--color-warning);
 }
 
 .tag.rip-needed {

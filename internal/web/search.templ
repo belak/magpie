@@ -109,16 +109,13 @@ templ resultRowView(row resultRow) {
 	<a class="result item-row" href={ itemURL(row.Item.ID, "") }>
 		<div class="row-line">
 			<strong class="row-main">{ row.Item.Title }</strong>
-			if row.RipNeeded || row.Wishlisted || row.Upgrade {
+			if row.RipNeeded || row.Wishlisted {
 				<span class="row-status">
 					if row.RipNeeded {
 						<span class="tag rip-needed">{ ripNeededLabel }</span>
 					}
 					if row.Wishlisted {
 						<span class="tag wishlisted">{ wishlistedLabel }</span>
-					}
-					if row.Upgrade {
-						<span class="tag upgrade">{ upgradeLabel }</span>
 					}
 				</span>
 			}

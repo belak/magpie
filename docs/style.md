@@ -10,10 +10,11 @@ here. The CSS lives in `internal/web/static/style.css`.
 
 - One centered column, `max-width: 48rem`, designed at phone width first.
   Wider screens get the same column, not a second layout.
-- The header links the app name to the catalog, with Add item and, when
-  available, Import on the right. Give links a full-height hit area and
-  underline the current page. The footer links the household name and
-  shows the version. It sticks to the bottom on short pages.
+- The header links the app name to the catalog, with Add item and Tools
+  on the right. Bulk import lives under Tools when available. Give links a
+  full-height hit area and underline the current page or section. The
+  footer links the household name and shows the version. It sticks to the
+  bottom on short pages.
 - Pages are a stack of panels with consistent vertical spacing. Page titles
   are `h1`; a dim line under the title carries kind, year, and actions like
   "Edit".
@@ -52,13 +53,12 @@ Color always means something:
 
 - Blue: links, the primary button, focus.
 - Red: errors, destructive actions, and copies not yet ripped.
-- Yellow: formats worth upgrading (DVD and VHS for video, cassette and
-  digital for music).
+- Yellow: import notes that need review.
 - Green: "ripped" in the item page's copies table.
 - The remaining Modus accents are unassigned. Claim one here before using
   it.
 
-On the results list, red and yellow mark work to do. A dashed chip
+On the results list, red marks copies that need ripping. A dashed chip
 marks wishlist entries, like the dashed Wishlist panel on the item page.
 
 Text on a blue or red button uses the page background color, so it's white
@@ -89,8 +89,8 @@ uppercase with a little letter spacing.
 
 The item list on the home page is a panel of rows. Each row is one link:
 
-- Show each action at most once per result: Rip Needed, Wishlisted, and
-  Upgrade. Leave copy, season, and wishlist note details to the item page.
+- Show Rip Needed and Wishlisted at most once per result. Leave copy,
+  season, and wishlist note details to the item page.
 - Keep distinct formats in the dim meta line, after the artist and year
   for music or the year and kind for other items. Show Not owned when
   there are no copies in the selected household scope.
@@ -99,11 +99,15 @@ The item list on the home page is a panel of rows. Each row is one link:
 
 The filters above the list are Kind, Household, and Show. Chips and
 formats reflect the selected household or Everyone. The Show options
-use the same action labels as the chips. Upgrade means there is no
-better copy for that household (for TV, of the same season). On
-narrow screens, Show takes its own row. When filters leave no results,
-Clear filters is the main action and keeps the search text. Adding from
-that state keeps the selected kind.
+use the same action labels as the chips. On narrow screens, Show takes
+its own row. When filters leave no results, Clear filters is the main
+action and keeps the search text. Adding from that state keeps the
+selected kind.
+
+Find upgrades lives under Tools, not in the catalog. It suggests
+better formats for your household's copies, one item or season at a
+time. Review opens a prefilled wishlist form in place, with a full
+page fallback. Only confirming it adds the entry.
 
 ## Hover
 

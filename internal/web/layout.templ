@@ -1,7 +1,13 @@
 package web
 
-// Layout is every page's frame. canImport shows the Import link.
-templ Layout(title, path string, v viewer, version string, canImport bool) {
+import "strings"
+
+func isToolPath(path string) bool {
+	section, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
+	return section == "upgrades" || section == "import"
+}
+
+templ Layout(title, path string, v viewer, version string) {
 	<!DOCTYPE html>
 	<html lang="en">
 		<head>
@@ -30,13 +36,14 @@ templ Layout(title, path string, v viewer, version string, canImport bool) {
 									aria-current="page"
 								}
 							>Add item</a>
-							if canImport {
-								<a href="/import"
-									if path == "/import" {
-										aria-current="page"
-									}
-								>Import</a>
-							}
+							<a href="/tools"
+								if path == "/tools" {
+									aria-current="page"
+								}
+								if isToolPath(path) {
+									aria-current="location"
+								}
+							>Tools</a>
 						</div>
 					}
 				</nav>

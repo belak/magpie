@@ -1,0 +1,17 @@
+package web
+
+templ toolsPage(canImport bool) {
+	<h1>Tools</h1>
+	<section class="panel">
+		<a class="result" href="/upgrades">
+			<strong>Find upgrades</strong>
+			<div class="muted">Review better formats for your copies and add them to your wishlist.</div>
+		</a>
+		if canImport {
+			<a class="result" href="/import">
+				<strong>{ bulkImportTitle }</strong>
+				<div class="muted">Paste a spreadsheet list and review matches before adding copies.</div>
+			</a>
+		}
+	</section>
+}

@@ -66,6 +66,10 @@ func New(cfg Config) (http.Handler, error) {
 	r.Group(func(r *httpx.Router) {
 		r.Use(parseForm, s.identity, s.requireHousehold)
 		r.Handle("GET /{$}", s.home)
+		r.Handle("GET /tools", s.toolsPage)
+		r.Handle("GET /upgrades", s.upgradesPage)
+		r.Handle("GET /upgrades/{id}", s.reviewUpgrade)
+		r.Handle("POST /upgrades/{id}", s.reviewUpgrade)
 		r.Handle("GET /items/new", s.newItemPage)
 		r.Handle("POST /items/new", s.applyItemMatch)
 		r.Handle("GET /items/new/copies", s.newCopiesPanel)
@@ -103,10 +107,14 @@ func New(cfg Config) (http.Handler, error) {
 	return http.NewCrossOriginProtection().Handler(r), nil
 }
 
+func (s *server) toolsPage(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, http.StatusOK, s.page(r, "Tools", toolsPage(len(s.importKinds()) > 0)))
+}
+
 // page wraps body in the layout for the current viewer.
 func (s *server) page(r *http.Request, title string, body templ.Component) templ.Component {
 	return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
-		return Layout(title, r.URL.Path, viewerFrom(r.Context()), s.cfg.Version, len(s.importKinds()) > 0).Render(templ.WithChildren(ctx, body), w)
+		return Layout(title, r.URL.Path, viewerFrom(r.Context()), s.cfg.Version).Render(templ.WithChildren(ctx, body), w)
 	})
 }
 

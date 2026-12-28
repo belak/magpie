@@ -8,7 +8,7 @@ import (
 )
 
 templ importPage(d importPageData) {
-	<h1>Import</h1>
+	<h1>{ bulkImportTitle }</h1>
 	if d.Notice != "" {
 		<p class="notice" role="status">{ d.Notice }</p>
 	}

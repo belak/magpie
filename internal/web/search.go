@@ -15,7 +15,6 @@ import (
 const (
 	ripNeededLabel  = "Rip Needed"
 	wishlistedLabel = "Wishlisted"
-	upgradeLabel    = "Upgrade"
 )
 
 // resultRow shows each action once in the selected household scope.
@@ -24,18 +23,17 @@ type resultRow struct {
 	Meta       string
 	RipNeeded  bool
 	Wishlisted bool
-	Upgrade    bool
 }
 
 func newResultRow(view catalog.ItemView, kind catalog.Kind, householdID int64) resultRow {
 	row := resultRow{Item: view.Item, Meta: metaLine(view.Item, kind)}
-	var copies []catalog.Copy
+	var owned bool
 	var formats []string
 	for _, c := range view.Copies {
 		if householdID != 0 && c.HouseholdID != householdID {
 			continue
 		}
-		copies = append(copies, c)
+		owned = true
 		if c.Format != "" && !slices.Contains(formats, c.Format) {
 			formats = append(formats, c.Format)
 		}
@@ -46,36 +44,12 @@ func newResultRow(view catalog.ItemView, kind catalog.Kind, householdID int64) r
 	row.Wishlisted = slices.ContainsFunc(view.Wants, func(w catalog.Want) bool {
 		return householdID == 0 || w.HouseholdID == householdID
 	})
-	if len(copies) == 0 {
+	if !owned {
 		row.Meta += " · Not owned"
 	} else if len(formats) > 0 {
 		row.Meta += " · " + strings.Join(formats, ", ")
 	}
-	for _, group := range kind.Groups(view.Item, copies, nil) {
-		if groupNeedsUpgrade(kind, group.Copies) {
-			row.Upgrade = true
-			break
-		}
-	}
 	return row
-}
-
-// An upgrade is still needed when the same household lacks a better copy
-// of the item (or season), as in the Upgrade search filter.
-func groupNeedsUpgrade(kind catalog.Kind, copies []catalog.Copy) bool {
-	better := make(map[int64]bool)
-	for _, c := range copies {
-		switch c.Format {
-		case "", "Other", "Digital":
-			continue
-		}
-		if !kind.WorthUpgrading(c.Format) {
-			better[c.HouseholdID] = true
-		}
-	}
-	return slices.ContainsFunc(copies, func(c catalog.Copy) bool {
-		return kind.WorthUpgrading(c.Format) && !better[c.HouseholdID]
-	})
 }
 
 // searchResult is what the results list shows.
@@ -119,7 +93,6 @@ var showChoices = []showChoice{
 	{"", "Everything"},
 	{catalog.ShowWishlist, wishlistedLabel},
 	{catalog.ShowUnripped, ripNeededLabel},
-	{catalog.ShowUpgrade, upgradeLabel},
 	{catalog.ShowUnowned, "Not owned"},
 }
 
