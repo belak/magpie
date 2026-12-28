@@ -12,7 +12,7 @@ import "strings"
 
 func isToolPath(path string) bool {
 	section, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
-	return section == "upgrades" || section == "import"
+	return section == "upgrades" || section == "import" || section == "rip-needed"
 }
 
 func Layout(title, path string, v viewer, version string) templ.Component {
