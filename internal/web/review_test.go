@@ -64,6 +64,16 @@ func TestTextSearchSortsBySortTitle(t *testing.T) {
 	}
 }
 
+func TestTextSearchSortsNumbersByValue(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	for _, title := range []string{"Volume 10", "Volume 9"} {
+		_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: title}, nil, nil)
+		assert.NoError(t, err)
+	}
+	body := get(srv, "/?q=volume", "sub-kaleb").Body.String()
+	assert.True(t, strings.Index(body, "Volume 9") < strings.Index(body, "Volume 10"), body)
+}
+
 func TestEmptySearchListsEverything(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	for i := range 1005 {

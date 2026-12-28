@@ -193,3 +193,15 @@ func TestSearchShowUpgrade(t *testing.T) {
 	assert.Equal(t, []int64{both, theirs}, search(b.ID))
 	assert.Equal(t, []int64{dvdOnly, both, dvdDigital, show, theirs, tape}, search(0))
 }
+
+func TestSearchSortsNumbersByValue(t *testing.T) {
+	database := storetest.Open(t)
+	ten := addItem(t, database, "movie", "Volume 10", "Volume 10")
+	two := addItem(t, database, "movie", "Volume 2", "volume 2")
+	one := addItem(t, database, "movie", "Volume 1", "Volume 1")
+	for _, text := range []string{"", "volume"} {
+		ids, err := store.SearchItemIDs(t.Context(), database, store.SearchFilter{Text: text, Limit: 10})
+		assert.NoError(t, err)
+		assert.Equal(t, []int64{one, two, ten}, ids, "search text %q", text)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"github.com/a-h/templ"
 
 	"github.com/belak/magpie/internal/catalog"
+	"github.com/belak/magpie/internal/natsort"
 )
 
 const wishlistedLabel = "Wishlisted"
@@ -150,7 +151,7 @@ func (s *server) search(r *http.Request, form searchForm) (searchResult, error) 
 	if form.Text != "" {
 		// Sort after truncating so the cap still keeps the best matches.
 		slices.SortStableFunc(views, func(a, b catalog.ItemView) int {
-			return strings.Compare(strings.ToLower(a.Item.SortTitle), strings.ToLower(b.Item.SortTitle))
+			return natsort.Compare(a.Item.SortTitle, b.Item.SortTitle)
 		})
 	}
 

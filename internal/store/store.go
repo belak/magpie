@@ -14,6 +14,7 @@ import (
 	"github.com/ncruces/go-sqlite3/driver"
 	"github.com/ncruces/go-sqlite3/ext/fts5"
 
+	"github.com/belak/magpie/internal/natsort"
 	"github.com/belak/magpie/internal/store/migrations"
 )
 
@@ -42,6 +43,13 @@ func open(ctx context.Context, path, mode string, fsys fs.FS) (*sql.DB, error) {
 	database, err := driver.Open("file:"+path+"?mode="+mode+"&_txlock=immediate", func(c *sqlite3.Conn) error {
 		if err := fts5.Register(c); err != nil {
 			return fmt.Errorf("register fts5: %w", err)
+		}
+		// Only for ORDER BY: an index using it would break the sqlite3 CLI.
+		err := c.CreateCollation("NATURAL_TITLE", func(a, b []byte) int {
+			return natsort.Compare(string(a), string(b))
+		})
+		if err != nil {
+			return fmt.Errorf("create collation: %w", err)
 		}
 		for _, pragma := range []string{
 			"PRAGMA journal_mode=WAL;",

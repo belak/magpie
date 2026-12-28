@@ -112,12 +112,12 @@ func SearchItemIDs(ctx context.Context, q db.DBTX, f SearchFilter) ([]int64, err
 	)
 	if match := MatchExpr(f.Text); match == "" {
 		query = `SELECT items.id FROM items WHERE ` + searchFilters + `
-			ORDER BY items.sort_title COLLATE NOCASE, items.id LIMIT ?3`
+			ORDER BY items.sort_title COLLATE NATURAL_TITLE, items.id LIMIT ?3`
 	} else {
 		query = `SELECT items.id FROM items_fts
 			JOIN items ON items.id = items_fts.rowid
 			WHERE items_fts MATCH ?6 AND ` + searchFilters + `
-			ORDER BY bm25(items_fts), items.sort_title COLLATE NOCASE, items.id LIMIT ?3`
+			ORDER BY bm25(items_fts), items.sort_title COLLATE NATURAL_TITLE, items.id LIMIT ?3`
 		args = append(args, match)
 	}
 
