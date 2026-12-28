@@ -28,6 +28,7 @@ type itemFormData struct {
 	Lookup           lookupData
 	// Add page only: the copies to save with the item, what new ones
 	// start as, and the item "add another" just saved.
+	Household    catalog.Household
 	Copies       []newCopy
 	CopyDefaults copyDefaults
 	Added        *catalog.Item
@@ -76,7 +77,7 @@ func (d itemFormData) tracksRipped() bool {
 
 // addForm builds the add form's data from a kind name, defaulting to the
 // first registered kind.
-func (s *server) addForm(name string) (itemFormData, bool) {
+func (s *server) addForm(r *http.Request, name string) (itemFormData, bool) {
 	kinds := s.cfg.Kinds.All()
 	if name == "" && len(kinds) > 0 {
 		name = kinds[0].Name()
@@ -85,12 +86,15 @@ func (s *server) addForm(name string) (itemFormData, bool) {
 	if !ok {
 		return itemFormData{}, false
 	}
-	return itemFormData{Action: "/items", Kind: kind, Kinds: kinds, Form: s.forms[name]}, true
+	return itemFormData{
+		Action: "/items", Kind: kind, Kinds: kinds, Form: s.forms[name],
+		Household: viewerFrom(r.Context()).Household,
+	}, true
 }
 
 func (s *server) newItemPage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	data, ok := s.addForm(q.Get("kind"))
+	data, ok := s.addForm(r, q.Get("kind"))
 	if !ok {
 		http.NotFound(w, r)
 		return
@@ -136,13 +140,13 @@ func (s *server) newItemPage(w http.ResponseWriter, r *http.Request) {
 // viewer's household. Wishlist entries are added on the item page. "Add and add
 // another" returns to a fresh add page for the same kind.
 func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
-	data, ok := s.addForm(r.PostFormValue("kind"))
+	data, ok := s.addForm(r, r.PostFormValue("kind"))
 	if !ok {
 		http.Error(w, "Unknown kind.", http.StatusBadRequest)
 		return
 	}
 	in, errs := s.readAddDraft(r, &data)
-	copies, copiesOK := parseCopies(data.Form, data.provisional(), viewerFrom(r.Context()).Household.ID, data.Copies)
+	copies, copiesOK := parseCopies(data.Form, data.provisional(), data.Household.ID, data.Copies)
 	if len(errs) > 0 || !copiesOK {
 		data.Errors = errs
 		s.render(w, r, http.StatusUnprocessableEntity, s.page(r, "Add an item", addItemForm(data)))
@@ -182,7 +186,7 @@ func (s *server) applyItemMatch(w http.ResponseWriter, r *http.Request) {
 		s.switchItemKind(w, r, kind)
 		return
 	}
-	data, ok := s.addForm(r.PostFormValue("kind"))
+	data, ok := s.addForm(r, r.PostFormValue("kind"))
 	if !ok || s.cfg.Lookups[data.Kind.Name()] == nil {
 		http.NotFound(w, r)
 		return
@@ -208,7 +212,7 @@ func (s *server) applyItemMatch(w http.ResponseWriter, r *http.Request) {
 
 // switchItemKind carries only fields shared by every kind.
 func (s *server) switchItemKind(w http.ResponseWriter, r *http.Request, kind string) {
-	data, ok := s.addForm(kind)
+	data, ok := s.addForm(r, kind)
 	if !ok || r.PostFormValue("import") != "" {
 		http.NotFound(w, r)
 		return

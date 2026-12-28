@@ -83,8 +83,6 @@ func New(cfg Config) (http.Handler, error) {
 		r.Handle("GET /items/{id}", s.itemPage)
 		r.Handle("GET /items/{id}/edit", s.editItemPage)
 		r.Handle("POST /items/{id}", s.updateItem)
-		r.Handle("GET /items/{id}/delete", s.deleteItem)
-		r.Handle("POST /items/{id}/delete", s.deleteItem)
 		r.Handle("GET /items/{id}/copies/new", s.addCopyPage)
 		r.Handle("POST /items/{id}/copies", s.addCopy)
 		r.Handle("GET /items/{id}/wishlist/new", s.addWishPage)

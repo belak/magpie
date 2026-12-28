@@ -46,23 +46,6 @@ func (s *server) updateItem(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, data.Action, http.StatusSeeOther)
 }
 
-func (s *server) deleteItem(w http.ResponseWriter, r *http.Request) {
-	d, ok := s.loadItem(w, r)
-	if !ok {
-		return
-	}
-	item := d.View.Item
-	if r.PostFormValue("confirm") != "yes" {
-		s.render(w, r, http.StatusOK, s.page(r, "Delete "+item.Title, deletePage(itemDeleteData(d))))
-		return
-	}
-	if err := s.cfg.Catalog.DeleteItem(r.Context(), item.ID); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
-}
-
 // readItemForm fills data from the request and returns the item input
 // along with any parse errors.
 func readItemForm(form url.Values, data *itemFormData) (catalog.ItemInput, formErrors) {

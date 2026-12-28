@@ -2,12 +2,12 @@ package web
 
 import "strconv"
 
-templ upgradeList(candidates []upgradeCandidate, state upgradeListState) {
+templ upgradeList(household string, candidates []upgradeCandidate, state upgradeListState) {
 	<h1>Find upgrades</h1>
-	@upgradeSuggestions(candidates, state)
+	@upgradeSuggestions(household, candidates, state)
 }
 
-templ upgradeSuggestions(candidates []upgradeCandidate, state upgradeListState) {
+templ upgradeSuggestions(household string, candidates []upgradeCandidate, state upgradeListState) {
 	<div id="upgrade-suggestions" hx-target="#upgrade-suggestions" hx-swap="outerHTML" hx-sync="this:drop">
 		if state.Notice != "" {
 			<p class="notice" role="status" tabindex="-1" autofocus>{ state.Notice }</p>
@@ -19,7 +19,7 @@ templ upgradeSuggestions(candidates []upgradeCandidate, state upgradeListState) 
 			}
 			for _, c := range candidates {
 				if state.Review == c.path() {
-					@inlineUpgradeReview(c, state.Draft)
+					@inlineUpgradeReview(household, c, state.Draft)
 				} else {
 					@upgradeRow(c, state.Focus == c.path())
 				}
@@ -44,13 +44,13 @@ templ upgradeRow(c upgradeCandidate, focused bool) {
 	</div>
 }
 
-templ inlineUpgradeReview(c upgradeCandidate, draft upgradeDraft) {
+templ inlineUpgradeReview(household string, c upgradeCandidate, draft upgradeDraft) {
 	<div class="result tool-editor">
 		<h2 tabindex="-1" autofocus>Review { c.Item.Title }</h2>
 		<form method="post" action={ c.path() } hx-post={ string(c.path()) }>
 			@upgradeFields(c, draft)
 			<div class="inline-actions">
-				<button type="submit" class="primary">Add to wishlist</button>
+				<button type="submit" class="primary">Add to wishlist for { household }</button>
 				<a href="/upgrades" hx-get={ string(c.path()) } hx-vals={ `{"close":"1"}` }>Cancel</a>
 			</div>
 		</form>
@@ -73,6 +73,6 @@ templ upgradeReview(household string, c upgradeCandidate, draft upgradeDraft) {
 				@upgradeFields(c, draft)
 			</div>
 		</section>
-		@buttonStack("Add to wishlist", "primary", "/upgrades")
+		@buttonStack("Add to wishlist for " + household, "primary", "/upgrades")
 	</form>
 }

@@ -171,7 +171,7 @@ func lastDefaults(copies []newCopy) copyDefaults {
 // remove a copy.
 func (s *server) newCopiesPanel(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	data, ok := s.addForm(q.Get("kind"))
+	data, ok := s.addForm(r, q.Get("kind"))
 	if !ok {
 		http.NotFound(w, r)
 		return

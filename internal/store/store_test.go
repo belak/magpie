@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"database/sql"
 	"io/fs"
 	"path/filepath"
 	"testing"
@@ -28,6 +29,49 @@ func TestForeignKeysEnforced(t *testing.T) {
 		ItemID: 999, HouseholdID: 999, Details: "{}",
 	})
 	assert.Error(t, err)
+}
+
+func TestCollectionMutationsRequireMatchingHousehold(t *testing.T) {
+	ctx := t.Context()
+	q := db.New(storetest.Open(t))
+	owner, err := q.CreateHousehold(ctx, "Owner")
+	assert.NoError(t, err)
+	other, err := q.CreateHousehold(ctx, "Other")
+	assert.NoError(t, err)
+	item, err := q.CreateItem(ctx, db.CreateItemParams{
+		Kind: "movie", Title: "The Firm", SortTitle: "Firm", Details: "{}",
+	})
+	assert.NoError(t, err)
+	copy, err := q.CreateCopy(ctx, db.CreateCopyParams{
+		ItemID: item.ID, HouseholdID: owner.ID, Details: "{}",
+	})
+	assert.NoError(t, err)
+	want, err := q.CreateWant(ctx, db.CreateWantParams{
+		ItemID: item.ID, HouseholdID: owner.ID, Details: "{}",
+	})
+	assert.NoError(t, err)
+
+	_, err = q.UpdateCopy(ctx, db.UpdateCopyParams{
+		ID: copy.ID, HouseholdID: other.ID, Notes: "Changed", Details: "{}",
+	})
+	assert.IsError(t, err, sql.ErrNoRows)
+	n, err := q.DeleteCopy(ctx, db.DeleteCopyParams{ID: copy.ID, HouseholdID: other.ID})
+	assert.NoError(t, err)
+	assert.Equal(t, int64(0), n)
+	savedCopy, err := q.GetCopy(ctx, copy.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, copy, savedCopy)
+
+	_, err = q.UpdateWant(ctx, db.UpdateWantParams{
+		ID: want.ID, HouseholdID: other.ID, Note: "Changed", Details: "{}",
+	})
+	assert.IsError(t, err, sql.ErrNoRows)
+	n, err = q.DeleteWant(ctx, db.DeleteWantParams{ID: want.ID, HouseholdID: other.ID})
+	assert.NoError(t, err)
+	assert.Equal(t, int64(0), n)
+	savedWant, err := q.GetWant(ctx, want.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, want, savedWant)
 }
 
 func TestMigrationSplitsTVWants(t *testing.T) {

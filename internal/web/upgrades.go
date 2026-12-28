@@ -142,10 +142,10 @@ func (s *server) renderUpgrades(w http.ResponseWriter, r *http.Request, state up
 	}
 	w.Header().Set("Vary", "HX-Request, HX-History-Restore-Request")
 	if isHTMX(r) && r.Header.Get("HX-History-Restore-Request") != "true" {
-		s.render(w, r, http.StatusOK, upgradeSuggestions(candidates, state))
+		s.render(w, r, http.StatusOK, upgradeSuggestions(household.Name, candidates, state))
 		return
 	}
-	s.render(w, r, http.StatusOK, s.page(r, "Find upgrades", upgradeList(candidates, state)))
+	s.render(w, r, http.StatusOK, s.page(r, "Find upgrades", upgradeList(household.Name, candidates, state)))
 }
 
 func (s *server) reviewUpgrade(w http.ResponseWriter, r *http.Request) {
@@ -163,7 +163,7 @@ func (s *server) reviewUpgrade(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	candidates := upgradeCandidates(d.View, d.Kind, d.ViewerID)
+	candidates := upgradeCandidates(d.View, d.Kind, d.Household.ID)
 	index := slices.IndexFunc(candidates, func(c upgradeCandidate) bool { return c.Season == season })
 	if index < 0 {
 		s.finishUpgrade(w, r, false)
@@ -190,7 +190,7 @@ func (s *server) reviewUpgrade(w http.ResponseWriter, r *http.Request) {
 	}
 	draft := upgradeDraft{Format: r.PostFormValue("want_format"), Note: r.PostFormValue("want_note")}
 	if _, err := s.cfg.Catalog.AddWant(r.Context(), d.View.Item.ID, catalog.WantInput{
-		HouseholdID: d.ViewerID, Format: draft.Format, Note: draft.Note, Details: details[0],
+		HouseholdID: d.Household.ID, Format: draft.Format, Note: draft.Note, Details: details[0],
 	}); err != nil {
 		if errs, ok := formErrorsFor(err); ok {
 			draft.Errors = errs

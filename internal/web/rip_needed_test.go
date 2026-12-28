@@ -57,6 +57,8 @@ func TestRipNeededListsUnrippedCopiesForYourHousehold(t *testing.T) {
 
 func TestRipNeededInlineEdit(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	other, err := svc.CreateHousehold(t.Context(), "Other Shelf")
+	assert.NoError(t, err)
 	item := tvItem(t, svc, "[1,2]")
 	copy, err := svc.AddCopy(t.Context(), item.ID, season(1, 2))
 	assert.NoError(t, err)
@@ -73,6 +75,7 @@ func TestRipNeededInlineEdit(t *testing.T) {
 	assert.Contains(t, body, `action="`+path+`" hx-post="`+path+`"`)
 	assert.Contains(t, fieldBlock(t, body, "season"), `value="2"`)
 	assert.Contains(t, body, `name="ripped"`)
+	assert.NotContains(t, body, `name="household_id"`)
 	assert.Contains(t, body, `href="/rip-needed" hx-get="`+path+`"`)
 	assert.Contains(t, body, "Season 1 · Blu-ray")
 
@@ -83,7 +86,7 @@ func TestRipNeededInlineEdit(t *testing.T) {
 	assert.Contains(t, body, `hx-get="`+path+`" autofocus`)
 
 	fields := url.Values{
-		"household_id": {"1"}, "format": {"Blu-ray"}, "season": {""},
+		"household_id": {fmt.Sprint(other.ID)}, "format": {"Blu-ray"}, "season": {""},
 		"ripped": {"on"}, "copy_notes": {"Box set"},
 	}
 	rec = htmx(srv, http.MethodPost, path, fields)
@@ -104,6 +107,7 @@ func TestRipNeededInlineEdit(t *testing.T) {
 
 	saved, err := svc.GetCopy(t.Context(), copy.ID)
 	assert.NoError(t, err)
+	assert.Equal(t, int64(1), saved.HouseholdID)
 	assert.Equal(t, "Box set", saved.Notes)
 	assert.Contains(t, string(saved.Details), `"ripped":true`)
 }

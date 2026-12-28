@@ -7,12 +7,12 @@ RETURNING *;
 SELECT * FROM wants WHERE id = ?;
 
 -- name: UpdateWant :one
-UPDATE wants SET household_id = ?, format = ?, note = ?, details = ?
-WHERE id = ?
+UPDATE wants SET format = ?, note = ?, details = ?
+WHERE id = ? AND household_id = ?
 RETURNING *;
 
 -- name: DeleteWant :execrows
-DELETE FROM wants WHERE id = ?;
+DELETE FROM wants WHERE id = ? AND household_id = ?;
 
 -- name: ListWantsForItem :many
 SELECT * FROM wants WHERE item_id = ? ORDER BY id;

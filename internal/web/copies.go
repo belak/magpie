@@ -15,8 +15,7 @@ type copyFormData struct {
 	Item           catalog.Item
 	Kind           catalog.Kind
 	Form           KindForm
-	Households     []catalog.Household
-	HouseholdID    int64
+	Household      catalog.Household
 	Format         string
 	Notes          string
 	Details        json.RawMessage
@@ -38,24 +37,22 @@ func (d copyFormData) heading() string {
 
 func newCopyForm(d itemPageData, action string) copyFormData {
 	return copyFormData{
-		Action:      action,
-		Item:        d.View.Item,
-		Kind:        d.Kind,
-		Form:        d.Form,
-		Households:  d.Households,
-		HouseholdID: d.ViewerID,
+		Action:    action,
+		Item:      d.View.Item,
+		Kind:      d.Kind,
+		Form:      d.Form,
+		Household: d.Household,
 	}
 }
 
 func editCopyForm(d itemPageData, c catalog.Copy, action string) copyFormData {
 	data := newCopyForm(d, action)
-	data.HouseholdID, data.Format, data.Notes, data.Details = c.HouseholdID, c.Format, c.Notes, c.Details
+	data.Format, data.Notes, data.Details = c.Format, c.Notes, c.Details
 	return data
 }
 
 // readCopyForm fills data from the request and returns the copy input.
 func readCopyForm(r *http.Request, data *copyFormData) (catalog.CopyInput, error) {
-	data.HouseholdID = parseID(r.PostFormValue("household_id"))
 	data.Format = r.PostFormValue("format")
 	data.Notes = r.PostFormValue("copy_notes")
 	var err error
@@ -65,7 +62,7 @@ func readCopyForm(r *http.Request, data *copyFormData) (catalog.CopyInput, error
 		err = catalog.Retag(err, "copy_details")
 	}
 	return catalog.CopyInput{
-		HouseholdID: data.HouseholdID, Format: data.Format, Notes: data.Notes, Details: data.Details,
+		HouseholdID: data.Household.ID, Format: data.Format, Notes: data.Notes, Details: data.Details,
 	}, err
 }
 
@@ -107,11 +104,15 @@ func (s *server) addCopy(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, itemPath(d.View.Item.ID, ""), http.StatusSeeOther)
 }
 
-// loadCopy reads the {id} path value and the copy with its item.
+// loadCopy reads the viewer's copy and its item for copy-management routes.
 func (s *server) loadCopy(w http.ResponseWriter, r *http.Request) (catalog.Copy, itemPageData, bool) {
 	c, err := s.cfg.Catalog.GetCopy(r.Context(), parseID(r.PathValue("id")))
 	if err != nil {
 		s.fail(w, r, err)
+		return catalog.Copy{}, itemPageData{}, false
+	}
+	if c.HouseholdID != viewerFrom(r.Context()).Household.ID {
+		http.NotFound(w, r)
 		return catalog.Copy{}, itemPageData{}, false
 	}
 	view, err := s.cfg.Catalog.GetItem(r.Context(), c.ItemID)
@@ -145,7 +146,7 @@ func (s *server) updateCopy(w http.ResponseWriter, r *http.Request) {
 	data := editCopyForm(d, c, copyURL(c.ID, ""))
 	in, err := readCopyForm(r, &data)
 	if err == nil {
-		c, err = s.cfg.Catalog.UpdateCopy(r.Context(), c.ID, in)
+		c, err = s.cfg.Catalog.UpdateCopy(r.Context(), c.ID, d.Household.ID, in)
 	}
 	if err != nil {
 		s.copyFormError(w, r, d, data, err)
@@ -173,7 +174,7 @@ func (s *server) deleteCopy(w http.ResponseWriter, r *http.Request) {
 		})))
 		return
 	}
-	if err := s.cfg.Catalog.DeleteCopy(r.Context(), c.ID); err != nil {
+	if err := s.cfg.Catalog.DeleteCopy(r.Context(), c.ID, d.Household.ID); err != nil {
 		s.fail(w, r, err)
 		return
 	}

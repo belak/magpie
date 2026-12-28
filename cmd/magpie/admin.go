@@ -40,7 +40,7 @@ func newAdminCommand(rootFlags *ff.FlagSet, out io.Writer) *ff.Command {
 	return &ff.Command{
 		Name:      "admin",
 		Usage:     "magpie admin <SUBCOMMAND> DB_PATH ...",
-		ShortHelp: "manage local household membership",
+		ShortHelp: "manage households and shared catalog records locally",
 		Flags:     flags,
 		Subcommands: []*ff.Command{
 			command("users", "", "list local users and their assignments", 0,
@@ -71,8 +71,18 @@ func newAdminCommand(rootFlags *ff.FlagSet, out io.Writer) *ff.Command {
 				}),
 			command("assign", " USER_ID HOUSEHOLD_ID", "assign or reassign a local user", 2,
 				func(ctx context.Context, svc *catalog.Service, args []string) error {
-					return assignUser(ctx, svc, args[0], args[1])
+					uid, err := adminID("user", args[0])
+					if err != nil {
+						return err
+					}
+					hid, err := adminID("household", args[1])
+					if err != nil {
+						return err
+					}
+					return svc.SetUserHousehold(ctx, uid, hid)
 				}),
+			command("transfer-copy", " COPY_ID HOUSEHOLD_ID", "move a copy to another household", 2, transferCopy),
+			command("delete-item", " ITEM_ID DELETE", "delete a shared title and all its copies and wishlist entries", 2, deleteItem),
 		},
 	}
 }
@@ -99,14 +109,33 @@ func listUsers(ctx context.Context, svc *catalog.Service, out io.Writer) error {
 	return nil
 }
 
-func assignUser(ctx context.Context, svc *catalog.Service, user, household string) error {
-	uid, err := strconv.ParseInt(user, 10, 64)
-	if err != nil || uid <= 0 {
-		return fmt.Errorf("invalid user ID %q", user)
+func adminID(kind, raw string) (int64, error) {
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, fmt.Errorf("invalid %s ID %q", kind, raw)
 	}
-	hid, err := strconv.ParseInt(household, 10, 64)
-	if err != nil || hid <= 0 {
-		return fmt.Errorf("invalid household ID %q", household)
+	return id, nil
+}
+
+func transferCopy(ctx context.Context, svc *catalog.Service, args []string) error {
+	id, err := adminID("copy", args[0])
+	if err != nil {
+		return err
 	}
-	return svc.SetUserHousehold(ctx, uid, hid)
+	hid, err := adminID("household", args[1])
+	if err != nil {
+		return err
+	}
+	return svc.TransferCopy(ctx, id, hid)
+}
+
+func deleteItem(ctx context.Context, svc *catalog.Service, args []string) error {
+	if args[1] != "DELETE" {
+		return fmt.Errorf("pass DELETE to confirm deleting the title and all its copies and wishlist entries")
+	}
+	id, err := adminID("item", args[0])
+	if err != nil {
+		return err
+	}
+	return svc.DeleteItem(ctx, id)
 }

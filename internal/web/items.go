@@ -13,7 +13,7 @@ type itemPageData struct {
 	Kind       catalog.Kind
 	Form       KindForm
 	Households []catalog.Household
-	ViewerID   int64
+	Household  catalog.Household
 	WantErrors formErrors
 	Groups     []catalog.Group
 }
@@ -98,7 +98,7 @@ func (d itemPageData) ripped(c catalog.Copy) bool {
 func (d itemPageData) householdName(id int64) string {
 	for _, h := range d.Households {
 		if h.ID == id {
-			if h.ID == d.ViewerID {
+			if h.ID == d.Household.ID {
 				return "Yours"
 			}
 			return h.Name
@@ -138,7 +138,7 @@ func (s *server) itemData(w http.ResponseWriter, r *http.Request, view catalog.I
 		Kind:       kind,
 		Form:       s.forms[kind.Name()],
 		Households: households,
-		ViewerID:   viewerFrom(r.Context()).Household.ID,
+		Household:  viewerFrom(r.Context()).Household,
 		Groups:     kind.Groups(view.Item, view.Copies, view.Wants),
 	}, true
 }

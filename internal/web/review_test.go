@@ -121,9 +121,8 @@ func TestDeleteWishShowsSeason(t *testing.T) {
 
 	body := get(srv, fmt.Sprintf("/wishlist/%d/delete", view.Wants[0].ID), "sub-kaleb").Body.String()
 	assert.Contains(t, body, "Season 7, Any format, Blu-ray (yours)")
-	body = get(srv, fmt.Sprintf("/items/%d/delete", item.ID), "sub-kaleb").Body.String()
-	assert.Contains(t, body, "2 wishlist entries: Season 7, Any format, Blu-ray (yours), "+
-		"All seasons, Any format (yours)")
+	body = get(srv, fmt.Sprintf("/wishlist/%d/delete", view.Wants[1].ID), "sub-kaleb").Body.String()
+	assert.Contains(t, body, "All seasons, Any format (yours)")
 }
 
 func TestTVNothingOwnedNoSeasons(t *testing.T) {

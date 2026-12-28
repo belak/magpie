@@ -108,10 +108,6 @@ func (s *server) editRipCopy(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if c.HouseholdID != d.ViewerID {
-		http.NotFound(w, r)
-		return
-	}
 	if ripped, applies := d.Kind.Ripped(c.Details); !applies || ripped {
 		s.finishRipEdit(w, r, false)
 		return
@@ -126,7 +122,7 @@ func (s *server) editRipCopy(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		in, err := readCopyForm(r, &draft)
 		if err == nil {
-			_, err = s.cfg.Catalog.UpdateCopy(r.Context(), c.ID, in)
+			_, err = s.cfg.Catalog.UpdateCopy(r.Context(), c.ID, d.Household.ID, in)
 		}
 		if err == nil {
 			s.finishRipEdit(w, r, true)

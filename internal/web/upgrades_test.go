@@ -119,6 +119,11 @@ func TestReviewUpgradeAddsOnlyTheConfirmedSeason(t *testing.T) {
 
 func TestReviewUpgradeInline(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	other, err := svc.CreateHousehold(t.Context(), "Other Shelf")
+	assert.NoError(t, err)
+	u, err := svc.EnsureUser(t.Context(), "sub-other", "", "")
+	assert.NoError(t, err)
+	assert.NoError(t, svc.SetUserHousehold(t.Context(), u.ID, other.ID))
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "The Firm"},
 		[]catalog.CopyInput{{HouseholdID: 1, Format: "DVD"}}, nil)
 	assert.NoError(t, err)
@@ -135,7 +140,12 @@ func TestReviewUpgradeInline(t *testing.T) {
 	assert.Contains(t, body, `hx-post="`+path+`"`)
 	assert.Contains(t, body, `<option value="Blu-ray" selected>`)
 	assert.Contains(t, body, `<option value="">Any format</option>`)
+	assert.Contains(t, body, "Add to wishlist for Kaleb &amp; Sereina")
 
+	rec = postForm(srv, path, "sub-other", url.Values{
+		"household_id": {"1"}, "want_format": {"4K"},
+	})
+	assert.Equal(t, "/upgrades?changed=1", rec.Header().Get("Location"))
 	body = getHTMX(srv, path+"?close=1", "sub-kaleb").Body.String()
 	assert.NotContains(t, body, `<form`)
 	assert.Contains(t, body, `hx-get="`+path+`" autofocus`)
@@ -148,7 +158,10 @@ func TestReviewUpgradeInline(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), `name="want_note" value="Used is fine"`)
 	assert.Contains(t, rec.Body.String(), `isn&#39;t a Movie format`)
 
-	rec = htmx(srv, "POST", path, url.Values{"want_format": {"4K"}, "want_note": {"Used is fine"}})
+	rec = htmx(srv, "POST", path, url.Values{
+		"household_id": {fmt.Sprint(other.ID)},
+		"want_format":  {"4K"}, "want_note": {"Used is fine"},
+	})
 	assert.Equal(t, http.StatusOK, rec.Code)
 	body = rec.Body.String()
 	assert.NotContains(t, body, `<html`)
@@ -158,6 +171,7 @@ func TestReviewUpgradeInline(t *testing.T) {
 	view, err = svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(view.Wants))
+	assert.Equal(t, int64(1), view.Wants[0].HouseholdID)
 	assert.Equal(t, "4K", view.Wants[0].Format)
 	assert.Equal(t, "Used is fine", view.Wants[0].Note)
 }

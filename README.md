@@ -11,10 +11,13 @@ specific seasons, they're looking for. A wishlist entry can specify a
 format, a note, or neither. The add page saves an item along
 with your household's copies of it, added the same way as on the item's
 page, and "Save and add another" returns to it for the next one. Wishlist
-entries are added on the item's page. The catalog is shared; open an
-item to see which households own copies. In the catalog, **Show → Owned**
-keeps only items with a copy in the selected household, or in any
-household when **Everyone** is selected.
+entries are added on the item's page. The catalog is shared: members can
+add titles, edit their metadata, and see every household's copies and
+wishlist entries. On item pages and in the tools, members can add, edit,
+or remove only their own household's copies and wishlist entries. The
+catalog filter changes what you see, not where new copies or wishlist
+entries go. **Show → Owned** keeps only items with a copy in the selected
+household, or in any household when **Everyone** is selected.
 
 Under **Tools**, **Rip Needed** lists your household's unripped copies,
 including individual TV seasons. Edit a copy inline to mark it ripped
@@ -108,6 +111,23 @@ Open `http://127.0.0.1:8080` once to create the `dev:dev` account, then
 run `just build` in a second terminal. Use `tmp/magpie admin` with
 `dev/magpie.db` in the commands above to create a household and assign the
 dev user. Reload the browser to enter the catalog.
+
+### Catalog maintenance
+
+Only a local operator can transfer a copy or delete a shared title:
+
+```sh
+magpie admin transfer-copy /var/lib/magpie/magpie.db 12 2
+magpie admin delete-item /var/lib/magpie/magpie.db 7 DELETE
+```
+
+The first command moves copy `12` to household `2` without changing its
+format, notes, or ripped status. Item IDs appear in their URLs (`/items/7`),
+and copy IDs appear in their owners' edit URLs (`/copies/12/edit`). To find
+copy IDs for a title directly in SQLite, open the database read-only and
+run `SELECT id, household_id, format FROM copies WHERE item_id = 7;`.
+The second command needs the literal `DELETE` and removes item `7` and
+**every household's copies and wishlist entries** for that title.
 
 ## Looking things up
 

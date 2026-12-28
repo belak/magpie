@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"github.com/peterbourgon/ff/v4"
 
 	"github.com/belak/magpie/internal/catalog"
+	"github.com/belak/magpie/internal/kind/movie"
 	"github.com/belak/magpie/internal/store"
 )
 
@@ -81,6 +83,75 @@ func TestAdminHouseholdMembership(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(users))
 	assert.Equal(t, &houses[1].ID, users[0].HouseholdID)
+}
+
+func TestAdminCatalogMaintenance(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "magpie.db")
+	ctx := t.Context()
+	database, err := store.Open(ctx, path)
+	assert.NoError(t, err)
+	t.Cleanup(func() { _ = database.Close() })
+	svc := catalog.NewService(database, catalog.NewRegistry(movie.New()))
+	north, err := svc.CreateHousehold(ctx, "North Shelf")
+	assert.NoError(t, err)
+	south, err := svc.CreateHousehold(ctx, "South Shelf")
+	assert.NoError(t, err)
+	item, err := svc.CreateItem(ctx, catalog.ItemInput{Kind: "movie", Title: "The Firm"},
+		[]catalog.CopyInput{{
+			HouseholdID: north.ID, Format: "DVD", Notes: "Box set",
+			Details: json.RawMessage(`{"ripped":true}`),
+		}}, []catalog.WantInput{{HouseholdID: north.ID}, {HouseholdID: south.ID}})
+	assert.NoError(t, err)
+	before, err := svc.GetItem(ctx, item.ID)
+	assert.NoError(t, err)
+	copy := before.Copies[0]
+	cid := strconv.FormatInt(copy.ID, 10)
+	sid := strconv.FormatInt(south.ID, 10)
+
+	owned := func(household catalog.Household) []catalog.ItemView {
+		t.Helper()
+		items, err := svc.Search(ctx, catalog.SearchQuery{
+			HouseholdID: household.ID, Show: catalog.ShowOwned,
+		})
+		assert.NoError(t, err)
+		return items
+	}
+	assert.Equal(t, 1, len(owned(north)))
+	assert.Equal(t, 0, len(owned(south)))
+	_, err = runAdmin(t, "transfer-copy", path, "999", sid)
+	assert.IsError(t, err, catalog.ErrNotFound)
+	_, err = runAdmin(t, "transfer-copy", path, cid, "999")
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "unknown household")
+	_, err = runAdmin(t, "transfer-copy", path, cid, sid)
+	assert.NoError(t, err)
+
+	copy.HouseholdID = south.ID
+	after, err := svc.GetCopy(ctx, copy.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, copy, after)
+	assert.Equal(t, 0, len(owned(north)))
+	assert.Equal(t, 1, len(owned(south)))
+
+	itemID := strconv.FormatInt(item.ID, 10)
+	for _, confirmation := range [][]string{nil, {"yes"}} {
+		_, err := runAdmin(t, append([]string{"delete-item", path, itemID}, confirmation...)...)
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "DELETE")
+		_, err = svc.GetItem(ctx, item.ID)
+		assert.NoError(t, err)
+	}
+	_, err = runAdmin(t, "delete-item", path, itemID, "DELETE")
+	assert.NoError(t, err)
+	_, err = svc.GetItem(ctx, item.ID)
+	assert.IsError(t, err, catalog.ErrNotFound)
+	_, err = svc.GetCopy(ctx, copy.ID)
+	assert.IsError(t, err, catalog.ErrNotFound)
+	for _, wish := range before.Wants {
+		_, err = svc.GetWant(ctx, wish.ID)
+		assert.IsError(t, err, catalog.ErrNotFound)
+	}
+	assert.Equal(t, 0, len(owned(south)))
 }
 
 func TestAdminRequiresDatabasePath(t *testing.T) {

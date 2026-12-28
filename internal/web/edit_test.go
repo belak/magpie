@@ -47,24 +47,6 @@ func TestEditItem(t *testing.T) {
 	assert.Equal(t, "Harry Potter 1", view.Item.SortTitle)
 }
 
-func TestDeleteItemNeedsConfirm(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "The Firm"}, nil, nil)
-	assert.NoError(t, err)
-	path := fmt.Sprintf("/items/%d/delete", item.ID)
-
-	rec := postForm(srv, path, "sub-kaleb", nil)
-	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), "<h1>Delete The Firm?</h1>")
-	_, err = svc.GetItem(t.Context(), item.ID)
-	assert.NoError(t, err)
-
-	rec = postForm(srv, path, "sub-kaleb", url.Values{"confirm": {"yes"}})
-	assert.Equal(t, http.StatusSeeOther, rec.Code)
-	_, err = svc.GetItem(t.Context(), item.ID)
-	assert.IsError(t, err, catalog.ErrNotFound)
-}
-
 func TestEditCopyHTMXReturnsCollectionEditor(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Falling Down"},
@@ -162,29 +144,6 @@ func TestEditWishlistFormatAndNote(t *testing.T) {
 	body = get(srv, path+"/edit", "sub-kaleb").Body.String()
 	assert.Contains(t, body, `<option value="4K" selected>`)
 	assert.Contains(t, body, `name="want_note" value="Steelbook"`)
-}
-
-func TestDeletePageListsWhatGoes(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	dan, err := svc.CreateHousehold(t.Context(), "Dan")
-	assert.NoError(t, err)
-	year := int64(1985)
-	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Rocky IV", Year: &year},
-		[]catalog.CopyInput{{HouseholdID: 1, Format: "Blu-ray"}}, []catalog.WantInput{{HouseholdID: dan.ID, Format: "4K"}})
-	assert.NoError(t, err)
-	_, err = svc.AddCopy(t.Context(), item.ID, catalog.CopyInput{HouseholdID: dan.ID, Format: "DVD"})
-	assert.NoError(t, err)
-
-	body := get(srv, fmt.Sprintf("/items/%d/delete", item.ID), "sub-kaleb").Body.String()
-	assert.Contains(t, body, "<h1>Delete Rocky IV?</h1>")
-	assert.Contains(t, body, `class="panel danger"`)
-	assert.Contains(t, body, "Rocky IV (Movie, 1985)")
-	assert.Contains(t, body, "2 copies: Blu-ray (yours), DVD (Dan)")
-	assert.Contains(t, body, "1 wishlist entry: 4K (Dan)")
-	assert.Contains(t, body, ">Delete Rocky IV</button>")
-
-	_, err = svc.GetItem(t.Context(), item.ID)
-	assert.NoError(t, err)
 }
 
 func TestDeleteCopyPage(t *testing.T) {

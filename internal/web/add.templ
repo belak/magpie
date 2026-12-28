@@ -82,9 +82,9 @@ templ copiesTable(d itemFormData) {
 		hx-disabled-elt="#new-copies :is(button, select, input[type=checkbox]), #add-item button[type=submit], button[form=add-item], #add-item [name=season_count]"
 	>
 		<header>
-			<span>Your copies</span>
+			<span>Copies for { d.Household.Name }</span>
 			if !d.Kind.Seasonal() {
-				@draftCopyButton("Add", "add", "", "Add a copy")
+				@draftCopyButton("Add", "add", "", "Add a copy for " + d.Household.Name)
 			}
 		</header>
 		<input type="hidden" name="default_format" value={ d.CopyDefaults.Format }/>
@@ -116,7 +116,7 @@ templ copiesTable(d itemFormData) {
 								<td>{ g.Label }</td>
 								<td colspan={ strconv.Itoa(d.copyColumns() - 2) }>—</td>
 								<td class="actions">
-									@draftCopyButton("Add", "add", g.Label, "Add a copy for season " + g.Label)
+									@draftCopyButton("Add", "add", g.Label, "Add a copy for " + d.Household.Name + ", season " + g.Label)
 								</td>
 							</tr>
 						}
@@ -212,7 +212,6 @@ templ editItemForm(d itemFormData) {
 		</section>
 		@buttonStack("Save changes", "primary", templ.SafeURL(d.Action))
 	</form>
-	<p><a class="danger-link" href={ templ.SafeURL(d.Action + "/delete") }>Delete this item</a></p>
 }
 
 // importSheetPanel shows the import line being added, as pasted. When the

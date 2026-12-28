@@ -1,8 +1,6 @@
 package web
 
 import (
-	"strconv"
-
 	"github.com/belak/magpie/internal/catalog"
 	"github.com/belak/magpie/internal/ui"
 )
@@ -34,21 +32,8 @@ templ formError(msg string) {
 
 // copyFields is shared by the inline editor and the full page.
 templ copyFields(d copyFormData) {
-	@formError(d.Errors.otherThan("household", "format", "copy_notes", "copy_details"))
-	<div class="field-row">
-		<div class="field">
-			<label>
-				Owner
-				<select name="household_id">
-					for _, h := range d.Households {
-						<option value={ strconv.FormatInt(h.ID, 10) } selected?={ h.ID == d.HouseholdID }>{ h.Name }</option>
-					}
-				</select>
-			</label>
-			@ui.FieldError(d.Errors["household"])
-		</div>
-		@formatSelect(d.Kind, d.Format, d.Errors["format"])
-	</div>
+	@formError(d.Errors.otherThan("format", "copy_notes", "copy_details"))
+	@formatSelect(d.Kind, d.Format, d.Errors["format"])
 	<div class="field">
 		<label>Copy notes <input type="text" name="copy_notes" value={ d.Notes }/></label>
 	</div>
@@ -65,7 +50,7 @@ templ copyPage(d copyFormData) {
 			</div>
 		</section>
 		if d.adding() {
-			@buttonStack("Add copy", "primary", itemURL(d.Item.ID, ""))
+			@buttonStack("Add copy for " + d.Household.Name, "primary", itemURL(d.Item.ID, ""))
 		} else {
 			@buttonStack("Save copy", "primary", itemURL(d.Item.ID, ""))
 		}
@@ -81,7 +66,11 @@ templ inlineCopyForm(d copyFormData) {
 		<form class="body" method="post" action={ templ.SafeURL(d.Action) } hx-post={ d.Action }>
 			@copyFields(d)
 			<div class="inline-actions">
-				<button type="submit" class="primary">Save</button>
+				if d.adding() {
+					<button type="submit" class="primary">Add copy for { d.Household.Name }</button>
+				} else {
+					<button type="submit" class="primary">Save</button>
+				}
 				@collectionCancel(d.Item.ID)
 				if !d.adding() {
 					<a class="danger-link" href={ templ.SafeURL(d.Action + "/delete") }>Delete copy</a>

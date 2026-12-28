@@ -47,7 +47,10 @@ templ itemCollection(d itemPageData, copyForm *copyFormData, wishForm *wishFormD
 
 templ collectionLink(href templ.SafeURL, label, context string) {
 	<a href={ href } hx-get={ string(href) } data-collection-open>
-		{ label }<span class="sr-only">{ context }</span>
+		{ label }
+		if context != "" {
+			<span class="sr-only">{ context }</span>
+		}
 	</a>
 }
 
@@ -66,7 +69,7 @@ templ copiesPanel(d itemPageData) {
 	<section class="panel" id="copies">
 		<header>
 			<span>Copies</span>
-			@collectionLink(addURL("collection", d.View.Item.ID, 0), "Add", " a copy")
+			@collectionLink(addURL("collection", d.View.Item.ID, 0), "Add copy for " + d.Household.Name, "")
 		</header>
 		<div class="table-scroll">
 			<table>
@@ -93,7 +96,7 @@ templ copiesPanel(d itemPageData) {
 								<td>{ g.Label }</td>
 								<td colspan={ strconv.Itoa(d.copyColumns() - 2) }>—</td>
 								<td class="actions">
-									@collectionLink(addURL("collection", d.View.Item.ID, g.Season), "Add", " a copy" + seasonContext(g))
+									@collectionLink(addURL("collection", d.View.Item.ID, g.Season), "Add copy for " + d.Household.Name, seasonContext(g))
 								</td>
 							</tr>
 						}
@@ -113,7 +116,7 @@ templ wishlistPanel(d itemPageData) {
 	<section class="panel dashed" id="wishlist">
 		<header>
 			<span>Wishlist</span>
-			@collectionLink(addURL("wishlist", d.View.Item.ID, 0), "Add", " to wishlist")
+			@collectionLink(addURL("wishlist", d.View.Item.ID, 0), "Add to wishlist for " + d.Household.Name, "")
 		</header>
 		<div class="table-scroll">
 			<table>
@@ -142,7 +145,9 @@ templ wishlistPanel(d itemPageData) {
 								</td>
 								<td>{ d.householdName(w.HouseholdID) }</td>
 								<td class="actions">
-									<a href={ templ.SafeURL(wishURL(w.ID, "/edit")) }>Edit<span class="sr-only">{ " wishlist entry" + seasonContext(g) + ": " + d.householdName(w.HouseholdID) + ", " + lookingFor(w) }</span></a>
+									if w.HouseholdID == d.Household.ID {
+										<a href={ templ.SafeURL(wishURL(w.ID, "/edit")) }>Edit<span class="sr-only">{ " wishlist entry" + seasonContext(g) + ": " + lookingFor(w) }</span></a>
+									}
 								</td>
 							</tr>
 						}
@@ -172,7 +177,9 @@ templ CopyRow(d itemPageData, g catalog.Group, c catalog.Copy) {
 		}
 		<td>{ d.householdName(c.HouseholdID) }</td>
 		<td class="actions">
-			@collectionLink(templ.SafeURL(copyURL(c.ID, "/edit")), "Edit", " copy" + seasonContext(g) + ": " + d.householdName(c.HouseholdID) + ", " + formatText(c))
+			if c.HouseholdID == d.Household.ID {
+				@collectionLink(templ.SafeURL(copyURL(c.ID, "/edit")), "Edit", " copy" + seasonContext(g) + ": " + formatText(c))
+			}
 		</td>
 	</tr>
 }

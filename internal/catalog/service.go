@@ -38,7 +38,7 @@ type ItemInput struct {
 
 // CopyInput is what a person edits on a copy.
 type CopyInput struct {
-	HouseholdID int64
+	HouseholdID int64 // used only when adding
 	Format      string
 	Notes       string
 	Details     json.RawMessage
@@ -46,7 +46,7 @@ type CopyInput struct {
 
 // WantInput is what a person edits on a want.
 type WantInput struct {
-	HouseholdID int64
+	HouseholdID int64 // used only when adding
 	Format      string
 	Note        string
 	Details     json.RawMessage
@@ -332,36 +332,55 @@ func (s *Service) AddCopy(ctx context.Context, itemID int64, in CopyInput) (Copy
 	return s.addCopy(ctx, q, kind, itemID, in)
 }
 
-// UpdateCopy changes a copy.
-func (s *Service) UpdateCopy(ctx context.Context, id int64, in CopyInput) (Copy, error) {
+// UpdateCopy edits a copy in the given household without changing its owner.
+func (s *Service) UpdateCopy(ctx context.Context, id, householdID int64, in CopyInput) (Copy, error) {
 	q := db.New(s.db)
 	existing, err := q.GetCopy(ctx, id)
 	if err != nil {
 		return Copy{}, notFound(err, "get copy")
 	}
+	if existing.HouseholdID != householdID {
+		return Copy{}, ErrNotFound
+	}
 	kind, err := s.itemKind(ctx, q, existing.ItemID)
 	if err != nil {
 		return Copy{}, err
 	}
-	format, details, err := s.copyParams(ctx, q, kind, in)
+	format, details, err := copyParams(kind, in)
 	if err != nil {
 		return Copy{}, err
 	}
 	row, err := q.UpdateCopy(ctx, db.UpdateCopyParams{
-		HouseholdID: in.HouseholdID, Format: format, Notes: strings.TrimSpace(in.Notes),
-		Details: string(details), ID: id,
+		Format: format, Notes: strings.TrimSpace(in.Notes), Details: string(details),
+		ID: id, HouseholdID: householdID,
 	})
 	if err != nil {
-		return Copy{}, fmt.Errorf("update copy: %w", err)
+		return Copy{}, notFound(err, "update copy")
 	}
 	return copyFromRow(row), nil
 }
 
-// DeleteCopy removes a copy. The item stays, even if it was the last copy.
-func (s *Service) DeleteCopy(ctx context.Context, id int64) error {
-	n, err := db.New(s.db).DeleteCopy(ctx, id)
+// DeleteCopy removes a copy from the given household. The item stays.
+func (s *Service) DeleteCopy(ctx context.Context, id, householdID int64) error {
+	n, err := db.New(s.db).DeleteCopy(ctx, db.DeleteCopyParams{ID: id, HouseholdID: householdID})
 	if err != nil {
 		return fmt.Errorf("delete copy: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// TransferCopy changes only the owner of a copy. It is for local operators.
+func (s *Service) TransferCopy(ctx context.Context, id, householdID int64) error {
+	q := db.New(s.db)
+	if err := s.checkHousehold(ctx, q, householdID); err != nil {
+		return err
+	}
+	n, err := q.TransferCopy(ctx, db.TransferCopyParams{ID: id, HouseholdID: householdID})
+	if err != nil {
+		return fmt.Errorf("transfer copy: %w", err)
 	}
 	if n == 0 {
 		return ErrNotFound
@@ -388,34 +407,37 @@ func (s *Service) GetWant(ctx context.Context, id int64) (Want, error) {
 	return wantFromRow(row), nil
 }
 
-// UpdateWant changes a wishlist entry.
-func (s *Service) UpdateWant(ctx context.Context, id int64, in WantInput) (Want, error) {
+// UpdateWant edits a wishlist entry in the given household without moving it.
+func (s *Service) UpdateWant(ctx context.Context, id, householdID int64, in WantInput) (Want, error) {
 	q := db.New(s.db)
 	existing, err := q.GetWant(ctx, id)
 	if err != nil {
 		return Want{}, notFound(err, "get want")
 	}
+	if existing.HouseholdID != householdID {
+		return Want{}, ErrNotFound
+	}
 	kind, err := s.itemKind(ctx, q, existing.ItemID)
 	if err != nil {
 		return Want{}, err
 	}
-	details, err := s.wantParams(ctx, q, kind, in)
+	details, err := wantParams(kind, in)
 	if err != nil {
 		return Want{}, err
 	}
 	row, err := q.UpdateWant(ctx, db.UpdateWantParams{
-		HouseholdID: in.HouseholdID, Format: in.Format, Note: strings.TrimSpace(in.Note),
-		Details: string(details), ID: id,
+		Format: in.Format, Note: strings.TrimSpace(in.Note), Details: string(details),
+		ID: id, HouseholdID: householdID,
 	})
 	if err != nil {
-		return Want{}, fmt.Errorf("update want: %w", err)
+		return Want{}, notFound(err, "update want")
 	}
 	return wantFromRow(row), nil
 }
 
-// DeleteWant removes a wishlist entry.
-func (s *Service) DeleteWant(ctx context.Context, id int64) error {
-	n, err := db.New(s.db).DeleteWant(ctx, id)
+// DeleteWant removes a wishlist entry from the given household.
+func (s *Service) DeleteWant(ctx context.Context, id, householdID int64) error {
+	n, err := db.New(s.db).DeleteWant(ctx, db.DeleteWantParams{ID: id, HouseholdID: householdID})
 	if err != nil {
 		return fmt.Errorf("delete want: %w", err)
 	}
@@ -478,10 +500,7 @@ func (s *Service) checkHousehold(ctx context.Context, q *db.Queries, id int64) e
 	return nil
 }
 
-func (s *Service) copyParams(ctx context.Context, q *db.Queries, kind Kind, in CopyInput) (*string, json.RawMessage, error) {
-	if err := s.checkHousehold(ctx, q, in.HouseholdID); err != nil {
-		return nil, nil, err
-	}
+func copyParams(kind Kind, in CopyInput) (*string, json.RawMessage, error) {
 	var format *string
 	if err := validateFormat(kind, in.Format); err != nil {
 		return nil, nil, err
@@ -497,7 +516,10 @@ func (s *Service) copyParams(ctx context.Context, q *db.Queries, kind Kind, in C
 }
 
 func (s *Service) addCopy(ctx context.Context, q *db.Queries, kind Kind, itemID int64, in CopyInput) (Copy, error) {
-	format, details, err := s.copyParams(ctx, q, kind, in)
+	if err := s.checkHousehold(ctx, q, in.HouseholdID); err != nil {
+		return Copy{}, err
+	}
+	format, details, err := copyParams(kind, in)
 	if err != nil {
 		return Copy{}, err
 	}
@@ -518,10 +540,7 @@ func validateFormat(kind Kind, format string) error {
 	return nil
 }
 
-func (s *Service) wantParams(ctx context.Context, q *db.Queries, kind Kind, in WantInput) (json.RawMessage, error) {
-	if err := s.checkHousehold(ctx, q, in.HouseholdID); err != nil {
-		return nil, err
-	}
+func wantParams(kind Kind, in WantInput) (json.RawMessage, error) {
 	if err := validateFormat(kind, in.Format); err != nil {
 		return nil, err
 	}
@@ -533,7 +552,10 @@ func (s *Service) wantParams(ctx context.Context, q *db.Queries, kind Kind, in W
 }
 
 func (s *Service) addWant(ctx context.Context, q *db.Queries, kind Kind, itemID int64, in WantInput) (Want, error) {
-	details, err := s.wantParams(ctx, q, kind, in)
+	if err := s.checkHousehold(ctx, q, in.HouseholdID); err != nil {
+		return Want{}, err
+	}
+	details, err := wantParams(kind, in)
 	if err != nil {
 		return Want{}, err
 	}

@@ -268,11 +268,16 @@ func TestEditWishRejectsRange(t *testing.T) {
 	assert.Equal(t, `{"season":5}`, string(got.Details))
 }
 
-func TestDeleteLinkOnEditPage(t *testing.T) {
+func TestSharedTitleCannotBeDeletedFromWeb(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "The Firm"}, nil, nil)
 	assert.NoError(t, err)
 	path := fmt.Sprintf("/items/%d", item.ID)
 	assert.NotContains(t, get(srv, path, "sub-kaleb").Body.String(), path+"/delete")
-	assert.Contains(t, get(srv, path+"/edit", "sub-kaleb").Body.String(), `href="`+path+`/delete"`)
+	assert.NotContains(t, get(srv, path+"/edit", "sub-kaleb").Body.String(), path+"/delete")
+	assert.Equal(t, http.StatusNotFound, get(srv, path+"/delete", "sub-kaleb").Code)
+	rec := postForm(srv, path+"/delete", "sub-kaleb", url.Values{"confirm": {"yes"}})
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+	_, err = svc.GetItem(t.Context(), item.ID)
+	assert.NoError(t, err)
 }

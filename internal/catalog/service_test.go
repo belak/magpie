@@ -128,7 +128,7 @@ func TestDeleteLastCopyKeepsItem(t *testing.T) {
 	c, err := svc.AddCopy(t.Context(), item.ID, catalog.CopyInput{HouseholdID: h.ID, Format: "DVD"})
 	assert.NoError(t, err)
 
-	assert.NoError(t, svc.DeleteCopy(t.Context(), c.ID))
+	assert.NoError(t, svc.DeleteCopy(t.Context(), c.ID, h.ID))
 	view, err := svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(view.Copies))
@@ -139,11 +139,11 @@ func TestUpdateCopy(t *testing.T) {
 	item := addMovie(t, svc, "Falling Down")
 	c, err := svc.AddCopy(t.Context(), item.ID, catalog.CopyInput{HouseholdID: h.ID, Format: "DVD"})
 	assert.NoError(t, err)
-	c, err = svc.UpdateCopy(t.Context(), c.ID, catalog.CopyInput{
-		HouseholdID: h.ID, Format: "Blu-ray", Details: json.RawMessage(`{"ripped":true}`)})
+	c, err = svc.UpdateCopy(t.Context(), c.ID, h.ID, catalog.CopyInput{
+		Format: "Blu-ray", Details: json.RawMessage(`{"ripped":true}`)})
 	assert.NoError(t, err)
 	assert.Equal(t, "Blu-ray", c.Format)
-	_, err = svc.UpdateCopy(t.Context(), c.ID, catalog.CopyInput{HouseholdID: h.ID, Format: "8-track"})
+	_, err = svc.UpdateCopy(t.Context(), c.ID, h.ID, catalog.CopyInput{Format: "8-track"})
 	assert.Equal(t, "format", fieldOf(t, err))
 }
 
@@ -168,8 +168,8 @@ func TestWishlistEntries(t *testing.T) {
 	assert.Equal(t, "Box set", view.Wants[0].Note)
 	assert.Equal(t, "", view.Wants[1].Format)
 
-	updated, err := svc.UpdateWant(t.Context(), s5.ID, catalog.WantInput{
-		HouseholdID: h.ID, Format: "DVD", Note: "Used", Details: json.RawMessage(`{"season":5}`),
+	updated, err := svc.UpdateWant(t.Context(), s5.ID, h.ID, catalog.WantInput{
+		Format: "DVD", Note: "Used", Details: json.RawMessage(`{"season":5}`),
 	})
 	assert.NoError(t, err)
 	assert.Equal(t, "DVD", updated.Format)
@@ -181,8 +181,8 @@ func TestWishlistEntries(t *testing.T) {
 	_, err = svc.AddWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: h.ID, Format: "CD"})
 	assert.Equal(t, "format", fieldOf(t, err))
 
-	assert.NoError(t, svc.DeleteWant(t.Context(), s4.ID))
-	assert.IsError(t, svc.DeleteWant(t.Context(), s4.ID), catalog.ErrNotFound)
+	assert.NoError(t, svc.DeleteWant(t.Context(), s4.ID, h.ID))
+	assert.IsError(t, svc.DeleteWant(t.Context(), s4.ID, h.ID), catalog.ErrNotFound)
 	_, err = svc.GetWant(t.Context(), 999)
 	assert.IsError(t, err, catalog.ErrNotFound)
 
