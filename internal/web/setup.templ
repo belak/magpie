@@ -131,23 +131,25 @@ templ saveButtons() {
 
 // setupFormat is a row showing the chosen format, which opens into the list.
 templ setupFormat(d setupData) {
-	<details class="panel format-picker" open?={ d.Errors["format"] != "" }>
-		<summary>
-			<span class="muted">Format</span>
-			<span class="picked">
-				<strong>{ formatChoice(d.Format) }</strong>
-				if hint := sourceText(d.Source); hint != "" {
-					<span class="muted hint">{ hint }</span>
+	if hasFormats(d.Kind) {
+		<details class="panel format-picker" open?={ d.Errors["format"] != "" }>
+			<summary>
+				<span class="muted">Format</span>
+				<span class="picked">
+					<strong>{ formatChoice(d.Format) }</strong>
+					if hint := sourceText(d.Source); hint != "" {
+						<span class="muted hint">{ hint }</span>
+					}
+				</span>
+			</summary>
+			<div role="radiogroup" aria-label="Format">
+				for _, f := range d.formats() {
+					<label class="result"><input type="radio" name="format" value={ f } checked?={ f == d.Format }/> <span>{ formatChoice(f) }</span></label>
 				}
-			</span>
-		</summary>
-		<div role="radiogroup" aria-label="Format">
-			for _, f := range d.formats() {
-				<label class="result"><input type="radio" name="format" value={ f } checked?={ f == d.Format }/> <span>{ formatChoice(f) }</span></label>
-			}
-		</div>
-	</details>
-	@ui.FieldError(d.Errors["format"])
+			</div>
+		</details>
+		@ui.FieldError(d.Errors["format"])
+	}
 }
 
 templ setupDetails(d setupData) {
@@ -201,12 +203,12 @@ templ savedNotice(rec receipt) {
 				} else {
 					Added to your wishlist:
 				}
-				<strong>{ rec.Saved.Item.Title }</strong>, { rec.formatText() }.
+				<strong>{ rec.Saved.Item.Title }</strong>{ rec.formatText() }.
 			</p>
 			if len(rec.Saved.Cleared) > 0 {
 				<form method="post" action="/items/new/keep">
 					<input type="hidden" name="saved" value={ rec.ID }/>
-					<p>Took { clearedText(rec.Saved.Cleared) } off your wishlist. <button type="submit" class="link">Keep on wishlist</button></p>
+					<p>Took { rec.clearedText() } off your wishlist. <button type="submit" class="link">Keep on wishlist</button></p>
 				</form>
 			}
 			if rec.Kept {
@@ -242,20 +244,27 @@ func sourceText(source catalog.FormatSource) string {
 	return ""
 }
 
+// formatText follows the title in a confirmation: ", DVD".
 func (r receipt) formatText() string {
 	switch {
+	case !r.HasFormats:
+		return ""
 	case r.Format != "":
-		return r.Format
+		return ", " + r.Format
 	case r.Copy:
-		return "no format"
+		return ", no format"
 	}
-	return "any format"
+	return ", any format"
 }
 
-// clearedText names the formats of wishes: "Blu-ray and any format".
-func clearedText(wants []catalog.Want) string {
+// clearedText names the formats of the wishes a copy cleared: "Blu-ray and
+// any format".
+func (r receipt) clearedText() string {
+	if !r.HasFormats {
+		return "it"
+	}
 	var names []string
-	for _, w := range wants {
+	for _, w := range r.Saved.Cleared {
 		if name := cmp.Or(w.Format, "any format"); !slices.Contains(names, name) {
 			names = append(names, name)
 		}

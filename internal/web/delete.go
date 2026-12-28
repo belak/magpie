@@ -27,7 +27,7 @@ func (d itemPageData) ownerText(id int64) string {
 
 // copyText describes one copy: "Season 4, DVD (yours)".
 func (d itemPageData) copyText(c catalog.Copy) string {
-	text := formatText(c)
+	text := d.copyLabel(c)
 	if g := d.groupOf(c); g.Season > 0 {
 		text = "Season " + strconv.Itoa(g.Season) + ", " + text
 	}
@@ -36,7 +36,7 @@ func (d itemPageData) copyText(c catalog.Copy) string {
 
 // wishText describes one wishlist entry: "Season 7, Blu-ray (yours)".
 func (d itemPageData) wishText(w catalog.Want) string {
-	text := lookingFor(w) + " (" + d.ownerText(w.HouseholdID) + ")"
+	text := d.wishLabel(w) + " (" + d.ownerText(w.HouseholdID) + ")"
 	switch g := d.groupOfWant(w); {
 	case g.Season > 0:
 		return "Season " + strconv.Itoa(g.Season) + ", " + text

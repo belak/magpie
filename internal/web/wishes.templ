@@ -1,5 +1,7 @@
 package web
 
+import "strings"
+
 templ wishlistView(d wishlistData) {
 	<h1>Wishlist</h1>
 	@kindLinks("/wishlist", d.Kinds, d.Kind)
@@ -21,12 +23,14 @@ templ wishlistView(d wishlistData) {
 				<div>
 					<strong><a href={ itemURL(row.Item.ID, "") }>{ row.Item.Title }</a></strong>
 					<div class="muted">{ row.Meta }</div>
-					<div class="row-line">{ row.lookingFor() }</div>
+					if text := row.lookingFor(); text != "" {
+						<div class="row-line">{ text }</div>
+					}
 					if row.Want.Note != "" {
 						<div class="row-line muted">{ row.Want.Note }</div>
 					}
 				</div>
-				<a class="button" href={ row.gotItURL() }>Got it<span class="sr-only">{ ": " + row.Item.Title + ", " + row.lookingFor() }</span></a>
+				<a class="button" href={ row.gotItURL() }>Got it<span class="sr-only">{ ": " + strings.TrimSuffix(row.Item.Title+", "+row.lookingFor(), ", ") }</span></a>
 			</div>
 		}
 	</section>

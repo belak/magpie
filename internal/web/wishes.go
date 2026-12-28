@@ -19,14 +19,19 @@ type wishlistData struct {
 
 // wishRowData is one wish on the wishlist page.
 type wishRowData struct {
-	Item  catalog.Item
-	Meta  string
-	Group catalog.Group
-	Want  catalog.Want
+	Item    catalog.Item
+	Meta    string
+	Group   catalog.Group
+	Want    catalog.Want
+	Formats bool // the kind has formats
 }
 
-// lookingFor is the season and format: "Season 3 · Blu-ray".
+// lookingFor is the season and format: "Season 3 · Blu-ray". It's "" for a
+// kind without formats.
 func (d wishRowData) lookingFor() string {
+	if !d.Formats {
+		return ""
+	}
 	format := wishlistFormat(d.Want)
 	switch {
 	case d.Group.Season > 0:
@@ -58,7 +63,7 @@ func (s *server) wishlistPage(w http.ResponseWriter, r *http.Request) {
 			for _, g := range householdGroups(view, kind, householdID) {
 				for _, want := range g.Wants {
 					data.Rows = append(data.Rows, wishRowData{
-						Item: view.Item, Meta: metaLine(view.Item, kind), Group: g, Want: want,
+						Item: view.Item, Meta: metaLine(view.Item, kind), Group: g, Want: want, Formats: hasFormats(kind),
 					})
 				}
 			}

@@ -19,6 +19,7 @@ type receipt struct {
 	Kind        string
 	Copy        bool   // a copy was saved, rather than a wish
 	Format      string // as chosen
+	HasFormats  bool   // the kind has formats to choose from
 	Saved       catalog.Saved
 	Form        url.Values // as submitted, for going back to it
 	Kept        bool       // the cleared wishes were put back

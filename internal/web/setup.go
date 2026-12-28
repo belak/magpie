@@ -298,7 +298,7 @@ func (s *server) saveSetup(w http.ResponseWriter, r *http.Request) {
 		}
 		saved, err := s.cfg.Catalog.Save(r.Context(), in)
 		return receipt{
-			Kind: data.Kind.Name(), Copy: data.Pressed == saveCopy, Format: data.Format,
+			Kind: data.Kind.Name(), Copy: data.Pressed == saveCopy, Format: data.Format, HasFormats: hasFormats(data.Kind),
 			Saved: saved, Form: r.PostForm,
 		}, err
 	})

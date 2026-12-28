@@ -7,7 +7,7 @@ import (
 
 // formatSelect picks one of a kind's formats, or none.
 templ formatSelect(kind catalog.Kind, selected, errMsg string) {
-	if len(kind.Formats()) > 0 {
+	if hasFormats(kind) {
 		<div class="field">
 			<label>
 				Format

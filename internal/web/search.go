@@ -52,12 +52,16 @@ func newResultRow(view catalog.ItemView, kind catalog.Kind, form searchForm, vie
 			}
 		}
 		text := summaryText(kind.Summary(view.Item, nil, wants), false)
+		yours, theirs := "You want: "+text, h.Name+" wants: "+text
+		if !hasFormats(kind) {
+			yours, theirs = "On your wishlist", "On "+h.Name+"'s wishlist"
+		}
 		switch {
 		case text == "":
 		case mine:
-			wishes = append([]resultLine{{"You want: " + text, lineWish}}, wishes...)
+			wishes = append([]resultLine{{yours, lineWish}}, wishes...)
 		case form.HouseholdID == h.ID, form.HouseholdID == 0 && form.Show == catalog.ShowWishlist:
-			wishes = append(wishes, resultLine{h.Name + " wants: " + text, lineOther})
+			wishes = append(wishes, resultLine{theirs, lineOther})
 		}
 	}
 	row.Lines = append(row.Lines, others...)

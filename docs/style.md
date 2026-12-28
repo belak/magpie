@@ -210,6 +210,9 @@ A show's setup page adds a grid of seasons under Format:
   their own row with the label to the right.
 - Wishlist entries have a format and a separate optional note. Use Any
   format when the household doesn't have a preference.
+- Other has no formats or ripping, only a note. Its forms leave those fields
+  out, its tables have a Note column instead, and its results say "Yours:
+  2 copies" and "On your wishlist".
 - The edit page of a title nobody has or wants ends with a red "Delete this
   title" link, which opens the delete page.
 - Errors appear in red directly under the field they belong to, and the

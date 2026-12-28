@@ -198,7 +198,11 @@ templ copiesPanel(d itemPageData) {
 							if d.seasonal() {
 								<th>S</th>
 							}
-							<th>Format</th>
+							if hasFormats(d.Kind) {
+								<th>Format</th>
+							} else {
+								<th>Note</th>
+							}
 							if d.tracksRipped() {
 								<th>Ripped</th>
 							}
@@ -276,7 +280,11 @@ templ wishlistPanel(d itemPageData) {
 							if d.seasonal() {
 								<th>S</th>
 							}
-							<th>Looking for</th>
+							if hasFormats(d.Kind) {
+								<th>Looking for</th>
+							} else {
+								<th>Note</th>
+							}
 							<th>For</th>
 							<th></th>
 						</tr>
@@ -298,21 +306,29 @@ templ wishlistPanel(d itemPageData) {
 	</section>
 }
 
+templ formatCell(format, note string) {
+	{ format }
+	if note != "" {
+		<div class="muted">{ note }</div>
+	}
+}
+
 templ wishRow(d itemPageData, g catalog.Group, w catalog.Want) {
 	<tr>
 		if d.seasonal() {
 			<td>{ g.Label }</td>
 		}
 		<td>
-			{ wishlistFormat(w) }
-			if w.Note != "" {
-				<div class="muted">{ w.Note }</div>
+			if hasFormats(d.Kind) {
+				@formatCell(wishlistFormat(w), w.Note)
+			} else {
+				{ w.Note }
 			}
 		</td>
 		<td>{ d.householdName(w.HouseholdID) }</td>
 		<td class="actions">
 			if w.HouseholdID == d.Household.ID {
-				@editLink("wish", w.ID, " wishlist entry"+seasonContext(g)+": "+lookingFor(w))
+				@editLink("wish", w.ID, " wishlist entry"+seasonContext(g)+": "+d.wishLabel(w))
 			}
 		</td>
 	</tr>
@@ -325,9 +341,10 @@ templ CopyRow(d itemPageData, g catalog.Group, c catalog.Copy) {
 			<td>{ g.Label }</td>
 		}
 		<td>
-			{ formatText(c) }
-			if c.Notes != "" {
-				<div class="muted">{ c.Notes }</div>
+			if hasFormats(d.Kind) {
+				@formatCell(formatText(c), c.Notes)
+			} else {
+				{ c.Notes }
 			}
 		</td>
 		if d.tracksRipped() {
@@ -340,7 +357,7 @@ templ CopyRow(d itemPageData, g catalog.Group, c catalog.Copy) {
 		<td>{ d.householdName(c.HouseholdID) }</td>
 		<td class="actions">
 			if c.HouseholdID == d.Household.ID {
-				@editLink("copy", c.ID, " copy"+seasonContext(g)+": "+formatText(c))
+				@editLink("copy", c.ID, " copy"+seasonContext(g)+": "+d.copyLabel(c))
 			} else if d.offersOwn(g, c) {
 				@addLink(d, "copy", g.Season, " your own copy"+seasonContext(g))
 			}

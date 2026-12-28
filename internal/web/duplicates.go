@@ -32,7 +32,10 @@ func duplicates(view catalog.ItemView, kind catalog.Kind, householdID int64) []d
 		counts := map[string]int{}
 		for _, c := range g.Copies {
 			f := c.Format
-			if f == "" {
+			switch {
+			case !hasFormats(kind):
+				f = "copies"
+			case f == "":
 				f = "no format"
 			}
 			if counts[f] == 0 {
@@ -43,7 +46,11 @@ func duplicates(view catalog.ItemView, kind catalog.Kind, householdID int64) []d
 		parts := make([]string, 0, len(formats))
 		for _, f := range formats {
 			if counts[f] > 1 {
-				f = strconv.Itoa(counts[f]) + " × " + f
+				sep := " × "
+				if !hasFormats(kind) {
+					sep = " "
+				}
+				f = strconv.Itoa(counts[f]) + sep + f
 			}
 			parts = append(parts, f)
 		}

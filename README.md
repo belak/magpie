@@ -6,7 +6,8 @@ format, and have we ripped it?
 
 Magpie tracks **items** (a movie, a show, an album, anything else) and the
 **copies** each household owns. Copies have a format and a ripped flag, and
-each TV copy is one season. Households keep a **wishlist** of items, or
+each TV copy is one season. Anything filed under Other has only a note.
+Households keep a **wishlist** of items, or
 specific seasons, they're looking for. A wishlist entry can specify a
 format, a note, or neither, and adding one identical to an entry you
 already have changes nothing. The catalog is shared: members can

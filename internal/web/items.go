@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"net/http"
 	"slices"
 	"strconv"
@@ -120,6 +121,26 @@ func (d itemPageData) groupOfWant(w catalog.Want) catalog.Group {
 	return catalog.Group{}
 }
 
+// hasFormats reports whether a kind's copies come in formats. Those that
+// don't have only a note.
+func hasFormats(kind catalog.Kind) bool { return len(kind.Formats()) > 0 }
+
+// copyLabel names a copy: its format, or its note for a kind without them.
+func (d itemPageData) copyLabel(c catalog.Copy) string {
+	if hasFormats(d.Kind) {
+		return formatText(c)
+	}
+	return cmp.Or(c.Notes, "No note")
+}
+
+// wishLabel names a wish: its format and note, or only its note.
+func (d itemPageData) wishLabel(w catalog.Want) string {
+	if hasFormats(d.Kind) {
+		return lookingFor(w)
+	}
+	return cmp.Or(w.Note, "No note")
+}
+
 // tracksRipped reports whether the copies table needs a Ripped column.
 func (d itemPageData) tracksRipped() bool {
 	_, applies := d.Kind.Ripped(nil)
@@ -129,7 +150,7 @@ func (d itemPageData) tracksRipped() bool {
 // copyColumns is how many columns the copies table has, for rows that span
 // it.
 func (d itemPageData) copyColumns() int {
-	n := 3 // format, owner, and actions
+	n := 3 // format or note, owner, and actions
 	if d.seasonal() {
 		n++
 	}
@@ -141,7 +162,7 @@ func (d itemPageData) copyColumns() int {
 
 // wishColumns is how many columns the wishlist table has.
 func (d itemPageData) wishColumns() int {
-	n := 3 // looking for, for, and actions
+	n := 3 // looking for or note, for, and actions
 	if d.seasonal() {
 		n++
 	}

@@ -126,3 +126,57 @@ func TestMigrationSplitsTVWants(t *testing.T) {
 	_, err = q.CreateWant(ctx, db.CreateWantParams{ItemID: 3, HouseholdID: 1, Details: "{}"})
 	assert.NoError(t, err)
 }
+
+func TestMigrationMovesOtherFormatsToNotes(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "magpie.db")
+
+	// Build the database as it was before 0010.
+	before := fstest.MapFS{}
+	names, err := fs.Glob(migrations.FS, "*.sql")
+	assert.NoError(t, err)
+	for _, name := range names {
+		if name >= "0010" {
+			continue
+		}
+		data, err := fs.ReadFile(migrations.FS, name)
+		assert.NoError(t, err)
+		before[name] = &fstest.MapFile{Data: data}
+	}
+	old, err := store.OpenFS(ctx, path, before)
+	assert.NoError(t, err)
+	for _, stmt := range []string{
+		`INSERT INTO households (id, name) VALUES (1, 'A')`,
+		`INSERT INTO items (id, kind, title, sort_title) VALUES (1, 'other', 'Box', 'Box'), (2, 'movie', 'Alien', 'Alien')`,
+		`INSERT INTO copies (item_id, household_id, format, notes, details) VALUES
+			(1, 1, 'DVD', '', '{"ripped":true}'), (1, 1, 'VHS', 'Worn', '{"ripped":false}'),
+			(1, 1, 'Other', 'Big', '{}'), (1, 1, NULL, '', '{"ripped":false}'),
+			(2, 1, 'DVD', '', '{"ripped":true}')`,
+		`INSERT INTO wants (item_id, household_id, format, note) VALUES
+			(1, 1, 'DVD', 'Boxed'), (1, 1, '', ''), (2, 1, '4K', '')`,
+	} {
+		_, err := old.ExecContext(ctx, stmt)
+		assert.NoError(t, err, stmt)
+	}
+	assert.NoError(t, old.Close())
+
+	database, err := store.Open(ctx, path)
+	assert.NoError(t, err)
+	t.Cleanup(func() { _ = database.Close() })
+	list := func(query string) []string {
+		rows, err := database.QueryContext(ctx, query)
+		assert.NoError(t, err)
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var row string
+			assert.NoError(t, rows.Scan(&row))
+			out = append(out, row)
+		}
+		assert.NoError(t, rows.Err())
+		return out
+	}
+	assert.Equal(t, []string{"-|DVD|{}", "-|VHS, Worn|{}", "-|Big|{}", "-||{}", `DVD||{"ripped":true}`},
+		list(`SELECT coalesce(format, '-') || '|' || notes || '|' || details FROM copies ORDER BY id`))
+	assert.Equal(t, []string{"|DVD, Boxed", "|", "4K|"}, list(`SELECT format || '|' || note FROM wants ORDER BY id`))
+}

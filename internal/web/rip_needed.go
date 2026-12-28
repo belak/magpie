@@ -90,7 +90,15 @@ func ripCandidates(view catalog.ItemView, kind catalog.Kind, householdID, done i
 }
 
 func (s *server) ripNeededPage(w http.ResponseWriter, r *http.Request) {
+	// Kinds that don't track ripping aren't in the filter.
+	kinds := slices.DeleteFunc(slices.Clone(s.cfg.Kinds.All()), func(k catalog.Kind) bool {
+		_, applies := k.Ripped(nil)
+		return !applies
+	})
 	filter, done := s.kindFilter(r), parseID(r.URL.Query().Get("done"))
+	if !slices.ContainsFunc(kinds, func(k catalog.Kind) bool { return k.Name() == filter }) {
+		filter = ""
+	}
 	householdID := viewerFrom(r.Context()).Household.ID
 	var candidates []ripCandidate
 	err := s.eachItem(r, catalog.SearchQuery{Kind: filter, HouseholdID: householdID, Show: catalog.ShowOwned},
@@ -106,7 +114,7 @@ func (s *server) ripNeededPage(w http.ResponseWriter, r *http.Request) {
 		c.Filter = filter
 		c.Saved = c.CopyID == done && !c.Ripped
 	}
-	s.render(w, r, http.StatusOK, s.page(r, ripNeededTitle, ripList(candidates, s.cfg.Kinds.All(), filter)))
+	s.render(w, r, http.StatusOK, s.page(r, ripNeededTitle, ripList(candidates, kinds, filter)))
 }
 
 // respondRip shows a copy's row as it is now. change marks what just

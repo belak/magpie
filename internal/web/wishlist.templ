@@ -33,18 +33,20 @@ templ wishFields(d wishFormData) {
 }
 
 templ wishFormat(formats []string, format, formatError string) {
-	<div class="field">
-		<label>
-			Format
-			<select name="want_format">
-				<option value="">Any format</option>
-				for _, f := range formats {
-					<option value={ f } selected?={ f == format }>{ f }</option>
-				}
-			</select>
-		</label>
-		@ui.FieldError(formatError)
-	</div>
+	if len(formats) > 0 {
+		<div class="field">
+			<label>
+				Format
+				<select name="want_format">
+					<option value="">Any format</option>
+					for _, f := range formats {
+						<option value={ f } selected?={ f == format }>{ f }</option>
+					}
+				</select>
+			</label>
+			@ui.FieldError(formatError)
+		</div>
+	}
 }
 
 templ wishNote(note string) {
