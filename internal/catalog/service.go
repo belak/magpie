@@ -477,12 +477,14 @@ type FormatSource int
 const (
 	FormatUnset FormatSource = iota
 	FormatWished
+	FormatSameShow
 	FormatLastUsed
 )
 
 // StartFormat is the format a household most likely wants for a new copy or
-// wish: the one it wished for on the item, else the last it used for the
-// kind. itemID is 0 for a new item.
+// wish: the one it wished for on the item, else its newest copy's of a show
+// with seasons, else the last it used for the kind. itemID is 0 for a new
+// item.
 func (s *Service) StartFormat(ctx context.Context, householdID int64, kind string, itemID int64) (string, FormatSource, error) {
 	q := db.New(s.db)
 	if itemID != 0 {
@@ -493,6 +495,19 @@ func (s *Service) StartFormat(ctx context.Context, householdID int64, kind strin
 		for _, w := range slices.Backward(wants) {
 			if w.HouseholdID == householdID && w.Format != "" {
 				return w.Format, FormatWished, nil
+			}
+		}
+	}
+	if k, err := s.kind(kind); err != nil {
+		return "", FormatUnset, err
+	} else if itemID != 0 && k.Seasonal() {
+		copies, err := q.ListCopiesForItem(ctx, itemID)
+		if err != nil {
+			return "", FormatUnset, fmt.Errorf("list copies: %w", err)
+		}
+		for _, c := range slices.Backward(copies) {
+			if c.HouseholdID == householdID && c.Format != nil && *c.Format != "" {
+				return *c.Format, FormatSameShow, nil
 			}
 		}
 	}

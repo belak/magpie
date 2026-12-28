@@ -836,6 +836,8 @@ func sourceText(source catalog.FormatSource) string {
 	switch source {
 	case catalog.FormatWished:
 		return "on your wishlist"
+	case catalog.FormatSameShow:
+		return "same as your copies"
 	case catalog.FormatLastUsed:
 		return "last used"
 	}

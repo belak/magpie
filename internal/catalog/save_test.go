@@ -238,3 +238,32 @@ func TestItemsByExternalIDs(t *testing.T) {
 	assert.Equal(t, item.ID, got["movie/603"].Item.ID)
 	assert.Equal(t, 1, len(got["movie/603"].Copies))
 }
+
+func TestStartFormatSameShow(t *testing.T) {
+	svc, h := newService(t)
+	other, err := svc.CreateHousehold(t.Context(), "Cedar")
+	assert.NoError(t, err)
+	show, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "tv", Title: "Columbo"},
+		[]catalog.CopyInput{
+			{HouseholdID: h.ID, Format: "VHS", Details: season("1")},
+			{HouseholdID: h.ID, Format: "DVD", Details: season("2")},
+			{HouseholdID: h.ID, Details: season("3")}, // names no format
+			{HouseholdID: other.ID, Format: "4K", Details: season("4")},
+		}, nil)
+	assert.NoError(t, err)
+	_, err = svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "tv", Title: "House"},
+		[]catalog.CopyInput{{HouseholdID: h.ID, Format: "Digital", Details: season("1")}}, nil)
+	assert.NoError(t, err)
+
+	check := func(want string, from catalog.FormatSource) {
+		t.Helper()
+		format, source, err := svc.StartFormat(t.Context(), h.ID, "tv", show.ID)
+		assert.NoError(t, err)
+		assert.Equal(t, want, format)
+		assert.Equal(t, from, source)
+	}
+	check("DVD", catalog.FormatSameShow)
+	_, err = svc.AddWant(t.Context(), show.ID, catalog.WantInput{HouseholdID: h.ID, Format: "Blu-ray", Details: season("5")})
+	assert.NoError(t, err)
+	check("Blu-ray", catalog.FormatWished)
+}
