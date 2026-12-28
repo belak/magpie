@@ -55,11 +55,9 @@ Color always means something:
 - Red: errors and destructive actions.
 - Yellow: import notes that need review.
 - Green: "ripped" in the item page's copies table.
+- Magenta: on your wishlist.
 - The remaining Modus accents are unassigned. Claim one here before using
   it.
-
-On the results list, a dashed chip marks wishlist entries, like the
-dashed Wishlist panel on the item page.
 
 Text on a blue or red button uses the page background color, so it's white
 in light mode and black in dark mode.
@@ -102,20 +100,27 @@ uppercase with a little letter spacing.
 
 The item list on the home page is a panel of rows. Each row is one link:
 
-- Show Wishlisted at most once per result. Leave copy, season, and
-  wishlist note details to the item page.
-- Keep distinct formats in the dim meta line, after the artist and year
-  for music or the year and kind for other items. Show Not owned when
-  there are no copies in the selected household scope.
-- On wider screens, the chips sit to the right of the title. On narrow
-  screens, move the chips under the title and let it use two lines.
+- Under the title, a dim line has the artist and year for music, or the
+  year and kind for other items.
+- Then a line for each household with a copy, yours first: "Yours: DVD
+  S1-2, not ripped: S2", "Cedar: Blu-ray". Yours is in the text color and
+  the rest are dim, so another household's copy doesn't look like yours.
+  Only yours says what isn't ripped. Show Not owned when nobody has one.
+- Last, what you want, in magenta: "You want: Blu-ray". Another
+  household's wishes show only when it's selected, or when Show is
+  Wishlisted for Everyone. Leave notes to the item page.
+- These lines don't change with the filters, which only pick the rows.
 
-The filters above the list are Kind, Household, and Show. The wishlist
-chip and formats reflect the selected household or Everyone. Owned
-matches items with at least one copy in that scope. On narrow screens,
-Show takes its own row. When filters leave no results, Clear filters is
-the main action and keeps the search text. Adding from that state keeps
-the selected kind.
+The filters above the list are Kind, Household, and Show. Owned matches
+items with at least one copy in the selected household, or in any when
+it's Everyone. Everything includes the selected household's wishes. When
+filters leave no results, Clear filters is the main action and keeps the
+search text.
+
+Matches the filters left out go in a second panel, "Hidden by your
+filters", with the reason in place of the household lines: "Cedar owns
+this; you don't". It lists at most 10. With search text, the last row is
+always Add “<search text>”, which keeps the selected kind.
 
 Rip Needed lives under Tools. It lists unripped copies for your household.
 Edit copy opens the copy form inline or on a full page. Saving returns to

@@ -6,20 +6,24 @@ import (
 	"github.com/belak/magpie/internal/catalog"
 )
 
-// householdGroups groups only one household's copies and wishlist entries.
-func householdGroups(view catalog.ItemView, kind catalog.Kind, householdID int64) []catalog.Group {
-	var copies []catalog.Copy
+// householdHoldings picks out one household's copies and wishlist entries.
+func householdHoldings(view catalog.ItemView, householdID int64) (copies []catalog.Copy, wants []catalog.Want) {
 	for _, c := range view.Copies {
 		if c.HouseholdID == householdID {
 			copies = append(copies, c)
 		}
 	}
-	var wants []catalog.Want
 	for _, w := range view.Wants {
 		if w.HouseholdID == householdID {
 			wants = append(wants, w)
 		}
 	}
+	return copies, wants
+}
+
+// householdGroups groups only one household's copies and wishlist entries.
+func householdGroups(view catalog.ItemView, kind catalog.Kind, householdID int64) []catalog.Group {
+	copies, wants := householdHoldings(view, householdID)
 	return kind.Groups(view.Item, copies, wants)
 }
 

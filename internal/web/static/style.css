@@ -16,6 +16,7 @@
   --modus-red: #a60000;
   --modus-green: #006800;
   --modus-yellow: #6f5500;
+  --modus-magenta: #721045;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -31,6 +32,7 @@
     --modus-red: #ff5f59;
     --modus-green: #44bc44;
     --modus-yellow: #d0bc00;
+    --modus-magenta: #feacd0;
   }
 }
 
@@ -48,6 +50,7 @@
   --color-danger: var(--modus-red);
   --color-success: var(--modus-green);
   --color-warning: var(--modus-yellow);
+  --color-wish: var(--modus-magenta);
 
   --space: 0.75rem;
   --radius-panel: 6px;
@@ -654,32 +657,18 @@ form[role="search"] ::placeholder {
   column-gap: var(--space);
 }
 
-/* Status chips sit beside titles when there is room, below them when narrow. */
-.row-line {
-  display: flex;
-  gap: 0.8rem;
-  align-items: baseline;
-  justify-content: space-between;
-}
-
-.row-line + .row-line {
-  font-size: 0.85rem;
-}
-
+/* A result: its title, then a line per household. */
 .row-main {
-  flex: 1 1 0;
-  min-width: 40%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
-.row-status {
-  display: flex;
-  flex: 0 1 auto;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 0.25rem 0.35rem;
+.row-line {
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.row-line.wish {
+  color: var(--color-wish);
 }
 
 @media (max-width: 30rem) {
@@ -720,39 +709,6 @@ form[role="search"] ::placeholder {
     background-position: right 0.45rem center;
     text-overflow: ellipsis;
   }
-
-  .row-line {
-    display: block;
-  }
-
-  .row-main {
-    display: block;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  strong.row-main {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-  }
-
-  .row-status {
-    justify-content: flex-start;
-  }
-}
-
-/* Search status chips use the same cues as the item detail. */
-.tag {
-  display: inline-block;
-  padding: 0 0.3rem;
-  border: 1px solid var(--color-border);
-  font-size: 0.8rem;
-  white-space: nowrap;
-}
-
-.tag.wishlisted {
-  border-style: dashed;
 }
 
 /* Text only screen readers get. */

@@ -19,7 +19,9 @@ func TestMatchExpr(t *testing.T) {
 		"harry pot":         `"harry"* AND "pot"*`,
 		"007: Skyfall":      `"007"* AND "skyfall"*`,
 		`say "hi"`:          `"say"* AND "hi"*`,
-		"Christie's":        `"christie"* AND "s"*`,
+		"Christie's":        `"christies"*`,
+		"ocean’s":           `"oceans"*`,
+		"fast & furious":    `"fast"* AND "furious"*`,
 		"rock AND roll NOT": `"rock"* AND "and"* AND "roll"* AND "not"*`,
 		"*(-)":              "",
 	}
@@ -34,7 +36,7 @@ func addItem(t *testing.T, database *sql.DB, kind, title, sortTitle string) int6
 		Kind: kind, Title: title, SortTitle: sortTitle, Details: "{}",
 	})
 	assert.NoError(t, err)
-	assert.NoError(t, store.IndexItem(t.Context(), database, item.ID, title))
+	assert.NoError(t, store.IndexItem(t.Context(), database, item.ID, store.SearchText{Titles: []string{title}}))
 	return item.ID
 }
 
@@ -42,11 +44,11 @@ func TestSearchPunctuation(t *testing.T) {
 	database := storetest.Open(t)
 	addItem(t, database, "movie", "007: Skyfall", "007: Skyfall")
 	for _, q := range []string{`"`, `*`, `(`, `AND`, `-`, `007:`, `'`} {
-		_, err := store.SearchItemIDs(t.Context(), database,
+		_, _, err := store.SearchItemIDs(t.Context(), database,
 			store.SearchFilter{Text: q, Limit: 10})
 		assert.NoError(t, err, q)
 	}
-	ids, err := store.SearchItemIDs(t.Context(), database,
+	ids, _, err := store.SearchItemIDs(t.Context(), database,
 		store.SearchFilter{Text: "007:", Limit: 10})
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(ids))
@@ -69,20 +71,20 @@ func TestSearchFilters(t *testing.T) {
 	_, err = q.CreateCopy(t.Context(), db.CreateCopyParams{ItemID: album, HouseholdID: b.ID, Details: "{}"})
 	assert.NoError(t, err)
 
-	ids, err := store.SearchItemIDs(t.Context(), database, store.SearchFilter{Kind: "movie", Limit: 10})
+	ids, _, err := store.SearchItemIDs(t.Context(), database, store.SearchFilter{Kind: "movie", Limit: 10})
 	assert.NoError(t, err)
 	assert.Equal(t, []int64{firm, rocky}, ids)
 
-	ids, err = store.SearchItemIDs(t.Context(), database, store.SearchFilter{HouseholdID: a.ID, Limit: 10})
+	ids, _, err = store.SearchItemIDs(t.Context(), database, store.SearchFilter{HouseholdID: a.ID, Limit: 10})
 	assert.NoError(t, err)
 	assert.Equal(t, []int64{rocky}, ids)
 
-	ids, err = store.SearchItemIDs(t.Context(), database, store.SearchFilter{Limit: 10})
+	ids, _, err = store.SearchItemIDs(t.Context(), database, store.SearchFilter{Limit: 10})
 	assert.NoError(t, err)
 	assert.Equal(t, []int64{firm, rocky, album}, ids)
 
 	assert.NoError(t, store.UnindexItem(t.Context(), database, rocky))
-	ids, err = store.SearchItemIDs(t.Context(), database, store.SearchFilter{Text: "rocky", Limit: 10})
+	ids, _, err = store.SearchItemIDs(t.Context(), database, store.SearchFilter{Text: "rocky", Limit: 10})
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(ids))
 }
@@ -91,7 +93,7 @@ func TestSearchSortsCaseInsensitively(t *testing.T) {
 	database := storetest.Open(t)
 	zoo := addItem(t, database, "tv", "Zoo", "Zoo")
 	icarly := addItem(t, database, "tv", "iCarly", "iCarly")
-	ids, err := store.SearchItemIDs(t.Context(), database, store.SearchFilter{Limit: -1})
+	ids, _, err := store.SearchItemIDs(t.Context(), database, store.SearchFilter{Limit: -1})
 	assert.NoError(t, err)
 	assert.Equal(t, []int64{icarly, zoo}, ids)
 }
@@ -127,7 +129,7 @@ func TestSearchShow(t *testing.T) {
 	search := func(f store.SearchFilter) []int64 {
 		t.Helper()
 		f.Limit = 10
-		ids, err := store.SearchItemIDs(t.Context(), database, f)
+		ids, _, err := store.SearchItemIDs(t.Context(), database, f)
 		assert.NoError(t, err)
 		return ids
 	}
@@ -183,7 +185,7 @@ func TestSearchShowUpgrade(t *testing.T) {
 	upgrades := map[string][]string{"movie": {"DVD", "VHS"}, "tv": {"DVD", "VHS"}, "music": {"Cassette", "Digital"}}
 	search := func(household int64) []int64 {
 		t.Helper()
-		ids, err := store.SearchItemIDs(t.Context(), database, store.SearchFilter{
+		ids, _, err := store.SearchItemIDs(t.Context(), database, store.SearchFilter{
 			HouseholdID: household, Show: store.ShowUpgrade, Upgrades: upgrades, Limit: 10,
 		})
 		assert.NoError(t, err)
@@ -200,7 +202,7 @@ func TestSearchSortsNumbersByValue(t *testing.T) {
 	two := addItem(t, database, "movie", "Volume 2", "volume 2")
 	one := addItem(t, database, "movie", "Volume 1", "Volume 1")
 	for _, text := range []string{"", "volume"} {
-		ids, err := store.SearchItemIDs(t.Context(), database, store.SearchFilter{Text: text, Limit: 10})
+		ids, _, err := store.SearchItemIDs(t.Context(), database, store.SearchFilter{Text: text, Limit: 10})
 		assert.NoError(t, err)
 		assert.Equal(t, []int64{one, two, ten}, ids, "search text %q", text)
 	}

@@ -15,23 +15,28 @@ func cp(format string, ripped bool) catalog.Copy {
 	return catalog.Copy{Format: format, Details: raw}
 }
 
-func want(note string) catalog.Want {
-	return catalog.Want{Note: note, Details: json.RawMessage(`{}`)}
+func want(format string) catalog.Want {
+	return catalog.Want{Format: format, Details: json.RawMessage(`{}`)}
 }
 
 func TestDiscSummary(t *testing.T) {
 	upgrade := func(f string) bool { return f == "DVD" }
 	assert.Equal(t, []catalog.SummaryPart{{Text: "Blu-ray", Format: true}},
 		disc.Summary([]catalog.Copy{cp("Blu-ray", true)}, nil, upgrade))
-	// Each copy says whether it's ripped and worth upgrading.
+	// Copies in the same format count as ripped when one of them is.
+	assert.Equal(t, []catalog.SummaryPart{{Text: "DVD", Format: true, Upgrade: true}},
+		disc.Summary([]catalog.Copy{cp("DVD", false), cp("DVD", true)}, nil, upgrade))
+	assert.Equal(t, []catalog.SummaryPart{{Text: "4K"}},
+		disc.Summary(nil, []catalog.Want{want("4K"), want("4K")}, upgrade))
+	// Each format says whether it's ripped and worth upgrading.
 	assert.Equal(t, []catalog.SummaryPart{
 		{Text: "DVD", Format: true, Upgrade: true, NotRipped: "not ripped"},
 		{Text: "Blu-ray", Format: true},
 	}, disc.Summary([]catalog.Copy{cp("DVD", false), cp("Blu-ray", true)}, nil, upgrade))
-	assert.Equal(t, []catalog.SummaryPart{{Text: "DVD", Format: true, Upgrade: true}, {Text: "wishlist: Blu-ray"}},
+	assert.Equal(t, []catalog.SummaryPart{{Text: "DVD", Format: true, Upgrade: true}, {Text: "Blu-ray"}},
 		disc.Summary([]catalog.Copy{cp("DVD", true)}, []catalog.Want{want("Blu-ray")}, upgrade))
-	assert.Equal(t, []catalog.SummaryPart{{Text: "wishlist"}}, disc.Summary(nil, []catalog.Want{want("")}, upgrade))
-	assert.Equal(t, []catalog.SummaryPart{{Text: "Owned", Format: true, NotRipped: "not ripped"}},
+	assert.Equal(t, []catalog.SummaryPart{{Text: "Any format"}}, disc.Summary(nil, []catalog.Want{want("")}, upgrade))
+	assert.Equal(t, []catalog.SummaryPart{{Text: "No format", Format: true, NotRipped: "not ripped"}},
 		disc.Summary([]catalog.Copy{cp("", false)}, nil, upgrade))
 	assert.Zero(t, disc.Summary(nil, nil, upgrade))
 }

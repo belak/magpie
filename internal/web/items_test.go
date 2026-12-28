@@ -3,6 +3,7 @@ package web_test
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"strings"
 	"testing"
@@ -25,8 +26,7 @@ func TestSearchShowsSummary(t *testing.T) {
 
 	body := get(srv, "/?q=skyfall", "sub-kaleb").Body.String()
 	assert.Contains(t, body, "007: Skyfall")
-	assert.Contains(t, body, `Movie · Blu-ray</span>`)
-	assert.NotContains(t, body, `class="row-status"`)
+	assert.Contains(t, body, "Yours: Blu-ray</div>")
 	// The whole row links to the item.
 	assert.Contains(t, body, `<a class="result item-row" href="/items/1">`)
 	assert.NotContains(t, body, "Rocky IV")
@@ -40,7 +40,10 @@ func TestSearchShowsSummary(t *testing.T) {
 	rocky := get(srv, "/?q=rocky", "sub-kaleb").Body.String()
 	assert.NotContains(t, rocky, `Rip Needed`)
 	assert.NotContains(t, rocky, `value="unripped"`)
-	assert.Contains(t, rocky, `Movie · DVD</span>`)
+	// Dan's copy doesn't look like yours, and its ripping isn't your concern.
+	assert.Contains(t, rocky, "Dan: DVD</div>")
+	assert.NotContains(t, rocky, "Yours:")
+	assert.NotContains(t, rocky, "not ripped")
 	assert.Contains(t, rocky, `<a href="/tools">Tools</a>`)
 	assert.NotContains(t, rocky, `href="/upgrades"`)
 	assert.NotContains(t, rocky, `value="upgrade"`)
@@ -97,24 +100,126 @@ func TestSearchFilterNothingHere(t *testing.T) {
 
 	body = get(srv, "/?q=Romanza&kind=music&show=wishlist", "sub-kaleb").Body.String()
 	assert.Contains(t, body, `class="button primary" href="/?q=Romanza">Clear filters</a>`)
-	assert.Contains(t, body, `class="button" href="/items/new?kind=music&amp;title=Romanza"`)
+	assert.Contains(t, body, `href="/items/new?kind=music&amp;title=Romanza"`)
 }
 
-func TestSearchShowsWishlistedOnceForMultipleSeasons(t *testing.T) {
+func TestSearchShowsWhoHasWhat(t *testing.T) {
 	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	item := tvItem(t, svc, "[1,2,3]", season(1, 1), season(1, 2))
-	for _, n := range []int{2, 3} {
+	cedar, err := svc.CreateHousehold(t.Context(), "Cedar")
+	assert.NoError(t, err)
+	_, err = svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Gladiator"},
+		[]catalog.CopyInput{{HouseholdID: cedar.ID, Format: "Blu-ray"}, {HouseholdID: 1, Format: "DVD"}},
+		[]catalog.WantInput{{HouseholdID: 1, Format: "Blu-ray"}, {HouseholdID: cedar.ID, Format: "4K"}})
+	assert.NoError(t, err)
+
+	body := getHTMX(srv, "/?q=gladiator", "sub-kaleb").Body.String()
+	yours := strings.Index(body, "Yours: DVD, not ripped</div>")
+	theirs := strings.Index(body, "Cedar: Blu-ray</div>")
+	wish := strings.Index(body, "You want: Blu-ray</div>")
+	assert.True(t, 0 < yours && yours < theirs && theirs < wish, body)
+	assert.NotContains(t, body, "Not owned")
+	// Another household's wishes only matter when the filters ask for them.
+	assert.NotContains(t, body, "4K")
+	for _, filter := range []string{"show=wishlist", "household=2"} {
+		assert.Contains(t, getHTMX(srv, "/?"+filter, "sub-kaleb").Body.String(), "Cedar wants: 4K</div>", filter)
+	}
+}
+
+func TestSearchShowsSeasons(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	ripped := season(1, 1)
+	ripped.Details = json.RawMessage(`{"season":1,"ripped":true}`)
+	item := tvItem(t, svc, "[1,2,3,4]", ripped, season(1, 2))
+	for _, n := range []int{3, 4} {
 		_, err := svc.AddWant(t.Context(), item.ID, catalog.WantInput{
-			HouseholdID: 1, Details: json.RawMessage(fmt.Sprintf(`{"season":%d}`, n)),
+			HouseholdID: 1, Format: "DVD", Details: json.RawMessage(fmt.Sprintf(`{"season":%d}`, n)),
 		})
 		assert.NoError(t, err)
 	}
 	body := getHTMX(srv, "/", "sub-kaleb").Body.String()
-	assert.Equal(t, 1, strings.Count(body, `<span class="tag wishlisted">Wishlisted</span>`))
-	assert.Contains(t, body, `TV · Blu-ray</span>`)
-	assert.NotContains(t, body, "S1")
-	assert.NotContains(t, body, "S2")
-	assert.NotContains(t, body, "S3")
+	assert.Contains(t, body, "Yours: Blu-ray S1-2, not ripped: S2</div>")
+	assert.Contains(t, body, "You want: DVD S3-4</div>")
+}
+
+func TestSearchAddIsLast(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Gladiator"}, nil, nil)
+	assert.NoError(t, err)
+	for _, path := range []string{"/?q=gladiator", "/?q=gladiator&household=1", "/?q=zardoz"} {
+		body := getHTMX(srv, path, "sub-kaleb").Body.String()
+		add := strings.Index(body, `href="/items/new?title=`)
+		assert.True(t, add > strings.LastIndex(body, `href="/items/1"`), path)
+		assert.Equal(t, 1, strings.Count(body, "/items/new"), path)
+	}
+	assert.NotContains(t, getHTMX(srv, "/", "sub-kaleb").Body.String(), "/items/new")
+}
+
+func TestSearchListsHiddenMatches(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	cedar, err := svc.CreateHousehold(t.Context(), "Cedar")
+	assert.NoError(t, err)
+	birch, err := svc.CreateHousehold(t.Context(), "Birch")
+	assert.NoError(t, err)
+	add := func(title string, households ...int64) {
+		t.Helper()
+		var copies []catalog.CopyInput
+		for _, id := range households {
+			copies = append(copies, catalog.CopyInput{HouseholdID: id, Format: "DVD"})
+		}
+		_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: title}, copies, nil)
+		assert.NoError(t, err)
+	}
+	add("Mine", 1)
+	add("Theirs", cedar.ID)
+	add("Shared", 1, cedar.ID)
+	add("Others", birch.ID, cedar.ID)
+	add("Loose")
+
+	for _, tt := range []struct{ query, reason string }{
+		{"q=theirs&household=1", "Cedar owns this; you don't"},
+		{"q=theirs&household=1&show=owned", "Cedar owns this; you don't"},
+		{"q=others&household=1", "Birch and Cedar own this; you don't"},
+		{"q=mine&household=2", "You own this; Cedar doesn't"},
+		{"q=loose&household=1", "Nobody owns this"},
+		{"q=loose&show=owned", "Nobody owns this"},
+		{"q=shared&show=unowned", "You and Cedar own this"},
+		{"q=mine&household=1&show=unowned", "You own this"},
+		{"q=mine&show=wishlist", "Not on anyone's wishlist"},
+		{"q=mine&household=1&show=wishlist", "Not on your wishlist"},
+		{"q=mine&household=2&show=wishlist", "Not on Cedar's wishlist"},
+		{"q=mine&kind=tv", "Filed under Movie"},
+	} {
+		body := html.UnescapeString(getHTMX(srv, "/?"+tt.query, "sub-kaleb").Body.String())
+		assert.Contains(t, body, "Hidden by your filters", tt.query)
+		assert.Contains(t, body, ">"+tt.reason+"</div>", tt.query)
+	}
+	for _, query := range []string{"q=theirs", "q=mine&household=1", "household=1", "q=zardoz&household=1"} {
+		assert.NotContains(t, getHTMX(srv, "/?"+query, "sub-kaleb").Body.String(), "Hidden by your filters", query)
+	}
+	// An unknown household is no filter, as the form shows.
+	assert.Contains(t, getHTMX(srv, "/?q=theirs&household=99", "sub-kaleb").Body.String(), "Cedar: DVD")
+}
+
+func TestSearchCapsHiddenMatches(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	for i := range 12 {
+		_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: fmt.Sprintf("Movie %02d", i)}, nil, nil)
+		assert.NoError(t, err)
+	}
+	body := getHTMX(srv, "/?q=movie&household=1", "sub-kaleb").Body.String()
+	assert.Equal(t, 10, strings.Count(body, "Nobody owns this"))
+	assert.Contains(t, body, "Clear filters to see more.")
+}
+
+func TestSearchPutsExactTitleFirst(t *testing.T) {
+	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	for title, sort := range map[string]string{"Alien Nation": "1", "Aliens": "2", "Alien": "3"} {
+		_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: title, SortTitle: sort}, nil, nil)
+		assert.NoError(t, err)
+	}
+	body := getHTMX(srv, "/?q=alien", "sub-kaleb").Body.String()
+	assert.True(t, strings.Index(body, ">Alien<") < strings.Index(body, ">Alien Nation<"), body)
+	assert.True(t, strings.Index(body, ">Alien Nation<") < strings.Index(body, ">Aliens<"), body)
 }
 
 func TestSearchShowsByline(t *testing.T) {
@@ -262,26 +367,4 @@ func TestSearchShow(t *testing.T) {
 	// An unknown value shows everything.
 	assert.Equal(t, []string{"Alien", "Brazil", "Dune", "Eraserhead"}, titles("/?show=bogus"))
 	assert.Contains(t, get(srv, "/?show=owned", "sub-kaleb").Body.String(), `<option value="owned" selected>Owned</option>`)
-}
-
-func TestSearchWishlistedRespectsHousehold(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	dan, err := svc.CreateHousehold(t.Context(), "Dan")
-	assert.NoError(t, err)
-	item := tvItem(t, svc, "[1,2]", catalog.CopyInput{
-		HouseholdID: 1, Format: "Blu-ray", Details: json.RawMessage(`{"season":1,"ripped":true}`),
-	})
-	_, err = svc.AddCopy(t.Context(), item.ID, catalog.CopyInput{
-		HouseholdID: dan.ID, Format: "Blu-ray", Details: json.RawMessage(`{"season":2}`),
-	})
-	assert.NoError(t, err)
-	_, err = svc.AddWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: dan.ID, Note: "4K"})
-	assert.NoError(t, err)
-
-	body := getHTMX(srv, "/", "sub-kaleb").Body.String()
-	assert.Contains(t, body, `<span class="tag wishlisted">Wishlisted</span>`)
-	assert.NotContains(t, body, "4K")
-	body = getHTMX(srv, "/?household=1", "sub-kaleb").Body.String()
-	assert.Contains(t, body, "Downton Abbey")
-	assert.NotContains(t, body, `class="row-status"`)
 }

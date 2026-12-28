@@ -3,6 +3,7 @@
 package disc
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 
@@ -45,29 +46,33 @@ func ValidateEmpty(raw json.RawMessage) (json.RawMessage, error) {
 	return json.RawMessage(`{}`), nil
 }
 
-// Summary describes copies and wishlist entries: a part per copy, then
-// a part per wishlist note. upgrade says which formats are worth
-// upgrading.
+// Summary describes copies and wishlist entries: a part per format owned,
+// then a part per format wanted. upgrade says which formats are worth
+// upgrading. A format is ripped when any copy in it is.
 func Summary(copies []catalog.Copy, wants []catalog.Want, upgrade func(string) bool) []catalog.SummaryPart {
 	var parts []catalog.SummaryPart
+	owned := map[string]int{} // format to its index in parts
 	for _, c := range copies {
-		format := c.Format
-		if format == "" {
-			format = "Owned"
+		i, ok := owned[c.Format]
+		if !ok {
+			i = len(parts)
+			owned[c.Format] = i
+			parts = append(parts, catalog.SummaryPart{
+				Text: cmp.Or(c.Format, "No format"), Format: true,
+				Upgrade: upgrade(c.Format), NotRipped: "not ripped",
+			})
 		}
-		part := catalog.SummaryPart{Text: format, Format: true, Upgrade: upgrade(c.Format)}
 		var d CopyDetails
-		if json.Unmarshal(c.Details, &d) != nil || !d.Ripped {
-			part.NotRipped = "not ripped"
+		if json.Unmarshal(c.Details, &d) == nil && d.Ripped {
+			parts[i].NotRipped = ""
 		}
-		parts = append(parts, part)
 	}
+	var wanted []string
 	for _, w := range wants {
-		text := "wishlist"
-		if w.Note != "" {
-			text += ": " + w.Note
+		if !slices.Contains(wanted, w.Format) {
+			wanted = append(wanted, w.Format)
+			parts = append(parts, catalog.SummaryPart{Text: cmp.Or(w.Format, "Any format")})
 		}
-		parts = append(parts, catalog.SummaryPart{Text: text})
 	}
 	return parts
 }

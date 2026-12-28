@@ -18,7 +18,7 @@ type Kind interface {
 	ValidateWant(raw json.RawMessage) (json.RawMessage, error)
 	SearchText(details json.RawMessage) []string
 	// Summary describes one household's copies and wants: a part per
-	// format owned, then wishlist notes.
+	// format owned, then one per format wanted.
 	Summary(item Item, copies []Copy, wants []Want) []SummaryPart
 	// WorthUpgrading reports whether a copy in format is one to replace
 	// with a better one, like a DVD of a movie.
@@ -35,9 +35,9 @@ type Kind interface {
 }
 
 // SummaryPart is one piece of a household's summary of an item: copies
-// in one format, with what still needs doing, or a wishlist note.
+// in one format, with what still needs doing, or a format it wants.
 type SummaryPart struct {
-	Text      string // "DVD", "Blu-ray S1-3", "wishlist: Blu-ray"
+	Text      string // "DVD", "Blu-ray S1-3", "Any format, all seasons"
 	Format    bool   // Text names copies in one format
 	Upgrade   bool   // the format is worth upgrading
 	NotRipped string // what of those copies isn't ripped: "not ripped", "not ripped: S3"

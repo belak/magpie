@@ -66,7 +66,8 @@ type ItemExternalID struct {
 }
 
 type ItemsFt struct {
-	Text string
+	Text  string
+	Exact string
 }
 
 type User struct {

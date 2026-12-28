@@ -73,15 +73,9 @@ templ SearchResults(res searchResult) {
 					<p class="muted">Nothing matches these filters.</p>
 					<div class="button-stack">
 						<a class="button primary" href={ res.clearFiltersURL() }>Clear filters</a>
-						if res.Text != "" {
-							<a class="button" href={ newItemURL(res.Kind, res.Text) }>Add “{ res.Text }”</a>
-						}
 					</div>
 				} else if res.Text != "" {
 					<p class="muted">Nothing matches.</p>
-					<div class="button-stack">
-						<a class="button primary" href={ newItemURL("", res.Text) }>Add “{ res.Text }”</a>
-					</div>
 				} else {
 					<p class="muted">Nothing here.</p>
 					<div class="button-stack">
@@ -104,22 +98,42 @@ templ SearchResults(res searchResult) {
 				<div class="result muted">Showing the first { strconv.Itoa(len(res.Rows)) }. Narrow your search to see more.</div>
 			}
 		}
+		if len(res.Hidden) == 0 {
+			@addTextRow(res)
+		}
 	</section>
+	if len(res.Hidden) > 0 {
+		<section class="panel">
+			<header><span>Hidden by your filters</span></header>
+			for _, row := range res.Hidden {
+				@resultRowView(row)
+			}
+			if res.MoreHidden {
+				<a class="result" href={ res.clearFiltersURL() }>Clear filters to see more.</a>
+			}
+			@addTextRow(res)
+		</section>
+	}
+}
+
+// addTextRow offers the search text as a new title. It's always last, since
+// a match may not be the one being looked for.
+templ addTextRow(res searchResult) {
+	if res.Text != "" {
+		<a class="result" href={ newItemURL(res.Kind, res.Text) }><strong>Add “{ res.Text }”</strong></a>
+	}
 }
 
 templ resultRowView(row resultRow) {
 	<a class="result item-row" href={ itemURL(row.Item.ID, "") }>
-		<div class="row-line">
-			<strong class="row-main">{ row.Item.Title }</strong>
-			if row.Wishlisted {
-				<span class="row-status">
-					<span class="tag wishlisted">{ wishlistedLabel }</span>
-				</span>
-			}
-		</div>
-		<div class="row-line muted">
-			<span class="row-main">{ row.Meta }</span>
-		</div>
+		<strong class="row-main">{ row.Item.Title }</strong>
+		<div class="muted">{ row.Meta }</div>
+		for _, line := range row.Lines {
+			<div class={ "row-line", templ.KV("muted", line.Kind == lineOther), templ.KV("wish", line.Kind == lineWish) }>{ line.Text }</div>
+		}
+		if row.Reason != "" {
+			<div class="row-line">{ row.Reason }</div>
+		}
 	</a>
 }
 

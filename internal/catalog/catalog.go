@@ -70,6 +70,7 @@ type ItemView struct {
 	Item   Item
 	Copies []Copy
 	Wants  []Want
+	Exact  bool // from Search: the search text is the whole title
 }
 
 // ErrNotFound is returned when a requested row doesn't exist.

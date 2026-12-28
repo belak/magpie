@@ -13,46 +13,148 @@ import (
 	"github.com/belak/magpie/internal/natsort"
 )
 
-const wishlistedLabel = "Wishlisted"
-
-// resultRow summarizes copies and wishlist status in the household scope.
+// resultRow is one item in the results: who has it and who wants it, or
+// why the filters hid it.
 type resultRow struct {
-	Item       catalog.Item
-	Meta       string
-	Wishlisted bool
+	Item   catalog.Item
+	Meta   string
+	Lines  []resultLine
+	Reason string
 }
 
-func newResultRow(view catalog.ItemView, kind catalog.Kind, householdID int64) resultRow {
+// resultLine is one household's copies or wishes: "Yours: DVD, not ripped".
+type resultLine struct {
+	Text string
+	Kind resultLineKind
+}
+
+type resultLineKind int
+
+const (
+	lineOther resultLineKind = iota // another household's, or nobody's
+	lineYours                       // the viewer's copies
+	lineWish                        // the viewer's wishes
+)
+
+// newResultRow describes who has view, with the viewer's household first.
+// Another household's wishes are listed only when form asks for them.
+func newResultRow(view catalog.ItemView, kind catalog.Kind, form searchForm, viewerID int64) resultRow {
 	row := resultRow{Item: view.Item, Meta: metaLine(view.Item, kind)}
-	var owned bool
-	var formats []string
-	for _, c := range view.Copies {
-		if householdID != 0 && c.HouseholdID != householdID {
-			continue
+	var others, wishes []resultLine
+	for _, h := range form.Households {
+		copies, wants := householdHoldings(view, h.ID)
+		mine := h.ID == viewerID
+		if text := summaryText(kind.Summary(view.Item, copies, nil), mine); text != "" {
+			if mine {
+				row.Lines = append(row.Lines, resultLine{"Yours: " + text, lineYours})
+			} else {
+				others = append(others, resultLine{h.Name + ": " + text, lineOther})
+			}
 		}
-		owned = true
-		if c.Format != "" && !slices.Contains(formats, c.Format) {
-			formats = append(formats, c.Format)
+		text := summaryText(kind.Summary(view.Item, nil, wants), false)
+		switch {
+		case text == "":
+		case mine:
+			wishes = append([]resultLine{{"You want: " + text, lineWish}}, wishes...)
+		case form.HouseholdID == h.ID, form.HouseholdID == 0 && form.Show == catalog.ShowWishlist:
+			wishes = append(wishes, resultLine{h.Name + " wants: " + text, lineOther})
 		}
 	}
-	row.Wishlisted = slices.ContainsFunc(view.Wants, func(w catalog.Want) bool {
-		return householdID == 0 || w.HouseholdID == householdID
-	})
-	if !owned {
-		row.Meta += " · Not owned"
-	} else if len(formats) > 0 {
-		row.Meta += " · " + strings.Join(formats, ", ")
+	row.Lines = append(row.Lines, others...)
+	if len(view.Copies) == 0 {
+		row.Lines = append(row.Lines, resultLine{"Not owned", lineOther})
 	}
+	row.Lines = append(row.Lines, wishes...)
 	return row
+}
+
+// summaryText joins a summary, with what isn't ripped if ripping is set.
+func summaryText(parts []catalog.SummaryPart, ripping bool) string {
+	texts := make([]string, len(parts))
+	for i, p := range parts {
+		texts[i] = p.Text
+		if ripping && p.NotRipped != "" {
+			texts[i] += ", " + p.NotRipped
+		}
+	}
+	return strings.Join(texts, " · ")
+}
+
+// hiddenReason says which of form's filters left view out.
+func hiddenReason(view catalog.ItemView, kind catalog.Kind, form searchForm, viewerID int64) string {
+	if form.Kind != "" && form.Kind != view.Item.Kind {
+		return "Filed under " + kind.Label()
+	}
+
+	var selected string
+	var owners []string // everyone with a copy but the selected household
+	youOwn := false
+	for _, h := range form.Households {
+		copies, _ := householdHoldings(view, h.ID)
+		switch {
+		case h.ID == form.HouseholdID:
+			selected = h.Name
+		case len(copies) == 0:
+		case h.ID == viewerID:
+			youOwn = true
+		default:
+			owners = append(owners, h.Name)
+		}
+	}
+	mine := form.HouseholdID == viewerID
+
+	switch form.Show {
+	case catalog.ShowWishlist:
+		switch {
+		case form.HouseholdID == 0:
+			return "Not on anyone's wishlist"
+		case mine:
+			return "Not on your wishlist"
+		}
+		return "Not on " + selected + "'s wishlist"
+	case catalog.ShowUnowned:
+		switch {
+		case form.HouseholdID == 0:
+			return ownsText(youOwn, owners)
+		case mine:
+			return ownsText(true, nil)
+		}
+		return ownsText(false, []string{selected})
+	}
+	// Otherwise the selected household has no copy.
+	if !youOwn && len(owners) == 0 {
+		return "Nobody owns this"
+	}
+	if mine {
+		return ownsText(false, owners) + "; you don't"
+	}
+	return ownsText(youOwn, owners) + "; " + selected + " doesn't"
+}
+
+// ownsText is "You and Cedar own this".
+func ownsText(you bool, names []string) string {
+	if you {
+		names = append([]string{"You"}, names...)
+	}
+	verb := " own this"
+	if !you && len(names) == 1 {
+		verb = " owns this"
+	}
+	if last := len(names) - 1; last > 0 {
+		return strings.Join(names[:last], ", ") + " and " + names[last] + verb
+	}
+	return strings.Join(names, "") + verb
 }
 
 // searchResult is what the results list shows.
 type searchResult struct {
-	Rows      []resultRow
-	Truncated bool   // more matched than Rows holds
-	Text      string // the search text, offered as a title when nothing matches
-	Kind      string
-	Filtered  bool
+	Rows       []resultRow
+	Truncated  bool        // more matched than Rows holds
+	Hidden     []resultRow // text matches the filters left out
+	MoreHidden bool        // more were left out than Hidden holds
+	Text       string      // the search text, offered as a title to add
+	Kind       string
+	Filtered   bool
 }
 
 func (r searchResult) clearFiltersURL() templ.SafeURL {
@@ -65,6 +167,9 @@ func (r searchResult) clearFiltersURL() templ.SafeURL {
 // textSearchLimit caps text searches to the best matches, which are then
 // shown by sort title. Lists without search text show everything.
 const textSearchLimit = 50
+
+// hiddenLimit caps the matches listed as hidden by the filters.
+const hiddenLimit = 10
 
 type searchForm struct {
 	Text        string
@@ -84,7 +189,7 @@ type showChoice struct {
 // showChoices narrow the list by ownership or wishlist status.
 var showChoices = []showChoice{
 	{"", "Everything"},
-	{catalog.ShowWishlist, wishlistedLabel},
+	{catalog.ShowWishlist, "Wishlisted"},
 	{catalog.ShowOwned, "Owned"},
 	{catalog.ShowUnowned, "Not owned"},
 }
@@ -113,7 +218,11 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		Kinds:      s.cfg.Kinds.All(),
 		Households: households,
 	}
-	form.HouseholdID, _ = strconv.ParseInt(r.URL.Query().Get("household"), 10, 64)
+	// An unknown household is no filter, which is what the form shows.
+	id := parseID(r.URL.Query().Get("household"))
+	if slices.ContainsFunc(households, func(h catalog.Household) bool { return h.ID == id }) {
+		form.HouseholdID = id
+	}
 
 	res, err := s.search(r, form)
 	if err != nil {
@@ -131,38 +240,74 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) search(r *http.Request, form searchForm) (searchResult, error) {
-	q := catalog.SearchQuery{Text: form.Text, Kind: form.Kind, HouseholdID: form.HouseholdID, Show: form.Show}
-	if form.Text != "" {
-		q.Limit = textSearchLimit + 1
-	}
-	views, err := s.cfg.Catalog.Search(r.Context(), q)
-	if err != nil {
-		return searchResult{}, err
-	}
+	viewerID := viewerFrom(r.Context()).Household.ID
 	res := searchResult{
 		Text:     form.Text,
 		Kind:     form.Kind,
 		Filtered: form.Kind != "" || form.HouseholdID != 0 || form.Show != "",
 	}
-	if form.Text != "" && len(views) > textSearchLimit {
-		res.Truncated = true
-		views = views[:textSearchLimit]
-	}
+
+	q := catalog.SearchQuery{Text: form.Text, Kind: form.Kind, HouseholdID: form.HouseholdID, Show: form.Show}
+	limit := 0
 	if form.Text != "" {
-		// Sort after truncating so the cap still keeps the best matches.
+		limit = textSearchLimit
+	}
+	views, truncated, err := s.searchViews(r, q, limit)
+	if err != nil {
+		return searchResult{}, err
+	}
+	res.Truncated = truncated
+	for _, v := range views {
+		if kind, ok := s.cfg.Kinds.Get(v.Item.Kind); ok {
+			res.Rows = append(res.Rows, newResultRow(v, kind, form, viewerID))
+		}
+	}
+	if form.Text == "" || !res.Filtered {
+		return res, nil
+	}
+
+	q.Hidden = true
+	views, res.MoreHidden, err = s.searchViews(r, q, hiddenLimit)
+	if err != nil {
+		return searchResult{}, err
+	}
+	for _, v := range views {
+		if kind, ok := s.cfg.Kinds.Get(v.Item.Kind); ok {
+			res.Hidden = append(res.Hidden, resultRow{
+				Item: v.Item, Meta: metaLine(v.Item, kind), Reason: hiddenReason(v, kind, form, viewerID),
+			})
+		}
+	}
+	return res, nil
+}
+
+// searchViews runs q for at most limit items, or all of them when it's 0.
+// It keeps the best matches, but lists them by sort title after any exact
+// titles. truncated is whether there were more.
+func (s *server) searchViews(r *http.Request, q catalog.SearchQuery, limit int) (views []catalog.ItemView, truncated bool, err error) {
+	if limit > 0 {
+		q.Limit = limit + 1
+	}
+	views, err = s.cfg.Catalog.Search(r.Context(), q)
+	if err != nil {
+		return nil, false, err
+	}
+	if limit > 0 && len(views) > limit {
+		truncated = true
+		views = views[:limit]
+	}
+	if q.Text != "" {
 		slices.SortStableFunc(views, func(a, b catalog.ItemView) int {
+			if a.Exact != b.Exact {
+				if a.Exact {
+					return -1
+				}
+				return 1
+			}
 			return natsort.Compare(a.Item.SortTitle, b.Item.SortTitle)
 		})
 	}
-
-	for _, v := range views {
-		kind, ok := s.cfg.Kinds.Get(v.Item.Kind)
-		if !ok {
-			continue
-		}
-		res.Rows = append(res.Rows, newResultRow(v, kind, form.HouseholdID))
-	}
-	return res, nil
+	return views, truncated, nil
 }
 
 // metaLine describes an item under its title: its byline and year when it

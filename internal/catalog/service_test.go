@@ -3,7 +3,10 @@ package catalog_test
 import (
 	"encoding/json"
 	"errors"
+	"io/fs"
+	"path/filepath"
 	"testing"
+	"testing/fstest"
 
 	"github.com/alecthomas/assert/v2"
 
@@ -12,6 +15,8 @@ import (
 	"github.com/belak/magpie/internal/kind/music"
 	"github.com/belak/magpie/internal/kind/other"
 	"github.com/belak/magpie/internal/kind/tv"
+	"github.com/belak/magpie/internal/store"
+	"github.com/belak/magpie/internal/store/migrations"
 	"github.com/belak/magpie/internal/store/storetest"
 )
 
@@ -230,6 +235,135 @@ func TestSearchFindsArtistAndNotes(t *testing.T) {
 
 	assert.Equal(t, []string{"Swingin' the Campus"}, search(t, svc, "stout"))
 	assert.Equal(t, []string{"VeggieTales: Abe and the Amazing Promise"}, search(t, svc, "tomato sawyer"))
+}
+
+func TestSearchIgnoresPunctuationAndSpacing(t *testing.T) {
+	svc, _ := newService(t)
+	add := func(title string, year int64) {
+		t.Helper()
+		_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: title, Year: &year}, nil, nil)
+		assert.NoError(t, err)
+	}
+	add("Spider-Man: Far From Home", 2019)
+	add("WALL·E", 2008)
+	add("X-Men", 2000)
+	add("Ocean's Eleven", 2001)
+	add("Ocean’s Twelve", 2004)
+	add("Arrival", 2016)
+	add("The Arrival", 1996)
+	add("Fast & Furious", 2009)
+	add("S.W.A.T.", 2003)
+	add("Star Wars", 1977)
+
+	for _, tt := range []struct{ text, want string }{
+		{"spiderman", "Spider-Man: Far From Home"},
+		{"spider-man", "Spider-Man: Far From Home"},
+		{"spider man far", "Spider-Man: Far From Home"},
+		{"spiderman far", "Spider-Man: Far From Home"},
+		{"walle", "WALL·E"},
+		{"wall-e", "WALL·E"},
+		{"xmen", "X-Men"},
+		{"x men", "X-Men"},
+		{"oceans eleven", "Ocean's Eleven"},
+		{"ocean's eleven", "Ocean's Eleven"},
+		{"ocean’s eleven", "Ocean's Eleven"},
+		{"oceans twelve", "Ocean’s Twelve"},
+		{"Arrival 2016", "Arrival"},
+		{"fast and furious", "Fast & Furious"},
+		{"fast & furious", "Fast & Furious"},
+		{"swat", "S.W.A.T."},
+		{"starwars", "Star Wars"},
+	} {
+		assert.Equal(t, []string{tt.want}, search(t, svc, tt.text), tt.text)
+	}
+}
+
+func TestSearchPutsExactTitlesFirst(t *testing.T) {
+	svc, _ := newService(t)
+	for _, title := range []string{"Alien Nation", "Aliens", "The Alien", "Alien vs. Predator", "Pokémon", "Pokémon 2000"} {
+		addMovie(t, svc, title)
+	}
+	assert.Equal(t, "The Alien", search(t, svc, "alien")[0])
+	assert.Equal(t, "The Alien", search(t, svc, "the alien")[0])
+	assert.Equal(t, "Pokémon", search(t, svc, "pokemon")[0])
+
+	views, err := svc.Search(t.Context(), catalog.SearchQuery{Text: "alien"})
+	assert.NoError(t, err)
+	for i, v := range views {
+		assert.Equal(t, i == 0, v.Exact, v.Item.Title)
+	}
+}
+
+func TestSearchHouseholdIncludesWishes(t *testing.T) {
+	svc, h := newService(t)
+	cedar, err := svc.CreateHousehold(t.Context(), "Cedar")
+	assert.NoError(t, err)
+	_, err = svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Dune"}, nil,
+		[]catalog.WantInput{{HouseholdID: h.ID}})
+	assert.NoError(t, err)
+
+	for id, want := range map[int64]int{h.ID: 1, cedar.ID: 0} {
+		views, err := svc.Search(t.Context(), catalog.SearchQuery{HouseholdID: id})
+		assert.NoError(t, err)
+		assert.Equal(t, want, len(views))
+	}
+}
+
+func TestSearchHidden(t *testing.T) {
+	svc, h := newService(t)
+	_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Dune"},
+		[]catalog.CopyInput{{HouseholdID: h.ID}}, nil)
+	assert.NoError(t, err)
+	addMovie(t, svc, "Dune: Part Two")
+	addMovie(t, svc, "Alien")
+
+	views, err := svc.Search(t.Context(), catalog.SearchQuery{Text: "dune", HouseholdID: h.ID, Hidden: true})
+	assert.NoError(t, err)
+	assert.Equal(t, 1, len(views))
+	assert.Equal(t, "Dune: Part Two", views[0].Item.Title)
+}
+
+func TestIndexMissing(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "magpie.db")
+
+	// Build the database as it was before 0007 reset the search index.
+	before := fstest.MapFS{}
+	names, err := fs.Glob(migrations.FS, "*.sql")
+	assert.NoError(t, err)
+	for _, name := range names {
+		if name >= "0007" {
+			continue
+		}
+		data, err := fs.ReadFile(migrations.FS, name)
+		assert.NoError(t, err)
+		before[name] = &fstest.MapFile{Data: data}
+	}
+	old, err := store.OpenFS(ctx, path, before)
+	assert.NoError(t, err)
+	for _, stmt := range []string{
+		`INSERT INTO items (id, kind, title, sort_title) VALUES (1, 'movie', 'Spider-Man', 'Spider-Man')`,
+		`INSERT INTO items (id, kind, title, sort_title, details) VALUES (2, 'music', 'Back in Black', 'Back in Black', '{"artist":"AC/DC"}')`,
+		`INSERT INTO items_fts (rowid, text) VALUES (1, 'Spider-Man'), (2, 'Back in Black')`,
+	} {
+		_, err := old.ExecContext(ctx, stmt)
+		assert.NoError(t, err, stmt)
+	}
+	assert.NoError(t, old.Close())
+
+	database, err := store.Open(ctx, path)
+	assert.NoError(t, err)
+	t.Cleanup(func() { _ = database.Close() })
+	svc := catalog.NewService(database, catalog.NewRegistry(movie.New(), music.New()))
+	n, err := svc.IndexMissing(ctx)
+	assert.NoError(t, err)
+	assert.Equal(t, 2, n)
+	assert.Equal(t, []string{"Spider-Man"}, search(t, svc, "spiderman"))
+	assert.Equal(t, []string{"Back in Black"}, search(t, svc, "acdc"))
+
+	n, err = svc.IndexMissing(ctx)
+	assert.NoError(t, err)
+	assert.Equal(t, 0, n)
 }
 
 func TestSearchAfterUpdate(t *testing.T) {

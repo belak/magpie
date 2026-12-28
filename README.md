@@ -17,7 +17,15 @@ wishlist entries. On item pages and in the tools, members can add, edit,
 or remove only their own household's copies and wishlist entries. The
 catalog filter changes what you see, not where new copies or wishlist
 entries go. **Show → Owned** keeps only items with a copy in the selected
-household, or in any household when **Everyone** is selected.
+household, or in any household when **Everyone** is selected. With a
+household selected, **Everything** is what it owns or wants.
+
+Search ignores punctuation, accents, and most spacing, so "spiderman" finds
+*Spider-Man*, and a year narrows it down ("arrival 2016"). Exact titles come
+first. Each result says what your household has and hasn't ripped, what
+other households have, and what you want. Titles that match the search but
+not the filters are listed below the results with the reason, and the last
+row adds the search text as a new title.
 
 Under **Tools**, **Rip Needed** lists your household's unripped copies,
 including individual TV seasons. Edit a copy inline to mark it ripped

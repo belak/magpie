@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"sync"
 
 	"github.com/belak/x/httpx"
@@ -73,6 +74,11 @@ func newServeCommand(rootFlags *ff.FlagSet, root *rootConfig) *ff.Command {
 			}
 
 			svc := catalog.NewService(database, kinds)
+			if n, err := svc.IndexMissing(ctx); err != nil {
+				return fmt.Errorf("index items for search: %w", err)
+			} else if n > 0 {
+				logger.Info("indexed items for search", slogx.Int("items", n))
+			}
 
 			// Movies and music can be imported, when they have a lookup.
 			importLookups := map[string]catalog.Lookup{}

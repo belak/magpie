@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/belak/magpie/internal/store"
@@ -63,12 +64,13 @@ type SearchQuery struct {
 	Kind        string
 	HouseholdID int64
 	Show        string // "", ShowWishlist, ShowOwned, ShowUnowned, or ShowUpgrade
+	Hidden      bool   // match Text among what the other filters leave out
 	Limit       int    // 0 means no limit
 }
 
 // SearchQuery.Show values: what about the household (any household when
-// HouseholdID is 0) an item must have. "" is a copy, or anything when
-// there's no household.
+// HouseholdID is 0) an item must have. "" is a copy or a wishlist entry, or
+// anything when there's no household.
 const (
 	ShowWishlist = store.ShowWishlist // a wishlist entry
 	ShowOwned    = store.ShowOwned    // at least one copy
@@ -627,19 +629,24 @@ func (s *Service) DeleteWant(ctx context.Context, id, householdID int64) error {
 	return nil
 }
 
-// Search finds items by text, kind, and owning household.
+// Search finds items by text, kind, and household. With text, exact titles
+// come first, then the best matches.
 func (s *Service) Search(ctx context.Context, sq SearchQuery) ([]ItemView, error) {
 	if sq.Limit == 0 {
 		sq.Limit = -1 // SQLite: no limit
 	}
-	ids, err := store.SearchItemIDs(ctx, s.db, store.SearchFilter{
-		Text: sq.Text, Kind: sq.Kind, HouseholdID: sq.HouseholdID, Show: sq.Show, Limit: sq.Limit,
+	ids, exact, err := store.SearchItemIDs(ctx, s.db, store.SearchFilter{
+		Text: sq.Text, Kind: sq.Kind, HouseholdID: sq.HouseholdID, Show: sq.Show, Hidden: sq.Hidden, Limit: sq.Limit,
 		Upgrades: s.upgrades(),
 	})
 	if err != nil {
 		return nil, err
 	}
-	return s.views(ctx, ids)
+	views, err := s.views(ctx, ids)
+	for i := range views {
+		views[i].Exact = slices.Contains(ids[:exact], views[i].Item.ID)
+	}
+	return views, err
 }
 
 // upgrades lists each kind's formats worth upgrading.
@@ -762,8 +769,46 @@ func (s *Service) addWant(ctx context.Context, q *db.Queries, kind Kind, itemID 
 }
 
 func (s *Service) index(ctx context.Context, tx *sql.Tx, kind Kind, item Item) error {
-	text := append([]string{item.Title, item.SortTitle, item.Notes}, kind.SearchText(item.Details)...)
-	return store.IndexItem(ctx, tx, item.ID, strings.Join(text, "\n"))
+	text := store.SearchText{
+		Titles: []string{item.Title, item.SortTitle},
+		Other:  append([]string{item.Notes}, kind.SearchText(item.Details)...),
+	}
+	if item.Year != nil {
+		text.Year = strconv.FormatInt(*item.Year, 10)
+	}
+	return store.IndexItem(ctx, tx, item.ID, text)
+}
+
+// IndexMissing adds search text for items without any, as after a migration
+// that resets the index, and returns how many it added. Items of an unknown
+// kind are left alone.
+func (s *Service) IndexMissing(ctx context.Context) (int, error) {
+	n := 0
+	err := s.tx(ctx, func(tx *sql.Tx, q *db.Queries) error {
+		ids, err := store.UnindexedItemIDs(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			row, err := q.GetItem(ctx, id)
+			if err != nil {
+				return fmt.Errorf("get item: %w", err)
+			}
+			kind, ok := s.kinds.Get(row.Kind)
+			if !ok {
+				continue
+			}
+			if err := s.index(ctx, tx, kind, itemFromRow(row)); err != nil {
+				return err
+			}
+			n++
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 func (s *Service) tx(ctx context.Context, fn func(*sql.Tx, *db.Queries) error) error {

@@ -76,7 +76,7 @@ func texts(parts []catalog.SummaryPart) string {
 
 func TestSummary(t *testing.T) {
 	item, copies, wants := downton()
-	assert.Equal(t, "Blu-ray S1-3, S5-6 · DVD S4 · wishlist: S4",
+	assert.Equal(t, "Blu-ray S1-3, S5-6 · DVD S4 · Any format S4",
 		texts(tv.New().Summary(item, copies, wants)))
 	assert.Zero(t, tv.New().Summary(item, nil, nil))
 }
@@ -136,7 +136,15 @@ func TestValidateWant(t *testing.T) {
 func TestSummaryWishlist(t *testing.T) {
 	item, copies, _ := downton()
 	wants := []catalog.Want{{Details: json.RawMessage(`{"season":5}`)}, {Details: json.RawMessage(`{"season":4}`)}}
-	assert.Equal(t, "Blu-ray S1-3, S5-6 · DVD S4 · wishlist: S4-5",
+	assert.Equal(t, "Blu-ray S1-3, S5-6 · DVD S4 · Any format S4-5",
 		texts(tv.New().Summary(item, copies, wants)))
-	assert.Equal(t, "wishlist", texts(tv.New().Summary(item, nil, []catalog.Want{{Details: json.RawMessage(`{}`)}})))
+	wants = []catalog.Want{
+		{Format: "Blu-ray", Details: json.RawMessage(`{"season":2}`)},
+		{Details: json.RawMessage(`{}`)},
+		{Format: "Blu-ray", Details: json.RawMessage(`{"season":1}`)},
+		{Format: "4K", Details: json.RawMessage(`{}`)},
+	}
+	assert.Equal(t, "Blu-ray S1-2 · Any format, all seasons · 4K, all seasons", texts(tv.New().Summary(item, nil, wants)))
+	assert.Equal(t, "S1", texts(tv.New().Summary(item, []catalog.Copy{{Details: json.RawMessage(`{"season":1}`)}}, nil)))
+	assert.Equal(t, "Any format, all seasons", texts(tv.New().Summary(item, nil, []catalog.Want{{Details: json.RawMessage(`{}`)}})))
 }
