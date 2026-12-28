@@ -32,7 +32,8 @@ strip and `overflow: clip`.
   link on the right ("Add").
 - Focus outlines are inset (`outline-offset: -2px`) so clipping never hides
   them. Nothing inside a panel positions itself outside it; native selects
-  and dialogs are fine because they draw above the page.
+  and dialogs are fine because they draw above the page. A show's pinned
+  save bar isn't in a panel.
 
 Two variations, each with one meaning:
 
@@ -51,7 +52,7 @@ point at it.
 
 Color always means something:
 
-- Blue: links, the primary button, focus.
+- Blue: links, the primary button, a selected season, focus.
 - Red: errors and destructive actions.
 - Yellow: import notes that need review.
 - Green: "ripped" in the item page's copies table.
@@ -156,8 +157,8 @@ this when choosing posts a form; use plain links when it only navigates.
 
 ## Adding
 
-For every kind but TV, adding is two pages: a list of matches, then one
-page to set up the copy or wish.
+Adding is two pages: a list of matches, then one page to set up the copy
+or wish.
 
 - Each match is one link row, with the provider's page linked on the right.
   One already in the catalog says so, with the same household lines as the
@@ -175,9 +176,27 @@ page to set up the copy or wish.
 - Without scripts the Format row doesn't show the choice, since it can't
   follow it.
 
+A show's setup page adds a grid of seasons under Format:
+
+- Each season is a checkbox drawn as a tile, six to a row, with the format
+  you own under its number, "2 copies" for more than one, or "Want" in
+  magenta. Owned tiles have the alternate background, wanted ones a dashed
+  border, and selected ones a blue fill.
+- Above 12 seasons, tiles are seven to a row and marked ✓ for owned and ♡
+  for wanted.
+- All, Missing, and Range are plain links on the right of the grid's label.
+  Range is only for long shows. All three need scripts.
+- The save buttons are pinned to the bottom, under a line with the
+  selection, or what was just saved with Undo. They're disabled while
+  nothing is selected.
+- Saving stays on the page. Done, beside the title, goes to the home page.
+  It's Cancel until the show is in the catalog.
+- A show without a season count asks for it, with Show seasons as the only
+  main button.
+
 ## Lookup
 
-This is the TV and import form's lookup panel. Provider lookup is marked
+This is the import form's lookup panel. Provider lookup is marked
 optional and sits above the manual fields. Give the search field a "Title
 or link" prompt and explain that details can be entered below. A picked
 match is headed "From <provider>". It replaces details that were filled in,

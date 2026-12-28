@@ -28,14 +28,18 @@ other households have, and what you want. Titles that match the search but
 not the filters are listed below the results with the reason, and the last
 row adds the search text as a new title.
 
-To add a movie, album, or anything else but TV, pick its match, choose a
-format, and press **I own this** or **Wishlist it**. The format starts on
-the one you wished for, or the last one you used for that kind. A new copy
+To add something, pick its match, choose a format, and press **I own
+this** or **Wishlist it**. The format starts on the one you wished for,
+then the one your other copies of that show are in, then the last one you
+used for that kind. A new copy
 isn't ripped; change that on the item's page. The confirmation offers
 **Undo** for an hour, or until Magpie restarts. It reverses the whole save,
-including a title it created and any wishes it took off your wishlist. TV
-has a longer form that saves a show along with its copies and wishlist
-entries, one season each.
+including a title it created and any wishes it took off your wishlist.
+
+For TV, also pick the seasons. The page stays open after each save, so a
+set in mixed formats takes one save per format. **All**, then **Wishlist
+it**, saves one wish for the whole show. A show without a season count asks
+for it first, and saves it to the shared title.
 
 Under **Tools**, **Rip Needed** lists your household's unripped copies,
 including individual TV seasons. Edit a copy inline to mark it ripped
@@ -214,7 +218,7 @@ The add page looks titles up: movies and TV on
 [TMDB](https://www.themoviedb.org/), music on
 [MusicBrainz](https://musicbrainz.org/). Search by title, or paste a link
 to the exact movie, show, album, or pressing. Matches already in the
-catalog say who has them. On the TV and import forms, picking a match fills
+catalog say who has them. On the import form, picking a match fills
 in the details, replacing the search text and anything an earlier pick
 filled in, but not what you typed. If nothing matches, enter the title by
 hand; Magpie points out an item with the same title and year. The item
