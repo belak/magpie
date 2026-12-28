@@ -430,3 +430,48 @@ func TestShowByHandNamesake(t *testing.T) {
 	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	assert.Contains(t, rec.Body.String(), `href="/items/new/setup?format=DVD&amp;item=1&amp;note=&amp;season=2"`)
 }
+
+func TestStaleNewShowPage(t *testing.T) {
+	for _, tt := range []struct {
+		name, seasons, button string
+		code                  int
+		want                  []string
+	}{
+		{"fewer seasons", `[1,2,3,4]`, "copy", http.StatusUnprocessableEntity, []string{}},
+		{"more seasons", `[1,2,3,4,5,6,7]`, "wish", http.StatusSeeOther,
+			[]string{"want DVD 1", "want DVD 2", "want DVD 3", "want DVD 4", "want DVD 5", "want DVD 6"}},
+		{"no count", `[]`, "copy", http.StatusUnprocessableEntity, []string{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv, svc := lookupServer(t, fakeTMDB{})
+			form := setupValues(t, get(srv, pickRockford, kaleb).Body.String())
+			item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
+				Kind: "tv", Title: "The Rockford Files", Details: json.RawMessage(`{"seasons":` + tt.seasons + `}`),
+				External: &catalog.ExternalRef{Provider: "tmdb", ID: "tv/2390"},
+			}, nil, nil)
+			assert.NoError(t, err)
+
+			form["season"] = []string{"1", "2", "3", "4", "5", "6"}
+			form.Set("format", "DVD")
+			form.Set("save", tt.button)
+			rec := postForm(srv, "/items/new/setup", kaleb, form)
+			assert.Equal(t, tt.code, rec.Code)
+			assert.Equal(t, tt.want, holdings(t, svc, item.ID, 1))
+			if tt.code != http.StatusSeeOther {
+				assert.Contains(t, rec.Body.String(), `name="item" value="1"`)
+			}
+		})
+	}
+}
+
+func TestUndoLaterPassFromBackPage(t *testing.T) {
+	srv, svc := lookupServer(t, fakeTMDB{})
+	_, form := save(t, srv, pickRockford, "copy", url.Values{"season": {"1"}, "format": {"DVD"}})
+	form.Set("season", "2")
+	rec := postForm(srv, "/items/new/setup", kaleb, form)
+	rec = postForm(srv, "/items/new/undo", kaleb, savedID(t, rec.Header().Get("Location")))
+	page := get(srv, rec.Header().Get("Location"), kaleb).Body.String()
+	assert.Equal(t, "1", setupValues(t, page).Get("item"))
+	assert.Contains(t, tile(t, page, 1), "Season 1, DVD")
+	assert.Equal(t, []string{"DVD 1"}, holdings(t, svc, 1, 1))
+}

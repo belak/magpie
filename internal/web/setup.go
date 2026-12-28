@@ -88,16 +88,13 @@ func (s *server) setupPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		form := saved.Form
-		if saved.Saved.Created {
-			// The new title stays if a later save added to it.
-			switch _, err := s.cfg.Catalog.GetItem(r.Context(), saved.Saved.Item.ID); {
-			case err == nil:
-				form = maps.Clone(form)
-				form.Set("item", strconv.FormatInt(saved.Saved.Item.ID, 10))
-			case !errors.Is(err, catalog.ErrNotFound):
-				s.fail(w, r, err)
-				return
-			}
+		// Undo leaves the item if anything else was added to it.
+		switch _, err := s.cfg.Catalog.GetItem(r.Context(), saved.Saved.Item.ID); {
+		case err == nil:
+			form = withItem(form, saved.Saved.Item.ID)
+		case !errors.Is(err, catalog.ErrNotFound):
+			s.fail(w, r, err)
+			return
 		}
 		data, _, ok := s.readSetup(w, r, form)
 		if ok {
@@ -201,6 +198,13 @@ func (s *server) renderSetup(w http.ResponseWriter, r *http.Request, status int,
 	s.render(w, r, status, s.page(r, title, setupPageView(data)))
 }
 
+// withItem is form for adding to an existing item.
+func withItem(form url.Values, itemID int64) url.Values {
+	form = maps.Clone(form)
+	form.Set("item", strconv.FormatInt(itemID, 10))
+	return form
+}
+
 // readSetup reads a submitted setup form, into the page showing it and what
 // to save. Problems with the form's fields are in the page's Errors. Any
 // other gets a response, and ok is false.
@@ -222,6 +226,15 @@ func (s *server) readSetup(w http.ResponseWriter, r *http.Request, form url.Valu
 			data.External = &catalog.ExternalRef{Provider: provider, ID: id}
 			data.Match, data.MatchLookup = &catalog.Match{Provider: provider, ID: id}, l
 			in.Item.External = data.External
+			// Someone may have added it since the page was opened.
+			item, err := s.cfg.Catalog.ItemByExternalID(r.Context(), provider, id)
+			if err == nil {
+				return s.readSetup(w, r, withItem(form, item.ID))
+			}
+			if !errors.Is(err, catalog.ErrNotFound) {
+				s.fail(w, r, err)
+				return setupData{}, catalog.SaveInput{}, false
+			}
 		}
 		data.listSeasons()
 	}
