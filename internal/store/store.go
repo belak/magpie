@@ -22,12 +22,24 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	return OpenFS(ctx, path, migrations.FS)
 }
 
+// OpenExisting is Open, but fails when there's no database at path instead
+// of creating one.
+func OpenExisting(ctx context.Context, path string) (*sql.DB, error) {
+	return open(ctx, path, "rw", migrations.FS)
+}
+
 // OpenFS is Open with the migrations taken from fsys, so tests can stop
 // at an earlier schema.
 func OpenFS(ctx context.Context, path string, fsys fs.FS) (*sql.DB, error) {
+	return open(ctx, path, "rwc", fsys)
+}
+
+// open takes SQLite's URI mode: "rw" needs an existing file, and "rwc"
+// creates a missing one.
+func open(ctx context.Context, path, mode string, fsys fs.FS) (*sql.DB, error) {
 	// Immediate transactions take the write lock up front, so a
 	// read-then-write transaction waits on busy_timeout instead of failing.
-	database, err := driver.Open("file:"+path+"?_txlock=immediate", func(c *sqlite3.Conn) error {
+	database, err := driver.Open("file:"+path+"?mode="+mode+"&_txlock=immediate", func(c *sqlite3.Conn) error {
 		if err := fts5.Register(c); err != nil {
 			return fmt.Errorf("register fts5: %w", err)
 		}

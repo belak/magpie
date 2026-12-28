@@ -27,7 +27,7 @@ func newAdminCommand(rootFlags *ff.FlagSet, out io.Writer) *ff.Command {
 				if len(args) != argc+1 || strings.TrimSpace(args[0]) == "" {
 					return fmt.Errorf("usage: %s", usage)
 				}
-				database, err := store.Open(ctx, args[0])
+				database, err := store.OpenExisting(ctx, args[0])
 				if err != nil {
 					return err
 				}

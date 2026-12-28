@@ -92,9 +92,10 @@ shows a pending page with their user ID. Until an operator assigns them
 to a household, they can't browse or make changes. Existing memberships
 are kept.
 
-Run these commands locally on the host with the database. Each command
-requires the database path on the command line. `users` lists local user
-IDs and current household IDs (or `pending`):
+Run these commands locally on the host with the database, as the same user
+as the server. Each command requires the path of an existing database on
+the command line, and applies any pending migrations to it. `users` lists
+local user IDs and current household IDs (or `pending`):
 
 ```sh
 magpie admin users /var/lib/magpie/magpie.db
@@ -104,7 +105,8 @@ magpie admin assign /var/lib/magpie/magpie.db 5 2
 ```
 
 In the example, `5` is the user's local ID and `2` is the destination
-household ID. Use the IDs from your database, not a name or email.
+household ID. Use the IDs from your database, not a name or email. Identify
+people by email or subject, since a name may not be verified.
 `assign` also reassigns existing members. After assignment, the user can
 reload the pending page and enter the catalog without signing in again.
 

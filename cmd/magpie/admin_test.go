@@ -154,6 +154,20 @@ func TestAdminCatalogMaintenance(t *testing.T) {
 	assert.Equal(t, 0, len(owned(south)))
 }
 
+func TestAdminRequiresExistingDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "typo.db")
+	for _, args := range [][]string{
+		{"users", path},
+		{"create-household", path, "North Shelf"},
+	} {
+		_, err := runAdmin(t, args...)
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "unable to open database file")
+		_, err = os.Stat(path)
+		assert.True(t, os.IsNotExist(err))
+	}
+}
+
 func TestAdminRequiresDatabasePath(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "magpie.db")
 	t.Setenv("MAGPIE_DB", path)
