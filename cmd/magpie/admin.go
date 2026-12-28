@@ -43,6 +43,7 @@ func newAdminCommand(rootFlags *ff.FlagSet, out io.Writer) *ff.Command {
 		ShortHelp: "manage households and shared catalog records locally",
 		Flags:     flags,
 		Subcommands: []*ff.Command{
+			newImportCommand(flags, out),
 			command("users", "", "list local users and their assignments", 0,
 				func(ctx context.Context, svc *catalog.Service, _ []string) error {
 					return listUsers(ctx, svc, out)
