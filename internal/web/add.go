@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -166,6 +167,11 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 		err = s.cfg.Import.AddManual(r.Context(), data.Household.ID, data.Import.ID, in, copies)
 	} else {
 		item, err = s.cfg.Catalog.CreateItem(r.Context(), in, copies, nil)
+	}
+	if errors.Is(err, importer.ErrFinished) {
+		// A repeated submit: the first one already added the line.
+		http.Redirect(w, r, "/import", http.StatusSeeOther)
+		return
 	}
 	if err != nil {
 		errs, ok := formErrorsFor(err)

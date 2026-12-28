@@ -160,3 +160,23 @@ func TestManualImportRejectsInvalidClaims(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(views))
 }
+
+func TestFinishedImportLineIsNotAddedTwice(t *testing.T) {
+	srv, svc, imports := importServer(t)
+	entry := queueAndMatch(t, imports, "1993\tThe Firm\n")[0]
+	id := itoa(entry.ID)
+	add := url.Values{
+		"import": {id}, "kind": {"movie"}, "title": {"The Firm"},
+		"copy.0.shown": {"1"}, "copy.0.format": {"DVD"},
+	}
+	confirm := url.Values{"provider": {"tmdb"}, "external_id": {"movie/37233"}}
+	for _, post := range []struct {
+		path string
+		form url.Values
+	}{{"/items", add}, {"/items", add}, {"/import/" + id + "/confirm", confirm}} {
+		rec := postForm(srv, post.path, "sub-kaleb", post.form)
+		assert.Equal(t, http.StatusSeeOther, rec.Code)
+		assert.Equal(t, "/import", rec.Header().Get("Location"))
+		assert.Equal(t, 1, len(onlyItem(t, svc).Copies))
+	}
+}

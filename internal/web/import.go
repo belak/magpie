@@ -319,7 +319,7 @@ func (s *server) importConfirmOne(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	householdID := viewerFrom(r.Context()).Household.ID
-	if _, err := s.cfg.Import.Confirm(r.Context(), householdID, e.ID, &m); err != nil {
+	if _, err := s.cfg.Import.Confirm(r.Context(), householdID, e.ID, &m); err != nil && !errors.Is(err, importer.ErrFinished) {
 		s.fail(w, r, err)
 		return
 	}

@@ -27,6 +27,10 @@ const (
 	StateSkipped  = "skipped"  // a person skipped it
 )
 
+// ErrFinished means a line was already added, or its household already had
+// it, so adding it again would make a duplicate.
+var ErrFinished = errors.New("import line is already finished")
+
 // Kind is what the importer needs from a kind to turn a match into an
 // item and a copy: the same parsing the add page's forms use.
 type Kind interface {
@@ -46,6 +50,10 @@ type Entry struct {
 	Reason string         // why there's no match, or a note on the match
 	Match  *catalog.Match // the proposed match, if any
 	ItemID *int64
+}
+
+func (e Entry) finished() bool {
+	return e.State == StateAdded || e.State == StateHad
 }
 
 // Config is everything an Importer needs. Lookups name the kinds that can
@@ -156,6 +164,9 @@ func getEntry(ctx context.Context, q *db.Queries, householdID, id int64) (Entry,
 func (im *Importer) Confirm(ctx context.Context, householdID, id int64, match *catalog.Match) (Entry, error) {
 	var saved Entry
 	err := im.editEntry(ctx, householdID, id, func(q *db.Queries, svc *catalog.Service, e Entry) error {
+		if e.finished() {
+			return ErrFinished
+		}
 		if match == nil {
 			if e.State != StateProposed || e.Match == nil {
 				return catalog.ErrNotFound
@@ -177,6 +188,9 @@ func (im *Importer) Confirm(ctx context.Context, householdID, id int64, match *c
 // AddManual creates a title and records the imported line in one transaction.
 func (im *Importer) AddManual(ctx context.Context, householdID, id int64, in catalog.ItemInput, copies []catalog.CopyInput) error {
 	return im.editEntry(ctx, householdID, id, func(q *db.Queries, svc *catalog.Service, e Entry) error {
+		if e.finished() {
+			return ErrFinished
+		}
 		if in.Kind != e.Kind {
 			return catalog.ErrNotFound
 		}
