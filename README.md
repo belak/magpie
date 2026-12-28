@@ -80,8 +80,34 @@ magpie serve --db /var/lib/magpie/magpie.db
 | `--log-format`   | `MAGPIE_LOG_FORMAT`    | `json`                           |
 | `--log-level`    | `MAGPIE_LOG_LEVEL`     | `info`                           |
 
-The first time someone signs in, Magpie asks them to join an existing
-household or create one.
+### Household membership
+
+Have each new user sign in once. Magpie creates their local account and
+shows a pending page with their user ID. Until an operator assigns them
+to a household, they can't browse or make changes. Existing memberships
+are kept.
+
+Run these commands locally on the host with the database. Each command
+requires the database path on the command line. `users` lists local user
+IDs and current household IDs (or `pending`):
+
+```sh
+magpie admin users /var/lib/magpie/magpie.db
+magpie admin households /var/lib/magpie/magpie.db
+magpie admin create-household /var/lib/magpie/magpie.db 'North Shelf'
+magpie admin assign /var/lib/magpie/magpie.db 5 2
+```
+
+In the example, `5` is the user's local ID and `2` is the destination
+household ID. Use the IDs from your database, not a name or email.
+`assign` also reassigns existing members. After assignment, the user can
+reload the pending page and enter the catalog without signing in again.
+
+For local development, `just run` starts the server with `--dev-user dev`.
+Open `http://127.0.0.1:8080` once to create the `dev:dev` account, then
+run `just build` in a second terminal. Use `tmp/magpie admin` with
+`dev/magpie.db` in the commands above to create a household and assign the
+dev user. Reload the browser to enter the catalog.
 
 ## Looking things up
 

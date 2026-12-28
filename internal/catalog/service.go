@@ -116,22 +116,43 @@ func (s *Service) EnsureUser(ctx context.Context, subject, email, name string) (
 	if err != nil {
 		return User{}, fmt.Errorf("ensure user: %w", err)
 	}
-	return User{
-		ID: row.ID, Subject: row.Subject, Email: row.Email, Name: row.Name,
-		HouseholdID: row.HouseholdID,
-	}, nil
+	return userFromRow(row), nil
 }
 
-// SetUserHousehold moves a user into a household.
+// Users lists local users and their assignments by user ID.
+func (s *Service) Users(ctx context.Context) ([]User, error) {
+	rows, err := db.New(s.db).ListUsers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list users: %w", err)
+	}
+	out := make([]User, len(rows))
+	for i, row := range rows {
+		out[i] = userFromRow(row)
+	}
+	return out, nil
+}
+
+// SetUserHousehold moves an existing user into an existing household.
 func (s *Service) SetUserHousehold(ctx context.Context, userID, householdID int64) error {
 	q := db.New(s.db)
 	if err := s.checkHousehold(ctx, q, householdID); err != nil {
 		return err
 	}
-	if err := q.SetUserHousehold(ctx, db.SetUserHouseholdParams{HouseholdID: &householdID, ID: userID}); err != nil {
+	n, err := q.SetUserHousehold(ctx, db.SetUserHouseholdParams{HouseholdID: &householdID, ID: userID})
+	if err != nil {
 		return fmt.Errorf("set user household: %w", err)
 	}
+	if n == 0 {
+		return &ValidationError{Field: "user", Message: "unknown user"}
+	}
 	return nil
+}
+
+func userFromRow(row db.User) User {
+	return User{
+		ID: row.ID, Subject: row.Subject, Email: row.Email, Name: row.Name,
+		HouseholdID: row.HouseholdID,
+	}
 }
 
 // CreateItem adds an item, optionally with copies and wishlist entries, in

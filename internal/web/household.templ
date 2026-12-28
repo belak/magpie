@@ -1,37 +1,10 @@
 package web
 
-import (
-	"strconv"
+import "strconv"
 
-	"github.com/belak/magpie/internal/catalog"
-	"github.com/belak/magpie/internal/ui"
-)
-
-templ householdPage(households []catalog.Household, name, errMsg string) {
-	<h1>Which household are you in?</h1>
-	if len(households) > 0 {
-		<section class="panel">
-			<header><span>Join</span></header>
-			for _, h := range households {
-				<form method="post" action="/household" class="choice">
-					<input type="hidden" name="household_id" value={ strconv.FormatInt(h.ID, 10) }/>
-					<button type="submit">{ h.Name }</button>
-				</form>
-			}
-		</section>
-	}
-	<form method="post" action="/household">
-		<section class="panel">
-			<header><span>Or start one</span></header>
-			<div class="body">
-				<div class="field">
-					<label>Name <input type="text" name="name" value={ name } required/></label>
-					@ui.FieldError(errMsg)
-				</div>
-			</div>
-		</section>
-		<div class="button-stack">
-			<button type="submit" class="primary">Create household</button>
-		</div>
-	</form>
+templ householdPage(userID int64) {
+	<h1>Membership pending</h1>
+	<p>An operator must assign you to a household before you can use Magpie.</p>
+	<p>Give the operator your user ID: <strong>{ strconv.FormatInt(userID, 10) }</strong>.</p>
+	<p>Reload this page after you’ve been assigned. You don’t need to sign in again.</p>
 }

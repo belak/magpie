@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -94,35 +95,85 @@ func TestStaticNeedsNoIdentity(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "--modus-bg-main")
 }
 
-func TestNewUserPicksHousehold(t *testing.T) {
-	srv, _ := newTestServer(t)
-	rec := get(srv, "/", "sub-kaleb")
+func TestNewUserWaitsForAssignment(t *testing.T) {
+	srv, svc := newTestServer(t)
+	ctx := t.Context()
+	h, err := svc.CreateHousehold(ctx, "North Shelf")
+	assert.NoError(t, err)
+	const subject = "sub-new"
+
+	rec := get(srv, "/", subject)
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
 	assert.Equal(t, "/household", rec.Header().Get("Location"))
+	users, err := svc.Users(ctx)
+	assert.NoError(t, err)
+	assert.Equal(t, 1, len(users))
+	assert.Equal(t, subject, users[0].Subject)
+	assert.True(t, users[0].HouseholdID == nil)
 
-	rec = postForm(srv, "/household", "sub-kaleb", url.Values{"name": {"Kaleb & Sereina"}})
-	assert.Equal(t, http.StatusSeeOther, rec.Code)
-	rec = get(srv, "/", "sub-kaleb")
+	rec = get(srv, "/household", subject)
 	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), `<a href="/household">Kaleb &amp; Sereina</a>`)
+	body := rec.Body.String()
+	assert.Contains(t, body, "Membership pending")
+	assert.Contains(t, body, "An operator must assign you")
+	assert.Contains(t, body, "<strong>"+strconv.FormatInt(users[0].ID, 10)+"</strong>")
+	assert.NotContains(t, body, "<form")
+	assert.NotContains(t, body, h.Name)
+	assert.NotContains(t, body, `href="/items/new"`)
 
-	// A second user joins the existing household.
-	assert.Contains(t, get(srv, "/household", "sub-sereina").Body.String(), "Kaleb &amp; Sereina")
-	rec = postForm(srv, "/household", "sub-sereina", url.Values{"household_id": {"1"}})
+	attempts := []url.Values{
+		{"household_id": {strconv.FormatInt(h.ID, 10)}},
+		{"name": {"Self-created"}},
+	}
+	for _, form := range attempts {
+		rec = postForm(srv, "/household", subject, form)
+		assert.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+	}
+	rec = postForm(srv, "/items", subject, url.Values{
+		"kind": {"movie"}, "title": {"The Firm"},
+	})
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
-	assert.Equal(t, http.StatusOK, get(srv, "/", "sub-sereina").Code)
+	assert.Equal(t, "/household", rec.Header().Get("Location"))
+	items, err := svc.Search(ctx, catalog.SearchQuery{})
+	assert.NoError(t, err)
+	assert.Equal(t, 0, len(items))
+	users, err = svc.Users(ctx)
+	assert.NoError(t, err)
+	assert.True(t, users[0].HouseholdID == nil)
+	households, err := svc.Households(ctx)
+	assert.NoError(t, err)
+	assert.Equal(t, []catalog.Household{h}, households)
+
+	assert.NoError(t, svc.SetUserHousehold(ctx, users[0].ID, h.ID))
+	rec = get(srv, "/household", subject)
+	assert.Equal(t, http.StatusSeeOther, rec.Code)
+	assert.Equal(t, "/", rec.Header().Get("Location"))
+	rec = get(srv, "/", subject)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), h.Name)
 }
 
-func TestHouseholdNameError(t *testing.T) {
-	srv, _ := newTestServer(t)
-	rec := postForm(srv, "/household", "sub-kaleb", url.Values{"name": {" "}})
-	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
-	assert.Contains(t, rec.Body.String(), "a name is required")
+func TestExistingMemberCannotSwitchHouseholds(t *testing.T) {
+	const subject = "sub-member"
+	srv, svc := newTestServerWithHousehold(t, subject, "North Shelf")
+	other, err := svc.CreateHousehold(t.Context(), "South Shelf")
+	assert.NoError(t, err)
+	rec := get(srv, "/", subject)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "<span>North Shelf</span>")
+
+	rec = postForm(srv, "/household", subject, url.Values{
+		"household_id": {strconv.FormatInt(other.ID, 10)},
+	})
+	assert.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+	rec = get(srv, "/", subject)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "<span>North Shelf</span>")
 }
 
 func TestCrossOriginPostRejected(t *testing.T) {
-	srv, _ := newTestServer(t)
-	req := httptest.NewRequest("POST", "/household", strings.NewReader("name=x"))
+	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "North Shelf")
+	req := httptest.NewRequest("POST", "/items", strings.NewReader("kind=movie&title=The+Firm"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
 	assert.Equal(t, http.StatusForbidden, do(srv, req, "sub-kaleb").Code)
@@ -135,7 +186,8 @@ func TestLayoutLinks(t *testing.T) {
 	assert.Contains(t, body, `aria-label="Magpie catalog" aria-current="page"`)
 	bodyAdd := get(srv, "/items/new", "sub-kaleb").Body.String()
 	assert.Contains(t, bodyAdd, `<a href="/items/new" aria-current="page">Add item</a>`)
-	assert.Contains(t, body, `<a href="/household">Kaleb &amp; Sereina</a>`)
+	assert.Contains(t, body, `<span>Kaleb &amp; Sereina</span>`)
+	assert.NotContains(t, body, `href="/household"`)
 	assert.Contains(t, body, "magpie test")
 	assert.Contains(t, body, `href="/static/style.css"`)
 	assert.Contains(t, body, `<header class="site">`)

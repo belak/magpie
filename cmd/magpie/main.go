@@ -34,6 +34,7 @@ func main() {
 		Usage: "magpie [FLAGS] <SUBCOMMAND> ...",
 		Flags: rootFlags,
 		Subcommands: []*ff.Command{
+			newAdminCommand(rootFlags, os.Stdout),
 			newServeCommand(rootFlags, root),
 			newVersionCommand(),
 		},

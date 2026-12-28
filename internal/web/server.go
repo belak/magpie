@@ -64,7 +64,10 @@ func New(cfg Config) (http.Handler, error) {
 		http.FileServer(http.FS(fsx.NoListFS{FS: static}))).ServeHTTP)
 
 	r.Group(func(r *httpx.Router) {
-		r.Use(parseForm, s.identity, s.requireHousehold)
+		r.Use(s.identity)
+		r.Handle("GET /household", s.householdPage)
+
+		r.Use(s.requireHousehold, parseForm)
 		r.Handle("GET /{$}", s.home)
 		r.Handle("GET /tools", s.toolsPage)
 		r.Handle("GET /rip-needed", s.ripNeededPage)
@@ -103,8 +106,6 @@ func New(cfg Config) (http.Handler, error) {
 		r.Handle("POST /import/clear", s.importClear)
 		r.Handle("POST /import/{id}/confirm", s.importConfirmOne)
 		r.Handle("POST /import/{id}/skip", s.importSkip)
-		r.Handle("GET /household", s.householdPage)
-		r.Handle("POST /household", s.householdSubmit)
 	})
 
 	return http.NewCrossOriginProtection().Handler(r), nil

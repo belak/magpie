@@ -64,10 +64,10 @@ func (s *server) identity(next http.Handler) http.Handler {
 	})
 }
 
-// requireHousehold sends users without a household to pick one.
+// requireHousehold sends unassigned users to the pending page.
 func (s *server) requireHousehold(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if viewerFrom(r.Context()).Household.ID == 0 && r.URL.Path != "/household" {
+		if viewerFrom(r.Context()).Household.ID == 0 {
 			http.Redirect(w, r, "/household", http.StatusSeeOther)
 			return
 		}

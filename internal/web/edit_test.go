@@ -208,10 +208,3 @@ func TestEditItemButton(t *testing.T) {
 	body := get(srv, fmt.Sprintf("/items/%d/edit", item.ID), "sub-kaleb").Body.String()
 	assert.Contains(t, body, ">Save changes</button>")
 }
-
-func TestHouseholdPage(t *testing.T) {
-	srv, _ := newTestServer(t)
-	body := get(srv, "/household", "sub-new").Body.String()
-	assert.Contains(t, body, "<h1>Which household are you in?</h1>")
-	assert.Contains(t, body, ">Create household</button>")
-}
