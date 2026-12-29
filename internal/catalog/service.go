@@ -40,6 +40,9 @@ type ItemInput struct {
 	Notes     string
 	Details   json.RawMessage
 	External  *ExternalRef // stored on create, ignored on update
+	// Relink replaces the item's match at its provider on update, or removes
+	// it when the ID is empty. nil leaves it alone; create ignores it.
+	Relink *ExternalRef
 }
 
 // CopyInput is what a person edits on a copy.
@@ -540,9 +543,38 @@ func (s *Service) UpdateItem(ctx context.Context, id int64, in ItemInput) (Item,
 			return fmt.Errorf("update item: %w", err)
 		}
 		item = itemFromRow(row)
+		if in.Relink != nil {
+			if err := relink(ctx, q, id, *in.Relink); err != nil {
+				return err
+			}
+		}
 		return s.index(ctx, tx, kind, item)
 	})
 	return item, err
+}
+
+// relink replaces an item's match at ref's provider, or removes it when the
+// ID is empty. A match belongs to one item, so another item's is refused.
+func relink(ctx context.Context, q *db.Queries, itemID int64, ref ExternalRef) error {
+	holder, found, err := findExternal(ctx, q, &ref)
+	if err != nil {
+		return err
+	}
+	if found && holder.ID != itemID {
+		return &ValidationError{Field: "link", Message: holder.Title + " already has this link."}
+	}
+	if err := q.DeleteExternalIDs(ctx, db.DeleteExternalIDsParams{ItemID: itemID, Provider: ref.Provider}); err != nil {
+		return fmt.Errorf("delete external ids: %w", err)
+	}
+	if !ref.valid() {
+		return nil
+	}
+	if err := q.AddExternalID(ctx, db.AddExternalIDParams{
+		ItemID: itemID, Provider: ref.Provider, ExternalID: ref.ID,
+	}); err != nil {
+		return fmt.Errorf("add external id: %w", err)
+	}
+	return nil
 }
 
 // DeleteUnusedItem removes an item, or returns ErrInUse if any household has

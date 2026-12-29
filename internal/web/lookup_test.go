@@ -110,3 +110,76 @@ func TestItemPageLinksToProvider(t *testing.T) {
 		})
 	}
 }
+
+func TestEditItemLink(t *testing.T) {
+	const current = "https://www.themoviedb.org/tv/2390"
+	down := fakeTMDB{err: errors.New("boom")}
+	for _, tt := range []struct {
+		name    string
+		client  fakeTMDB
+		form    url.Values
+		wantRef string // the stored ID afterwards, or ""
+		wantErr string // shown on the form, or "" when it saves
+	}{
+		{"unchanged needs no lookup", down, url.Values{"link": {current}}, "tv/2390", ""},
+		{"field missing", down, url.Values{}, "tv/2390", ""},
+		{"replaced", fakeTMDB{}, url.Values{"link": {"https://www.themoviedb.org/tv/1955-columbo"}}, "tv/1955", ""},
+		{"cleared", down, url.Values{"link": {" "}}, "", ""},
+		{"on another title", fakeTMDB{}, url.Values{"link": {"https://www.themoviedb.org/tv/38"}}, "tv/2390", "The Amazing Race already has this link."},
+		{"wrong kind", fakeTMDB{}, url.Values{"link": {"https://www.themoviedb.org/movie/603"}}, "tv/2390", "That link isn&#39;t for a TV item."},
+		{"not a link", fakeTMDB{}, url.Values{"link": {"columbo"}}, "tv/2390", "That link isn&#39;t for a TV item."},
+		{"unknown", fakeTMDB{}, url.Values{"link": {"tmdb:1"}}, "tv/2390", "TMDB has nothing for that link."},
+		{"provider down", down, url.Values{"link": {"tmdb:1955"}}, "tv/2390", "TMDB didn&#39;t answer. Try again later."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv, svc := lookupServer(t, tt.client)
+			_, err := svc.CreateItem(t.Context(), catalog.ItemInput{
+				Kind: "tv", Title: "The Amazing Race", External: &catalog.ExternalRef{Provider: "tmdb", ID: "tv/38"},
+			}, nil, nil)
+			assert.NoError(t, err)
+			item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
+				Kind: "tv", Title: "Rockford", External: &catalog.ExternalRef{Provider: "tmdb", ID: "tv/2390"},
+			}, nil, nil)
+			assert.NoError(t, err)
+			path := fmt.Sprintf("/items/%d", item.ID)
+			assert.Contains(t, fieldBlock(t, get(srv, path+"/edit", "sub-kaleb").Body.String(), "link"), `value="`+current+`"`)
+
+			tt.form.Set("title", "Jim Rockford")
+			rec := postForm(srv, path, "sub-kaleb", tt.form)
+			view, err := svc.GetItem(t.Context(), item.ID)
+			assert.NoError(t, err)
+			if tt.wantErr == "" {
+				assert.Equal(t, http.StatusSeeOther, rec.Code)
+				assert.Equal(t, "Jim Rockford", view.Item.Title)
+			} else {
+				assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+				block := fieldBlock(t, rec.Body.String(), "link")
+				assert.Contains(t, block, `value="`+tt.form.Get("link")+`"`)
+				assert.Contains(t, rec.Body.String(), tt.wantErr)
+				assert.Equal(t, "Rockford", view.Item.Title)
+			}
+			refs, err := svc.ExternalRefs(t.Context(), item.ID)
+			assert.NoError(t, err)
+			got := ""
+			if len(refs) > 0 {
+				got = refs[0].ID
+			}
+			assert.Equal(t, tt.wantRef, got)
+		})
+	}
+}
+
+func TestEditItemWithoutLookupHasNoLink(t *testing.T) {
+	srv, svc := lookupServer(t, fakeTMDB{})
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
+		Kind: "movie", Title: "The Firm", External: &catalog.ExternalRef{Provider: "tmdb", ID: "movie/37233"},
+	}, nil, nil)
+	assert.NoError(t, err)
+	path := fmt.Sprintf("/items/%d", item.ID)
+	assert.NotContains(t, get(srv, path+"/edit", "sub-kaleb").Body.String(), `name="link"`)
+	rec := postForm(srv, path, "sub-kaleb", url.Values{"title": {"The Firm"}, "link": {""}})
+	assert.Equal(t, http.StatusSeeOther, rec.Code)
+	refs, err := svc.ExternalRefs(t.Context(), item.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, 1, len(refs))
+}

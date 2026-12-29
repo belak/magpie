@@ -213,6 +213,8 @@ A show's setup page adds a grid of seasons under Format:
 - Other has no formats or ripping, only a note. Its forms leave those fields
   out, its tables have a Note column instead, and its results say "Yours:
   2 copies" and "On your wishlist".
+- A kind with a lookup has a "TMDB link" or "MusicBrainz link" field at the
+  end of its edit page, empty when there's no match.
 - The edit page of a title nobody has or wants ends with a red "Delete this
   title" link, which opens the delete page.
 - Errors appear in red directly under the field they belong to, and the

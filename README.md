@@ -221,6 +221,10 @@ the match, so its page links back to TMDB or MusicBrainz. Adding the same
 match again puts your copies and wishlist entries on the existing item and
 leaves its details as they are.
 
+The edit page shows the link. Paste another to correct a wrong match, or
+clear it to remove the match. Either way the title and other details stay
+as they are, and renaming a title keeps its link.
+
 Music lookup needs no setup. Requests identify Magpie as
 `Magpie/<version> ( https://github.com/belak/magpie )` and are spaced at
 least a second apart, as MusicBrainz asks.

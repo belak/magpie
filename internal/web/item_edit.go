@@ -1,8 +1,10 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/belak/magpie/internal/catalog"
 )
@@ -10,6 +12,11 @@ import (
 func (s *server) editItemPage(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadItem(w, r)
 	if !ok {
+		return
+	}
+	link, err := s.itemLink(r.Context(), d)
+	if err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	item := d.View.Item
@@ -23,6 +30,8 @@ func (s *server) editItemPage(w http.ResponseWriter, r *http.Request) {
 		Notes:     item.Notes,
 		Details:   item.Details,
 		Deletable: !d.inUse(),
+		Lookup:    d.Lookup,
+		Link:      link,
 	}
 	s.render(w, r, http.StatusOK, s.page(r, "Edit "+item.Title, editItemForm(data)))
 }
@@ -33,8 +42,21 @@ func (s *server) updateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	item := d.View.Item
-	data := itemFormData{Action: itemPath(item.ID, ""), Kind: d.Kind, Form: d.Form, Deletable: !d.inUse()}
+	data := itemFormData{Action: itemPath(item.ID, ""), Kind: d.Kind, Form: d.Form, Deletable: !d.inUse(), Lookup: d.Lookup}
 	in, errs := readItemForm(r.PostForm, &data)
+	link, err := s.itemLink(r.Context(), d)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	data.Link = link
+	if d.Lookup != nil && r.PostForm.Has("link") {
+		data.Link = strings.TrimSpace(r.PostForm.Get("link"))
+		if data.Link != link {
+			in.Relink, err = s.readLink(r.Context(), d, data.Link)
+			errs.add(err)
+		}
+	}
 	if len(errs) > 0 {
 		data.Errors = errs
 		s.render(w, r, http.StatusUnprocessableEntity, s.page(r, d.Kind.Label(), editItemForm(data)))
@@ -45,6 +67,32 @@ func (s *server) updateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, data.Action, http.StatusSeeOther)
+}
+
+// itemLink is the page of the item's match at its kind's provider, or "".
+func (s *server) itemLink(ctx context.Context, d itemPageData) (string, error) {
+	refs, err := s.lookupRefs(ctx, d)
+	if err != nil || len(refs) == 0 {
+		return "", err
+	}
+	return d.Lookup.PageURL(refs[0].ID), nil
+}
+
+// readLink looks up a changed link, so only one that leads somewhere is
+// saved. An empty link removes the match.
+func (s *server) readLink(ctx context.Context, d itemPageData, link string) (*catalog.ExternalRef, error) {
+	if link == "" {
+		return &catalog.ExternalRef{Provider: d.Lookup.Provider()}, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	defer cancel()
+	m, err := d.Lookup.Fetch(ctx, link)
+	if err != nil {
+		return nil, &catalog.ValidationError{
+			Field: "link", Message: s.lookupMessage(d.Lookup, d.Kind, err, "Try again later."),
+		}
+	}
+	return &catalog.ExternalRef{Provider: m.Provider, ID: m.ID}, nil
 }
 
 // readItemForm fills data from the request and returns the item input

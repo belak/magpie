@@ -27,6 +27,20 @@ func (q *Queries) AddExternalID(ctx context.Context, arg AddExternalIDParams) er
 	return err
 }
 
+const deleteExternalIDs = `-- name: DeleteExternalIDs :exec
+DELETE FROM item_external_ids WHERE item_id = ? AND provider = ?
+`
+
+type DeleteExternalIDsParams struct {
+	ItemID   int64
+	Provider string
+}
+
+func (q *Queries) DeleteExternalIDs(ctx context.Context, arg DeleteExternalIDsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteExternalIDs, arg.ItemID, arg.Provider)
+	return err
+}
+
 const externalIDsByItem = `-- name: ExternalIDsByItem :many
 SELECT provider, external_id FROM item_external_ids
 WHERE item_id = ?

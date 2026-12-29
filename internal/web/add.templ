@@ -27,11 +27,17 @@ templ itemFields(d itemFormData) {
 templ editItemForm(d itemFormData) {
 	<h1>Edit { d.Title }</h1>
 	<form method="post" action={ templ.SafeURL(d.Action) }>
-		@formError(d.Errors.otherThan("title", "sort_title", "year", "details"))
+		@formError(d.Errors.otherThan("title", "sort_title", "year", "details", "link"))
 		<section class="panel">
 			<header><span>{ d.Kind.Label() }</span></header>
 			<div class="body">
 				@itemFields(d)
+				if d.Lookup != nil {
+					<div class="field">
+						<label>{ d.Lookup.ProviderLabel() } link <input type="text" name="link" value={ d.Link } inputmode="url" placeholder="None"/></label>
+						@ui.FieldError(d.Errors["link"])
+					</div>
+				}
 			</div>
 		</section>
 		@buttonStack("Save changes", "primary", templ.SafeURL(d.Action))

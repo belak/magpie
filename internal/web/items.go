@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"context"
 	"net/http"
 	"slices"
 	"strconv"
@@ -246,19 +247,26 @@ func (s *server) itemPage(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusOK, itemCollection(data))
 		return
 	}
-	if data.Lookup != nil {
-		refs, err := s.cfg.Catalog.ExternalRefs(r.Context(), data.View.Item.ID)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		for _, ref := range refs {
-			if ref.Provider == data.Lookup.Provider() {
-				data.Refs = append(data.Refs, ref)
-			}
-		}
+	var err error
+	if data.Refs, err = s.lookupRefs(r.Context(), data); err != nil {
+		s.fail(w, r, err)
+		return
 	}
 	s.render(w, r, http.StatusOK, s.page(r, data.View.Item.Title, itemPage(data)))
+}
+
+// lookupRefs returns the item's matches at its kind's provider.
+func (s *server) lookupRefs(ctx context.Context, d itemPageData) ([]catalog.ExternalRef, error) {
+	if d.Lookup == nil {
+		return nil, nil
+	}
+	refs, err := s.cfg.Catalog.ExternalRefs(ctx, d.View.Item.ID)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(refs, func(ref catalog.ExternalRef) bool {
+		return ref.Provider != d.Lookup.Provider()
+	}), nil
 }
 
 // renderSavedCollection reloads both tables after a successful mutation.

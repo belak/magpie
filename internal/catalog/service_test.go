@@ -561,3 +561,57 @@ func TestEnsureHouseholdConcurrentFirstRequests(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, len(before)+1, len(after))
 }
+
+func TestUpdateItemRelink(t *testing.T) {
+	svc, _ := newService(t)
+	ctx := t.Context()
+	taken, err := svc.CreateItem(ctx, catalog.ItemInput{
+		Kind: "movie", Title: "The Matrix", External: &catalog.ExternalRef{Provider: "tmdb", ID: "movie/603"},
+	}, nil, nil)
+	assert.NoError(t, err)
+	item, err := svc.CreateItem(ctx, catalog.ItemInput{
+		Kind: "movie", Title: "The Firm", External: &catalog.ExternalRef{Provider: "tmdb", ID: "movie/1"},
+	}, nil, nil)
+	assert.NoError(t, err)
+
+	for _, tt := range []struct {
+		name   string
+		relink *catalog.ExternalRef
+		title  string // "" when the update should fail
+		want   []catalog.ExternalRef
+	}{
+		{"left alone", nil, "Renamed", []catalog.ExternalRef{{Provider: "tmdb", ID: "movie/1"}}},
+		{"replaced", &catalog.ExternalRef{Provider: "tmdb", ID: "movie/37233"}, "Replaced", []catalog.ExternalRef{{Provider: "tmdb", ID: "movie/37233"}}},
+		{"same again", &catalog.ExternalRef{Provider: "tmdb", ID: "movie/37233"}, "Same", []catalog.ExternalRef{{Provider: "tmdb", ID: "movie/37233"}}},
+		{"on another title", &catalog.ExternalRef{Provider: "tmdb", ID: "movie/603"}, "", []catalog.ExternalRef{{Provider: "tmdb", ID: "movie/37233"}}},
+		{"removed", &catalog.ExternalRef{Provider: "tmdb"}, "Removed", []catalog.ExternalRef{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			before, err := svc.GetItem(ctx, item.ID)
+			assert.NoError(t, err)
+			title := tt.title
+			if title == "" {
+				title = "Not saved"
+			}
+			_, err = svc.UpdateItem(ctx, item.ID, catalog.ItemInput{Kind: "movie", Title: title, Relink: tt.relink})
+			after, getErr := svc.GetItem(ctx, item.ID)
+			assert.NoError(t, getErr)
+			if tt.title == "" {
+				var verr *catalog.ValidationError
+				assert.True(t, errors.As(err, &verr))
+				assert.Equal(t, "link", verr.Field)
+				assert.Contains(t, verr.Message, "The Matrix")
+				assert.Equal(t, before.Item.Title, after.Item.Title)
+			} else {
+				assert.NoError(t, err)
+				assert.Equal(t, tt.title, after.Item.Title)
+			}
+			refs, err := svc.ExternalRefs(ctx, item.ID)
+			assert.NoError(t, err)
+			assert.Equal(t, tt.want, refs)
+		})
+	}
+	held, err := svc.ItemByExternalID(ctx, "tmdb", "movie/603")
+	assert.NoError(t, err)
+	assert.Equal(t, taken.ID, held.ID)
+}

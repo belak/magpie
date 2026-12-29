@@ -26,6 +26,8 @@ type itemFormData struct {
 	Errors           formErrors
 	Deletable        bool                 // edit page only: nobody has a copy or wish
 	External         *catalog.ExternalRef // the picked match, carried in hidden fields
+	Lookup           catalog.Lookup       // edit page only: nil when the kind has no lookup
+	Link             string               // edit page only: the match's page at Lookup's provider
 }
 
 // provisional is the item the form describes, before it's saved.

@@ -13,6 +13,11 @@ import (
 	"github.com/belak/magpie/internal/catalog"
 )
 
+const (
+	lookupTimeout = 10 * time.Second
+	enterByHand   = "Enter it by hand instead."
+)
+
 // lookupData is what a provider has: a search's matches, or the match that
 // was picked.
 type lookupData struct {
@@ -39,7 +44,7 @@ func (s *server) lookup(r *http.Request, kind catalog.Kind, q url.Values) lookup
 	}
 	d := lookupData{Lookup: l}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), lookupTimeout)
 	defer cancel()
 
 	ref := q.Get("pick")
@@ -52,12 +57,12 @@ func (s *server) lookup(r *http.Request, kind catalog.Kind, q url.Values) lookup
 		case l.IsRef(query):
 			ref = query
 		case looksLikeLink(query):
-			d.Message = s.lookupMessage(l, kind, catalog.ErrWrongRef)
+			d.Message = s.lookupMessage(l, kind, catalog.ErrWrongRef, enterByHand)
 			return d
 		default:
 			matches, err := l.Search(ctx, query)
 			if err != nil {
-				d.Message = s.lookupMessage(l, kind, err)
+				d.Message = s.lookupMessage(l, kind, err, enterByHand)
 			} else if len(matches) == 0 {
 				d.Message = "No matches. Enter it by hand instead."
 			}
@@ -71,7 +76,7 @@ func (s *server) lookup(r *http.Request, kind catalog.Kind, q url.Values) lookup
 
 	m, err := l.Fetch(ctx, ref)
 	if err != nil {
-		d.Message = s.lookupMessage(l, kind, err)
+		d.Message = s.lookupMessage(l, kind, err, enterByHand)
 		return d
 	}
 	if q.Has("lookup") {
@@ -89,7 +94,9 @@ func (s *server) lookup(r *http.Request, kind catalog.Kind, q url.Values) lookup
 	return d
 }
 
-func (s *server) lookupMessage(l catalog.Lookup, kind catalog.Kind, err error) string {
+// lookupMessage explains a failed lookup. instead is what to do when the
+// provider didn't answer.
+func (s *server) lookupMessage(l catalog.Lookup, kind catalog.Kind, err error, instead string) string {
 	switch {
 	case errors.Is(err, catalog.ErrWrongRef):
 		return "That link isn't for a " + kind.Label() + " item."
@@ -97,5 +104,5 @@ func (s *server) lookupMessage(l catalog.Lookup, kind catalog.Kind, err error) s
 		return l.ProviderLabel() + " has nothing for that link."
 	}
 	s.cfg.Logger.Warn("lookup failed", slogx.String("provider", l.Provider()), slogx.Err(err))
-	return l.ProviderLabel() + " didn't answer. Enter it by hand instead."
+	return l.ProviderLabel() + " didn't answer. " + instead
 }
