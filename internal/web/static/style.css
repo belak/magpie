@@ -398,6 +398,43 @@ ul {
   margin-bottom: 0;
 }
 
+/* An item's notes, rendered from Markdown. */
+.notes {
+  overflow-x: auto;
+  overflow-wrap: anywhere;
+}
+
+.notes :is(h1, h2, h3, h4, h5, h6) {
+  margin: 0 0 0.35rem;
+  font-size: 1rem;
+}
+
+.notes :is(ul, ol, blockquote, pre, table) {
+  margin: 0 0 var(--space);
+}
+
+.notes li > :is(ul, ol) {
+  margin-bottom: 0;
+}
+
+.notes ol {
+  padding-left: 1.5rem;
+}
+
+.notes blockquote {
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--color-rule);
+  color: var(--color-text-muted);
+}
+
+.notes pre {
+  overflow-x: auto;
+}
+
+.notes img {
+  max-width: 100%;
+}
+
 /* Things you don't have yet. Only borders that already exist are dashed;
    border-style alone would turn on all four sides. */
 .panel.dashed {

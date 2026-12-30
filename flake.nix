@@ -35,7 +35,7 @@
             pname = "magpie";
             inherit version;
             src = ./.;
-            vendorHash = "sha256-oz3NMENI3CWPvDKtjIb/GUEb/qPVgvQf5S54eKQSJ3M=";
+            vendorHash = "sha256-fAJtN1q7ZtnyPs8+ULTr9WoouyY3kwwYPRO39DvXBVI=";
             subPackages = [ "cmd/magpie" ];
             ldflags = [
               "-s"

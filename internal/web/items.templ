@@ -26,7 +26,9 @@ templ itemPage(d itemPageData) {
 	if d.View.Item.Notes != "" {
 		<section class="panel">
 			<header><span>Notes</span></header>
-			<div class="body"><p>{ d.View.Item.Notes }</p></div>
+			<div class="body notes">
+				@markdown(d.View.Item.Notes)
+			</div>
 		</section>
 	}
 	@itemCollection(d)

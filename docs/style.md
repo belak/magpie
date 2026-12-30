@@ -17,6 +17,10 @@ here. The CSS lives in `internal/web/static/style.css`.
 - Pages are a stack of panels with consistent vertical spacing. Page titles
   are `h1`; a dim line under the title carries kind, year, and actions like
   "Edit". Item Notes sit above Copies, below the title and metadata.
+- Item Notes render as Markdown, keeping single line breaks and leaving out
+  raw HTML. Headings in them are body size, so they stay below the page
+  title. Links and images must be http, https, or relative; any other kind
+  shows only its text. A copy's or wish's note is plain text.
 
 ## Panels
 

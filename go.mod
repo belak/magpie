@@ -8,6 +8,7 @@ require (
 	github.com/belak/x v0.0.0-20260929221658-aee2021080d9
 	github.com/ncruces/go-sqlite3 v0.35.4
 	github.com/peterbourgon/ff/v4 v4.0.0-beta.1
+	github.com/yuin/goldmark v1.8.8
 )
 
 require (

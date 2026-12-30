@@ -85,6 +85,43 @@ func TestItemNotesAppearBeforeCopies(t *testing.T) {
 	assert.True(t, notes < strings.Index(body, `id="copies"`))
 }
 
+func TestItemNotesRenderMarkdown(t *testing.T) {
+	tests := []struct {
+		name, notes, want string
+	}{
+		{"emphasis", "Watch the **theatrical** cut.", "<p>Watch the <strong>theatrical</strong> cut.</p>"},
+		{"list", "- One\n- Two", "<ul>\n<li>One</li>\n<li>Two</li>\n</ul>"},
+		{"line break", "One\nTwo", "<p>One<br>\nTwo</p>"},
+		{"bare link", "https://example.com", `<a href="https://example.com">https://example.com</a>`},
+		{"raw html", "<script>alert(1)</script>", "<!-- raw HTML omitted -->"},
+		{"web link", "[x](HTTPS://example.com)", `<p><a href="HTTPS://example.com">x</a></p>`},
+		{"relative link", "[x](/items/2)", `<p><a href="/items/2">x</a></p>`},
+		{"javascript link", "[**x**](javascript:alert)", "<p><strong>x</strong></p>"},
+		{"entity in scheme", "[x](javascript&colon;alert)", "<p>x</p>"},
+		{"encoded letter in scheme", "[x](&#106;avascript:alert)", "<p>x</p>"},
+		{"tab in scheme", "[x](java&Tab;script:alert)", "<p>x</p>"},
+		{"reference link", "[x][r]\n\n[r]: javascript:alert", "<p>x</p>"},
+		{"other scheme", "[x](ftp://example.com)", "<p>x</p>"},
+		{"autolink scheme", "<ssh://example.com>", "<p>ssh://example.com</p>"},
+		{"email", "a@example.com", "<p>a@example.com</p>"},
+		{"web image", "![x](https://example.com/a.png)", `<p><img src="https://example.com/a.png" alt="x"></p>`},
+		{"data image", "![x](data:image/png;base64,AAAA)", "<p>x</p>"},
+		{"rejected image in rejected link", "[a ![x](data:y)](ftp://z)", "<p>a x</p>"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+			item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
+				Kind: "movie", Title: "The Firm", Notes: tt.notes,
+			}, nil, nil)
+			assert.NoError(t, err)
+			body := get(srv, fmt.Sprintf("/items/%d", item.ID), "sub-kaleb").Body.String()
+			assert.Contains(t, body, tt.want)
+			assert.NotContains(t, body, "alert(1)")
+		})
+	}
+}
+
 func TestItemPageNotFound(t *testing.T) {
 	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
 	assert.Equal(t, http.StatusNotFound, get(srv, "/items/999", "sub-kaleb").Code)
