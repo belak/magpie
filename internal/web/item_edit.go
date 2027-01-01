@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"strings"
@@ -54,7 +53,11 @@ func (s *server) updateItem(w http.ResponseWriter, r *http.Request) {
 	if d.Lookup != nil && r.PostForm.Has("link") {
 		data.Link = strings.TrimSpace(r.PostForm.Get("link"))
 		if data.Link != link {
-			in.Relink, err = s.readLink(r.Context(), d, data.Link)
+			in.Relink, err = s.readLink(r, d, data.Link)
+			if _, ok := formErrorsFor(err); err != nil && !ok {
+				s.fail(w, r, err)
+				return
+			}
 			errs.add(err)
 		}
 	}
@@ -81,19 +84,18 @@ func (s *server) itemLink(r *http.Request, d itemPageData) (string, error) {
 
 // readLink looks up a changed link, so only one that leads somewhere is
 // saved. An empty link removes the match.
-func (s *server) readLink(ctx context.Context, d itemPageData, link string) (*catalog.ExternalRef, error) {
+func (s *server) readLink(r *http.Request, d itemPageData, link string) (*catalog.ExternalRef, error) {
 	if link == "" {
 		return &catalog.ExternalRef{Provider: d.Lookup.Provider()}, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
-	defer cancel()
-	m, err := d.Lookup.Fetch(ctx, link)
+	found, err := s.catalog(r).FetchMatch(r.Context(), d.View.Collection.ID, link)
 	if err != nil {
-		return nil, &catalog.ValidationError{
-			Field: "link", Message: s.lookupMessage(d.Lookup, d.Kind, err, "Try again later."),
+		if msg, ok := s.lookupMessage(d.Lookup, d.Kind, err, "Try again later."); ok {
+			err = &catalog.ValidationError{Field: "link", Message: msg}
 		}
+		return nil, err
 	}
-	return &catalog.ExternalRef{Provider: m.Provider, ID: m.ID}, nil
+	return &catalog.ExternalRef{Provider: found.Match.Provider, ID: found.Match.ID}, nil
 }
 
 // readItemForm fills data from the request and returns the item input

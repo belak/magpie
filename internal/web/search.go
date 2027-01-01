@@ -10,7 +10,6 @@ import (
 	"github.com/a-h/templ"
 
 	"github.com/belak/magpie/internal/catalog"
-	"github.com/belak/magpie/internal/natsort"
 )
 
 // resultRow is one item in the results: its copies and wishes, or why the
@@ -167,17 +166,6 @@ func itemCount(n int) string {
 	return strconv.Itoa(n) + " items"
 }
 
-// pageSize is how many items a list without search text starts with, and
-// how many Show more adds.
-const pageSize = 50
-
-// textSearchLimit caps text searches to the best matches, which are then
-// shown by sort title.
-const textSearchLimit = 50
-
-// hiddenLimit caps the matches listed that the filters left out.
-const hiddenLimit = 10
-
 // everyones is the collection filter's value for every collection.
 const everyones = "all"
 
@@ -226,7 +214,7 @@ func (f searchForm) addTo() []catalog.Collection {
 
 // moreURL lists another page of items.
 func (f searchForm) moreURL() string {
-	q := url.Values{"limit": {strconv.Itoa(f.Limit + pageSize)}}
+	q := url.Values{"limit": {strconv.Itoa(f.Limit + catalog.PageSize)}}
 	if f.Collection != "" {
 		q.Set("collection", f.Collection)
 	}
@@ -265,7 +253,7 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 	form := searchForm{
 		Text:        strings.TrimSpace(r.URL.Query().Get("q")),
 		Show:        parseShow(r.URL.Query().Get("show")),
-		Limit:       max(int(parseID(r.URL.Query().Get("limit"))), pageSize),
+		Limit:       max(int(parseID(r.URL.Query().Get("limit"))), catalog.PageSize),
 		Collections: v.Collections,
 		Mine:        v.mine(),
 	}
@@ -295,37 +283,28 @@ func (s *server) search(r *http.Request, form searchForm) (searchResult, error) 
 	q := catalog.SearchQuery{
 		Text: form.Text, CollectionID: parseID(form.Collection), Mine: form.Collection == "" && !form.everyone(), Show: form.Show,
 	}
-	limit := 0
-	if form.Text != "" {
-		limit = textSearchLimit
+	if form.Text == "" {
+		q.Limit = form.Limit
 	}
-	views, truncated, err := s.searchViews(r, q, limit)
+	found, err := s.catalog(r).Browse(r.Context(), q)
 	if err != nil {
 		return searchResult{}, err
 	}
-	res.Truncated = truncated
-	if form.Text == "" {
-		res.Total, res.New = len(views), form.Limit-pageSize
-		if len(views) > form.Limit {
-			views, res.MoreURL = views[:form.Limit], form.moreURL()
+	if form.Text != "" {
+		res.Truncated = found.More
+	} else {
+		res.Total, res.New = found.Total, form.Limit-catalog.PageSize
+		if found.More {
+			res.MoreURL = form.moreURL()
 		}
 	}
-	for _, v := range views {
+	for _, v := range found.Items {
 		if kind, ok := s.cfg.Kinds.Get(v.Item.Kind); ok {
 			res.Rows = append(res.Rows, newResultRow(v, kind))
 		}
 	}
-	if form.Text == "" || (form.everyone() && form.Show == "") {
-		return res, nil
-	}
-
-	q.Hidden = true
-	hidden, more, err := s.searchViews(r, q, hiddenLimit)
-	if err != nil {
-		return searchResult{}, err
-	}
-	res.MoreHidden = more
-	for _, v := range hidden {
+	res.MoreHidden = found.MoreHidden
+	for _, v := range found.Hidden {
 		if kind, ok := s.cfg.Kinds.Get(v.Item.Kind); ok {
 			row := newResultRow(v, kind)
 			row.Reason = hiddenReason(v, form)
@@ -333,35 +312,6 @@ func (s *server) search(r *http.Request, form searchForm) (searchResult, error) 
 		}
 	}
 	return res, nil
-}
-
-// searchViews runs q for at most limit items, or all of them when it's 0.
-// It keeps the best matches, but lists them by sort title after any exact
-// titles. truncated is whether there were more.
-func (s *server) searchViews(r *http.Request, q catalog.SearchQuery, limit int) (views []catalog.ItemView, truncated bool, err error) {
-	if limit > 0 {
-		q.Limit = limit + 1
-	}
-	views, err = s.catalog(r).Search(r.Context(), q)
-	if err != nil {
-		return nil, false, err
-	}
-	if limit > 0 && len(views) > limit {
-		truncated = true
-		views = views[:limit]
-	}
-	if q.Text != "" {
-		slices.SortStableFunc(views, func(a, b catalog.ItemView) int {
-			if a.Exact != b.Exact {
-				if a.Exact {
-					return -1
-				}
-				return 1
-			}
-			return natsort.Compare(a.Item.SortTitle, b.Item.SortTitle)
-		})
-	}
-	return views, truncated, nil
 }
 
 // metaLine describes an item under its title: its byline and year when it

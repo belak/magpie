@@ -114,15 +114,20 @@ func (s *server) setupPage(w http.ResponseWriter, r *http.Request) {
 	data := setupData{itemFormData: form}
 	data.Title = strings.TrimSpace(q.Get("title"))
 	if pick := q.Get("pick"); pick != "" {
-		found := s.lookup(r, form.Kind, form.Collection.ID, url.Values{"pick": {pick}})
-		if found.Existing != nil {
-			s.setupExisting(w, r, found.Existing.ID)
+		lookup, _ := s.cfg.Catalog.Lookup(form.Kind.Name())
+		found, err := s.catalog(r).FetchMatch(r.Context(), form.Collection.ID, pick)
+		switch {
+		case err == nil && found.Item != nil:
+			s.setupExisting(w, r, found.Item.Item.ID)
 			return
-		}
-		data.Message = found.Message
-		if found.Picked != nil {
-			data.prefill(*found.Picked)
-			data.Match, data.MatchLookup = found.Picked, found.Lookup
+		case err == nil:
+			data.prefill(found.Match)
+			data.Match, data.MatchLookup = &found.Match, lookup
+		case !errors.Is(err, catalog.ErrNoLookup):
+			if data.Message, ok = s.lookupMessage(lookup, form.Kind, err, enterByHand); !ok {
+				s.fail(w, r, err)
+				return
+			}
 		}
 	}
 	data.listSeasons()
@@ -219,7 +224,7 @@ func (s *server) fillSetup(w http.ResponseWriter, r *http.Request, in catalog.Ad
 		if ref := in.Item.External; ref != nil {
 			data.External = ref
 			data.Match = &catalog.Match{Provider: ref.Provider, ID: ref.ID}
-			data.MatchLookup = s.cfg.Lookups[data.Kind.Name()]
+			data.MatchLookup, _ = s.cfg.Catalog.Lookup(data.Kind.Name())
 		}
 		data.listSeasons()
 	}
@@ -254,7 +259,7 @@ func (s *server) readSetup(w http.ResponseWriter, r *http.Request, form url.Valu
 		}
 		in.Item, errs = readItemForm(form, &entered)
 		provider, id := form.Get("provider"), form.Get("external_id")
-		if l, ok := s.cfg.Lookups[entered.Kind.Name()]; ok && provider == l.Provider() && id != "" && l.IsRef(provider+":"+id) {
+		if l, ok := s.cfg.Catalog.Lookup(entered.Kind.Name()); ok && provider == l.Provider() && id != "" && l.IsRef(provider+":"+id) {
 			in.Item.External = &catalog.ExternalRef{Provider: provider, ID: id}
 		}
 	}

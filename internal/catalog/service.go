@@ -21,7 +21,8 @@ type Service struct {
 	kinds  *Registry
 	viewer *int64 // the user to act as; nil has no limits
 
-	receipts *receipts // shared by every copy of the service
+	lookups  map[string]Lookup // by kind
+	receipts *receipts         // shared by every copy of the service
 }
 
 // NewService builds a Service over an opened, migrated database.
@@ -63,24 +64,6 @@ type WantInput struct {
 	Note    string
 	Details json.RawMessage
 }
-
-// SearchQuery filters Search. Zero values mean no filter.
-type SearchQuery struct {
-	Text         string
-	CollectionID int64  // 0 for any
-	Mine         bool   // only collections the user is a member of
-	Show         string // "", ShowWishlist, ShowOwned, ShowUnowned, or ShowUpgrade
-	Hidden       bool   // match Text among what the other filters leave out
-	Limit        int    // 0 means no limit
-}
-
-// SearchQuery.Show values: what an item must have.
-const (
-	ShowWishlist = store.ShowWishlist // a wishlist entry
-	ShowOwned    = store.ShowOwned    // at least one copy
-	ShowUnowned  = store.ShowUnowned  // no copy
-	ShowUpgrade  = store.ShowUpgrade  // only copies worth upgrading
-)
 
 // EnsureUser returns the user for an OIDC subject, creating it on first
 // sight and refreshing email and name otherwise.
@@ -564,50 +547,6 @@ func (s *Service) DeleteWant(ctx context.Context, id int64) error {
 		}
 		return nil
 	})
-}
-
-// Search finds items by text, collection, and what they have. With text,
-// exact titles come first, then the best matches.
-func (s *Service) Search(ctx context.Context, sq SearchQuery) ([]ItemView, error) {
-	if sq.Limit == 0 {
-		sq.Limit = -1 // SQLite: no limit
-	}
-	collections, err := s.Collections(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var visible, in []int64
-	for _, c := range collections {
-		visible = append(visible, c.ID)
-		if (sq.CollectionID == 0 || c.ID == sq.CollectionID) && (!sq.Mine || c.Member) {
-			in = append(in, c.ID)
-		}
-	}
-	ids, exact, err := store.SearchItemIDs(ctx, s.db, store.SearchFilter{
-		Text: sq.Text, Visible: visible, In: in, Show: sq.Show, Hidden: sq.Hidden, Limit: sq.Limit,
-		Upgrades: s.upgrades(),
-	})
-	if err != nil {
-		return nil, err
-	}
-	views, err := s.views(ctx, ids)
-	for i := range views {
-		views[i].Exact = slices.Contains(ids[:exact], views[i].Item.ID)
-	}
-	return views, err
-}
-
-// upgrades lists each kind's formats worth upgrading.
-func (s *Service) upgrades() map[string][]string {
-	out := map[string][]string{}
-	for _, k := range s.kinds.All() {
-		for _, f := range k.Formats() {
-			if k.WorthUpgrading(f) {
-				out[k.Name()] = append(out[k.Name()], f)
-			}
-		}
-	}
-	return out
 }
 
 func (s *Service) kind(name string) (Kind, error) {

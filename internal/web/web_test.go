@@ -32,11 +32,10 @@ func newTestServer(t *testing.T) (http.Handler, *catalog.Service) {
 func newTestServerWithLookups(t *testing.T, lookups map[string]catalog.Lookup) (http.Handler, *catalog.Service) {
 	t.Helper()
 	kinds := catalog.NewRegistry(movie.New(), tv.New(), music.New(), other.New())
-	svc := catalog.NewService(storetest.Open(t), kinds)
+	svc := catalog.NewService(storetest.Open(t), kinds).WithLookups(lookups)
 	srv, err := web.New(web.Config{
 		Catalog:  svc,
 		Kinds:    kinds,
-		Lookups:  lookups,
 		Identity: web.IdentityConfig{UserHeader: userHeader},
 		Version:  "test",
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),

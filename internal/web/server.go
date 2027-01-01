@@ -25,8 +25,7 @@ var staticFiles embed.FS
 // Config is everything the web layer needs.
 type Config struct {
 	Catalog  *catalog.Service
-	Kinds    *catalog.Registry         // every kind must implement KindForm
-	Lookups  map[string]catalog.Lookup // keyed by kind name; missing means no lookup
+	Kinds    *catalog.Registry // every kind must implement KindForm
 	Identity IdentityConfig
 	Version  string
 	Logger   *slog.Logger

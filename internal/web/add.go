@@ -112,7 +112,7 @@ func (d *itemFormData) prefill(m catalog.Match) {
 // lookup text when switching from another collection's match list.
 func searchedTitle(q url.Values) string {
 	title := q.Get("title")
-	if text := q.Get("lookup"); title == "" && !looksLikeLink(text) {
+	if text := q.Get("lookup"); title == "" && !catalog.LooksLikeLink(text) {
 		title = text
 	}
 	return strings.TrimSpace(title)

@@ -60,7 +60,7 @@ func byHandURL(collectionID int64, title string) templ.SafeURL {
 
 // handTitle is the search text as a title, unless it's a link.
 func (d matchPageData) handTitle() string {
-	if looksLikeLink(d.Query) {
+	if catalog.LooksLikeLink(d.Query) {
 		return ""
 	}
 	return d.Query
@@ -88,7 +88,7 @@ func (s *server) matchPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind := form.Kind
-	lookup, ok := s.cfg.Lookups[kind.Name()]
+	lookup, ok := s.cfg.Catalog.Lookup(kind.Name())
 	if !ok {
 		http.Redirect(w, r, string(byHandURL(form.Collection.ID, searchedTitle(q))), http.StatusSeeOther)
 		return
@@ -103,14 +103,24 @@ func (s *server) matchPage(w http.ResponseWriter, r *http.Request) {
 		Lookup: lookup, Query: strings.TrimSpace(q.Get("title")),
 	}
 	if q.Has("lookup") {
-		found := s.lookup(r, kind, form.Collection.ID, q)
-		data.Query, data.Message = found.Query, found.Message
-		rows, err := s.matchRows(r, form, lookup, found.Matches)
+		data.Query = strings.TrimSpace(q.Get("lookup"))
+		found, err := s.catalog(r).FindMatches(r.Context(), form.Collection.ID, data.Query)
 		if err != nil {
-			s.fail(w, r, err)
-			return
+			if data.Message, ok = s.lookupMessage(lookup, kind, err, enterByHand); !ok {
+				s.fail(w, r, err)
+				return
+			}
+		} else if len(found) == 0 && data.Query != "" {
+			data.Message = "No matches. " + enterByHand
 		}
-		data.Rows = rows
+		for _, f := range found {
+			row := matchRow{Match: f.Match}
+			if f.Item != nil {
+				item := newResultRow(*f.Item, kind)
+				row.Item = &item
+			}
+			data.Rows = append(data.Rows, row)
+		}
 	} else {
 		data.Pending = data.Query != ""
 	}
@@ -121,28 +131,4 @@ func (s *server) matchPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.render(w, r, http.StatusOK, s.page(r, "Add an item", matchPageView(data)))
-}
-
-// matchRows marks the matches that are already in the collection.
-func (s *server) matchRows(r *http.Request, form itemFormData, lookup catalog.Lookup, matches []catalog.Match) ([]matchRow, error) {
-	if len(matches) == 0 {
-		return nil, nil
-	}
-	ids := make([]string, len(matches))
-	for i, m := range matches {
-		ids[i] = m.ID
-	}
-	existing, err := s.catalog(r).ItemsByExternalIDs(r.Context(), form.Collection.ID, lookup.Provider(), ids)
-	if err != nil {
-		return nil, err
-	}
-	rows := make([]matchRow, len(matches))
-	for i, m := range matches {
-		rows[i].Match = m
-		if view, ok := existing[m.ID]; ok {
-			row := newResultRow(view, form.Kind)
-			rows[i].Item = &row
-		}
-	}
-	return rows, nil
 }

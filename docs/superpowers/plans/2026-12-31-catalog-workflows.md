@@ -10,8 +10,8 @@ Or: The Handlers Will Be Light, and the Service Will Do the Heavy Lifting
 | --- | --- | --- | --- |
 | 1 | [Typed matches and kind details](#task-1-typed-matches-and-kind-details) | - | Done |
 | 2 | [Adding and undo](#task-2-adding-and-undo) | 1 | Done |
-| 3 | [Search and lookups](#task-3-search-and-lookups) | 2 | Not started |
-| 4 | [Tools](#task-4-tools) | 1 | Not started |
+| 3 | [Search and lookups](#task-3-search-and-lookups) | 2 | Done |
+| 4 | [Tools](#task-4-tools) | 1 | In progress |
 | 5 | [One place for htmx responses](#task-5-one-place-for-htmx-responses) | 3, 4 | Not started |
 | - | Review of all the tasks | 5 | Not started |
 
@@ -302,7 +302,7 @@ func LooksLikeLink(s string) bool
 - `web.Config.Lookups` is gone. `serve.go` and the web tests call `WithLookups`.
 - `Search` stays for the importer.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```go
 TestBrowseOrder        // exact titles first, then by sort title
@@ -315,15 +315,21 @@ TestFindMatchesProviderDown // errors.As *ProviderError
 TestFindMatchesDatabaseError // closed database: not a *ProviderError
 ```
 
-- [ ] **Step 2: Run** `go test ./internal/catalog/ -run 'Browse|Matches'`. Expected: FAIL, undefined methods.
-- [ ] **Step 3: Implement**, moving `searchViews`, the limits, `lookup`, `matchRows`, and the 10 second timeout out of `web`. `ErrNotFound` and `ErrWrongRef` from a provider pass through as they are.
-- [ ] **Step 4: Move the handlers over.** `lookupMessage` and `hiddenReason` stay in `web`, since they're wording. `readLink` uses `FetchMatch`.
-- [ ] **Step 5: Check.** `just test && just lint` passes, and nothing in `internal/web` calls `Lookup.Search` or `Lookup.Fetch`.
-- [ ] **Step 6: Commit** `catalog: search and look up titles in one call`
+- [x] **Step 2: Run** `go test ./internal/catalog/ -run 'Browse|Matches'`. Expected: FAIL, undefined methods.
+- [x] **Step 3: Implement**, moving `searchViews`, the limits, `lookup`, `matchRows`, and the 10 second timeout out of `web`. `ErrNotFound` and `ErrWrongRef` from a provider pass through as they are.
+- [x] **Step 4: Move the handlers over.** `lookupMessage` and `hiddenReason` stay in `web`, since they're wording. `readLink` uses `FetchMatch`.
+- [x] **Step 5: Check.** `just test && just lint` passes, and nothing in `internal/web` calls `Lookup.Search` or `Lookup.Fetch`.
+- [x] **Step 6: Commit** `catalog: search and look up titles in one call`
 
 **The exception to "nothing changes":** today, if the database fails while checking whether a picked match is already in the catalog, the page logs it and carries on. Now it's an error page.
 
 **Notes:**
+
+- Extra: `catalog.ErrNoLookup`, for a collection whose kind has no provider. `web` checks `Lookup` first, except when the setup page gets a `pick`, where it carries on without a match as before.
+- `SearchQuery.Limit` caps `Browse` with text too, and is `PageSize` when it's 0. `web` passes `?limit=` only without text, as before.
+- `FindMatches` and `FetchMatch` need only a collection the user can see. They save nothing.
+- `web` reads lookups from `cfg.Catalog.Lookup`. `lookupMessage` also returns whether the error was about the lookup at all; if not, it's an error page.
+- Changing an item's link now also fails with an error page if the database does, since `FetchMatch` checks for an item holding it.
 
 ---
 

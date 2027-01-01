@@ -71,7 +71,7 @@ func newServeCommand(rootFlags *ff.FlagSet, root *rootConfig) *ff.Command {
 					slogx.String("dev-user", *devUser))
 			}
 
-			svc := catalog.NewService(database, kinds)
+			svc := catalog.NewService(database, kinds).WithLookups(lookups)
 			if n, err := svc.IndexMissing(ctx); err != nil {
 				return fmt.Errorf("index items for search: %w", err)
 			} else if n > 0 {
@@ -87,7 +87,6 @@ func newServeCommand(rootFlags *ff.FlagSet, root *rootConfig) *ff.Command {
 					NameHeader:  *nameHeader,
 					DevUser:     *devUser,
 				},
-				Lookups: lookups,
 				Version: ver,
 				Logger:  logger,
 			})

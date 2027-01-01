@@ -222,12 +222,13 @@ func (s *server) itemData(w http.ResponseWriter, r *http.Request, view catalog.I
 		s.fail(w, r, catalog.ErrNotFound)
 		return itemPageData{}, false
 	}
+	lookup, _ := s.cfg.Catalog.Lookup(kind.Name())
 	return itemPageData{
 		View:   view,
 		Kind:   kind,
 		Form:   s.forms[kind.Name()],
 		Groups: kind.Groups(view.Item, view.Copies, view.Wants),
-		Lookup: s.cfg.Lookups[kind.Name()],
+		Lookup: lookup,
 	}, true
 }
 
