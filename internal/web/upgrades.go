@@ -1,32 +1,33 @@
 package web
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/belak/magpie/internal/catalog"
 )
 
-// upgradeCandidate is an item or season you only have in formats
-// worth upgrading. It's suggested unless it's wanted or dismissed.
+// upgradeCandidate is an upgrade's row. It's suggested unless it's wanted or
+// dismissed.
 type upgradeCandidate struct {
-	Item      catalog.Item
-	Meta      string
-	Season    int
-	Owned     string
-	Formats   []string
-	Suggested string
-	Wanted    bool
-	Dismissed bool
-	Reviewed  bool // focus Review, whose form just closed
-	Focus     bool // focus the row's main action
+	catalog.UpgradeSuggestion
+	Meta     string
+	Formats  []string // to choose from
+	Reviewed bool     // focus Review, whose form just closed
+	Focus    bool     // focus the row's main action
 }
 
-func (c upgradeCandidate) open() bool { return !c.Wanted && !c.Dismissed }
+func (s *server) newUpgradeCandidate(u catalog.UpgradeSuggestion) upgradeCandidate {
+	c := upgradeCandidate{UpgradeSuggestion: u, Meta: s.itemMeta(u.Item)}
+	if kind, ok := s.cfg.Kinds.Get(u.Item.Kind); ok {
+		c.Formats = kind.Formats()
+	}
+	return c
+}
 
 func (c upgradeCandidate) upgrade() catalog.Upgrade {
 	return catalog.Upgrade{ItemID: c.Item.ID, Season: c.Season}
@@ -73,56 +74,11 @@ func (c upgradeCandidate) listURL() string {
 }
 
 func (c upgradeCandidate) copyText() string {
+	owned := "You own " + strings.Join(c.Owned, ", ")
 	if c.Season > 0 {
-		return "Season " + strconv.Itoa(c.Season) + " · You own " + c.Owned
+		return "Season " + strconv.Itoa(c.Season) + " · " + owned
 	}
-	return "You own " + c.Owned
-}
-
-func betterUpgradeFormat(kind catalog.Kind, format string) bool {
-	switch format {
-	case "", "Other", "Digital":
-		return false
-	default:
-		return !kind.WorthUpgrading(format)
-	}
-}
-
-// upgradeCandidates includes the wanted and dismissed ones, which lists leave
-// out.
-func upgradeCandidates(view catalog.ItemView, kind catalog.Kind, dismissed map[catalog.Upgrade]bool) []upgradeCandidate {
-	formats := kind.Formats()
-	index := slices.IndexFunc(formats, func(f string) bool {
-		return betterUpgradeFormat(kind, f)
-	})
-	if index < 0 {
-		return nil
-	}
-	groups := kind.Groups(view.Item, view.Copies, view.Wants)
-	all := wishesForAll(groups)
-	var out []upgradeCandidate
-	for _, g := range groups {
-		if slices.ContainsFunc(g.Copies, func(c catalog.Copy) bool {
-			return betterUpgradeFormat(kind, c.Format)
-		}) {
-			continue
-		}
-		var owned []string
-		for _, c := range g.Copies {
-			if kind.WorthUpgrading(c.Format) && !slices.Contains(owned, c.Format) {
-				owned = append(owned, c.Format)
-			}
-		}
-		if len(owned) > 0 {
-			out = append(out, upgradeCandidate{
-				Item: view.Item, Meta: metaLine(view.Item, kind), Season: g.Season,
-				Owned: strings.Join(owned, ", "), Formats: formats, Suggested: formats[index],
-				Wanted:    all || len(g.Wants) > 0,
-				Dismissed: dismissed[catalog.Upgrade{ItemID: view.Item.ID, Season: g.Season}],
-			})
-		}
-	}
-	return out
+	return owned
 }
 
 const upgradeChangedNotice = "That upgrade is no longer suggested."
@@ -135,24 +91,17 @@ type upgradeDraft struct {
 
 func (s *server) upgradesPage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	dismissed, err := s.catalog(r).DismissedUpgrades(r.Context())
+	upgrades, err := s.catalog(r).Upgrades(r.Context())
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	done := catalog.Upgrade{ItemID: parseID(q.Get("done")), Season: int(parseID(q.Get("season")))}
 	var candidates []upgradeCandidate
-	err = s.eachItem(r, catalog.SearchQuery{Mine: true, Show: catalog.ShowUpgrade},
-		func(view catalog.ItemView, kind catalog.Kind) {
-			for _, c := range upgradeCandidates(view, kind, dismissed) {
-				if c.open() || c.upgrade() == done {
-					candidates = append(candidates, c)
-				}
-			}
-		})
-	if err != nil {
-		s.fail(w, r, err)
-		return
+	for _, u := range upgrades {
+		if c := s.newUpgradeCandidate(u); c.Open() || c.upgrade() == done {
+			candidates = append(candidates, c)
+		}
 	}
 	notice := ""
 	if q.Has("changed") {
@@ -163,11 +112,11 @@ func (s *server) upgradesPage(w http.ResponseWriter, r *http.Request) {
 
 // loadUpgrade finds the candidate a request names by item and season,
 // responding itself if there isn't one.
-func (s *server) loadUpgrade(w http.ResponseWriter, r *http.Request) (itemPageData, upgradeCandidate, bool) {
+func (s *server) loadUpgrade(w http.ResponseWriter, r *http.Request) (upgradeCandidate, bool) {
 	w.Header().Set("Vary", "HX-Request, HX-History-Restore-Request")
 	d, ok := s.loadMemberItem(w, r)
 	if !ok {
-		return itemPageData{}, upgradeCandidate{}, false
+		return upgradeCandidate{}, false
 	}
 	season := 0
 	if raw := r.URL.Query().Get("season"); raw != "" {
@@ -175,24 +124,22 @@ func (s *server) loadUpgrade(w http.ResponseWriter, r *http.Request) (itemPageDa
 		season, err = strconv.Atoi(raw)
 		if err != nil || season < 1 {
 			http.NotFound(w, r)
-			return itemPageData{}, upgradeCandidate{}, false
+			return upgradeCandidate{}, false
 		}
 	}
-	dismissed, err := s.catalog(r).DismissedUpgrades(r.Context())
-	if err != nil {
-		s.fail(w, r, err)
-		return itemPageData{}, upgradeCandidate{}, false
-	}
-	candidates := upgradeCandidates(d.View, d.Kind, dismissed)
-	i := slices.IndexFunc(candidates, func(c upgradeCandidate) bool { return c.Season == season })
-	if i < 0 {
-		gone := upgradeCandidate{Item: d.View.Item, Meta: metaLine(d.View.Item, d.Kind), Season: season}
+	u, err := s.catalog(r).UpgradeSuggestion(r.Context(), catalog.Upgrade{ItemID: d.View.Item.ID, Season: season})
+	if errors.Is(err, catalog.ErrNotSuggested) {
+		gone := s.newUpgradeCandidate(catalog.UpgradeSuggestion{Item: d.View.Item, Season: season})
 		row := gone.row()
 		row.Text, row.Status, row.Focus = "", "No longer suggested", true
 		s.respondRow(w, r, toolRowView(row), "/upgrades?changed=1")
-		return itemPageData{}, upgradeCandidate{}, false
+		return upgradeCandidate{}, false
 	}
-	return d, candidates[i], true
+	if err != nil {
+		s.fail(w, r, err)
+		return upgradeCandidate{}, false
+	}
+	return s.newUpgradeCandidate(u), true
 }
 
 // respondUpgrade shows a candidate's row after something happened to it.
@@ -201,11 +148,11 @@ func (s *server) respondUpgrade(w http.ResponseWriter, r *http.Request, c upgrad
 }
 
 func (s *server) reviewUpgrade(w http.ResponseWriter, r *http.Request) {
-	d, candidate, ok := s.loadUpgrade(w, r)
+	candidate, ok := s.loadUpgrade(w, r)
 	if !ok {
 		return
 	}
-	if !candidate.open() {
+	if !candidate.Open() {
 		candidate.Focus = true
 		s.respondUpgrade(w, r, candidate)
 		return
@@ -220,15 +167,17 @@ func (s *server) reviewUpgrade(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	details, err := d.Kind.WantDetails(candidate.Season)
-	if err != nil {
-		s.fail(w, r, err)
+	draft := upgradeDraft{Format: r.PostFormValue("want_format"), Note: r.PostFormValue("want_note")}
+	_, err := s.catalog(r).WishForUpgrade(r.Context(), candidate.upgrade(), draft.Format, draft.Note)
+	if errors.Is(err, catalog.ErrNotSuggested) {
+		// It changed since it was loaded, so show what it is now.
+		if candidate, ok = s.loadUpgrade(w, r); ok {
+			candidate.Focus = true
+			s.respondUpgrade(w, r, candidate)
+		}
 		return
 	}
-	draft := upgradeDraft{Format: r.PostFormValue("want_format"), Note: r.PostFormValue("want_note")}
-	if _, err := s.catalog(r).AddWant(r.Context(), d.View.Item.ID, catalog.WantInput{
-		Format: draft.Format, Note: draft.Note, Details: details,
-	}); err != nil {
+	if err != nil {
 		if errs, ok := formErrorsFor(err); ok {
 			draft.Errors = errs
 			s.renderUpgradeReview(w, r, candidate, draft)
@@ -243,7 +192,7 @@ func (s *server) reviewUpgrade(w http.ResponseWriter, r *http.Request) {
 
 // dismissUpgrade stops suggesting an upgrade, or suggests it again for Undo.
 func (s *server) dismissUpgrade(w http.ResponseWriter, r *http.Request) {
-	_, candidate, ok := s.loadUpgrade(w, r)
+	candidate, ok := s.loadUpgrade(w, r)
 	if !ok {
 		return
 	}

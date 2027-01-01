@@ -69,7 +69,7 @@ func seasonTiles(view catalog.ItemView, kind catalog.Kind) []seasonTile {
 		return nil
 	}
 	groups := kind.Groups(view.Item, view.Copies, view.Wants)
-	all := wishesForAll(groups)
+	all := catalog.WishesForAll(groups)
 	var tiles []seasonTile
 	for _, g := range groups {
 		if g.Season == 0 {

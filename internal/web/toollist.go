@@ -19,6 +19,15 @@ type toolRow struct {
 	Focus  bool   // focus Status, when there's no action left to focus
 }
 
+// itemMeta is the metaLine of an item whose kind isn't at hand.
+func (s *server) itemMeta(item catalog.Item) string {
+	kind, ok := s.cfg.Kinds.Get(item.Kind)
+	if !ok {
+		return ""
+	}
+	return metaLine(item, kind)
+}
+
 // eachItem calls fn with every item matching q and its kind.
 func (s *server) eachItem(r *http.Request, q catalog.SearchQuery, fn func(catalog.ItemView, catalog.Kind)) error {
 	views, err := s.catalog(r).Search(r.Context(), q)

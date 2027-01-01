@@ -121,7 +121,7 @@ func (s *Service) Search(ctx context.Context, sq SearchQuery) ([]ItemView, error
 	}
 	ids, exact, err := store.SearchItemIDs(ctx, s.db, store.SearchFilter{
 		Text: sq.Text, Visible: visible, In: in, Show: sq.Show, Hidden: sq.Hidden, Limit: sq.Limit,
-		Upgrades: s.upgrades(),
+		Upgrades: s.upgradableFormats(),
 	})
 	if err != nil {
 		return nil, err
@@ -133,8 +133,8 @@ func (s *Service) Search(ctx context.Context, sq SearchQuery) ([]ItemView, error
 	return views, err
 }
 
-// upgrades lists each kind's formats worth upgrading.
-func (s *Service) upgrades() map[string][]string {
+// upgradableFormats lists each kind's formats worth upgrading.
+func (s *Service) upgradableFormats() map[string][]string {
 	out := map[string][]string{}
 	for _, k := range s.kinds.All() {
 		for _, f := range k.Formats() {

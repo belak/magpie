@@ -113,7 +113,7 @@ func upgradeRow(c upgradeCandidate) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			if c.open() {
+			if c.Open() {
 				templ_7745c5c3_Err = toolEdit(c.path(""), "Review", c.Reviewed, c.context()).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err

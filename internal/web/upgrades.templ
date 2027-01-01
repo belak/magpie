@@ -14,7 +14,7 @@ templ upgradeList(candidates []upgradeCandidate, notice string) {
 
 templ upgradeRow(c upgradeCandidate) {
 	@toolRowView(c.row()) {
-		if c.open() {
+		if c.Open() {
 			@toolEdit(c.path(""), "Review", c.Reviewed, c.context())
 		}
 		if !c.Wanted {

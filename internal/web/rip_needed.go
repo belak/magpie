@@ -67,26 +67,14 @@ func ripListURL(filter, done int64) string {
 	return ripNeededPath + "?" + q.Encode()
 }
 
-// ripCandidates lists the copies that aren't ripped, and the copy
-// done even if it is.
-func ripCandidates(view catalog.ItemView, kind catalog.Kind, done int64) []ripCandidate {
-	var out []ripCandidate
-	for _, g := range kind.Groups(view.Item, view.Copies, view.Wants) {
-		for _, c := range g.Copies {
-			ripped, applies := kind.Ripped(c.Details)
-			if !applies || (ripped && c.ID != done) {
-				continue
-			}
-			text := formatText(c)
-			if g.Season > 0 {
-				text = "Season " + g.Label + " · " + text
-			}
-			out = append(out, ripCandidate{
-				Item: view.Item, Meta: metaLine(view.Item, kind), CopyID: c.ID, CopyText: text, Ripped: ripped,
-			})
-		}
+func (s *server) newRipCandidate(c catalog.OwnedCopy, filter int64) ripCandidate {
+	text := formatText(c.Copy)
+	if c.Season > 0 {
+		text = "Season " + strconv.Itoa(c.Season) + " · " + text
 	}
-	return out
+	return ripCandidate{
+		Item: c.Item, Meta: s.itemMeta(c.Item), CopyID: c.Copy.ID, CopyText: text, Ripped: c.Ripped, Filter: filter,
+	}
 }
 
 func (s *server) ripNeededPage(w http.ResponseWriter, r *http.Request) {
@@ -103,19 +91,15 @@ func (s *server) ripNeededPage(w http.ResponseWriter, r *http.Request) {
 	if !slices.ContainsFunc(collections, func(c catalog.Collection) bool { return c.ID == filter }) {
 		filter = 0
 	}
-	var candidates []ripCandidate
-	err := s.eachItem(r, catalog.SearchQuery{CollectionID: filter, Mine: true, Show: catalog.ShowOwned},
-		func(view catalog.ItemView, kind catalog.Kind) {
-			candidates = append(candidates, ripCandidates(view, kind, done)...)
-		})
+	copies, err := s.catalog(r).CopiesToRip(r.Context(), filter, done)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	for i := range candidates {
-		c := &candidates[i]
-		c.Filter = filter
-		c.Saved = c.CopyID == done && !c.Ripped
+	candidates := make([]ripCandidate, len(copies))
+	for i, c := range copies {
+		candidates[i] = s.newRipCandidate(c, filter)
+		candidates[i].Saved = c.Copy.ID == done && !c.Ripped
 	}
 	s.render(w, r, http.StatusOK, s.page(r, ripNeededTitle, ripList(candidates, collections, filter)))
 }
@@ -123,24 +107,12 @@ func (s *server) ripNeededPage(w http.ResponseWriter, r *http.Request) {
 // respondRip shows a copy's row as it is now. change marks what just
 // happened to it.
 func (s *server) respondRip(w http.ResponseWriter, r *http.Request, c catalog.Copy, next string, change func(*ripCandidate)) {
-	view, err := s.catalog(r).GetItem(r.Context(), c.ItemID)
+	owned, err := s.catalog(r).OwnedCopy(r.Context(), c.ID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	kind, ok := s.cfg.Kinds.Get(view.Item.Kind)
-	if !ok {
-		s.fail(w, r, catalog.ErrNotFound)
-		return
-	}
-	rows := ripCandidates(view, kind, c.ID)
-	i := slices.IndexFunc(rows, func(row ripCandidate) bool { return row.CopyID == c.ID })
-	if i < 0 {
-		s.fail(w, r, catalog.ErrNotFound)
-		return
-	}
-	row := rows[i]
-	row.Filter = s.collectionFilter(r)
+	row := s.newRipCandidate(owned, s.collectionFilter(r))
 	change(&row)
 	s.respondRow(w, r, ripRow(row), next+"#"+ripRowID(c.ID))
 }

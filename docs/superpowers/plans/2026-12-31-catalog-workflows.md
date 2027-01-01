@@ -11,8 +11,8 @@ Or: The Handlers Will Be Light, and the Service Will Do the Heavy Lifting
 | 1 | [Typed matches and kind details](#task-1-typed-matches-and-kind-details) | - | Done |
 | 2 | [Adding and undo](#task-2-adding-and-undo) | 1 | Done |
 | 3 | [Search and lookups](#task-3-search-and-lookups) | 2 | Done |
-| 4 | [Tools](#task-4-tools) | 1 | In progress |
-| 5 | [One place for htmx responses](#task-5-one-place-for-htmx-responses) | 3, 4 | Not started |
+| 4 | [Tools](#task-4-tools) | 1 | Done |
+| 5 | [One place for htmx responses](#task-5-one-place-for-htmx-responses) | 3, 4 | In progress |
 | - | Review of all the tasks | 5 | Not started |
 
 ## Picking up a task
@@ -384,7 +384,7 @@ func (s *Service) UpgradeSuggestion(ctx context.Context, u Upgrade) (UpgradeSugg
 func (s *Service) WishForUpgrade(ctx context.Context, u Upgrade, format, note string) (Want, error)
 ```
 
-- [ ] **Step 1: Write the failing tests** in `tools_test.go`
+- [x] **Step 1: Write the failing tests** in `tools_test.go`
 
 ```go
 TestCopiesToRip         // unripped only, and keep's copy; never Other; only your collections
@@ -397,13 +397,20 @@ TestWishForUpgradeGone  // already wanted, or upgraded since: ErrNotSuggested, n
 TestWishForUpgradeNotMember // ErrNotFound
 ```
 
-- [ ] **Step 2: Run** `go test ./internal/catalog/ -run 'Rip|Missing|Duplicates|Upgrade'`. Expected: FAIL, undefined methods.
-- [ ] **Step 3: Implement.** `WishForUpgrade` checks the suggestion and adds the wish in one transaction.
-- [ ] **Step 4: Move the pages over.** The candidate types keep only what a row shows. Text such as "2 × DVD" and "Season 3 · You own DVD" stays in `web`.
-- [ ] **Step 5: Check.** `just test && just lint` passes, and `internal/web` doesn't call `Kind.WorthUpgrading` or `DismissedUpgrades`.
-- [ ] **Step 6: Commit** `catalog: move the tools' rules out of web`
+- [x] **Step 2: Run** `go test ./internal/catalog/ -run 'Rip|Missing|Duplicates|Upgrade'`. Expected: FAIL, undefined methods.
+- [x] **Step 3: Implement.** `WishForUpgrade` checks the suggestion and adds the wish in one transaction.
+- [x] **Step 4: Move the pages over.** The candidate types keep only what a row shows. Text such as "2 × DVD" and "Season 3 · You own DVD" stays in `web`.
+- [x] **Step 5: Check.** `just test && just lint` passes, and `internal/web` doesn't call `Kind.WorthUpgrading` or `DismissedUpgrades`.
+- [x] **Step 6: Commit** `catalog: move the tools' rules out of web`
 
 **Notes:**
+
+- `WishesForAll` is exported, since the season picker in `web` uses it too.
+- `UpgradeSuggestion.Open` says whether an upgrade is neither wanted nor dismissed. `WishForUpgrade` refuses one that isn't open, so a dismissed one is `ErrNotSuggested` too.
+- `OwnedCopy` is `ErrNotFound` for a kind that doesn't track ripping, which keeps the rip page's 404.
+- For an operator, a service without `For`, the lists cover every collection.
+- `web` keeps `eachItem` for the wishlist page only.
+- If an upgrade changes between loading it and wishing for it, `reviewUpgrade` shows its row as it is now.
 
 ---
 
