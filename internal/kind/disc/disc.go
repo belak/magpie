@@ -97,6 +97,15 @@ func (Copies) ValidateWant(raw json.RawMessage) (json.RawMessage, error) {
 	return ValidateEmpty(raw)
 }
 
+// CopyDetails ignores season, since a disc copy is the whole item.
+func (Copies) CopyDetails(_ int, ripped bool) (json.RawMessage, error) {
+	return json.Marshal(CopyDetails{Ripped: ripped})
+}
+
+func (Copies) WantDetails(int) (json.RawMessage, error) {
+	return json.RawMessage(`{}`), nil
+}
+
 func (c Copies) Summary(_ catalog.Item, copies []catalog.Copy, wants []catalog.Want) []catalog.SummaryPart {
 	return Summary(copies, wants, c.WorthUpgrading)
 }

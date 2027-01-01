@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,13 +28,6 @@ const (
 	// kind's provider is left alone.
 	maxUnanswered = 3
 )
-
-// Kind is what the importer needs from a kind to turn a row into an item
-// and copies: the same parsing the site's forms use.
-type Kind interface {
-	ParseDetails(form url.Values) (json.RawMessage, error)
-	ParseCopy(item catalog.Item, form url.Values) (json.RawMessage, error)
-}
 
 // SheetRow is one reviewed spreadsheet row: a copy, or one per season for
 // a show.
@@ -144,10 +136,10 @@ func parseSeasons(s string) ([]int, error) {
 
 // Sheet adds reviewed spreadsheet rows to the catalog.
 type Sheet struct {
-	DB      *sql.DB
-	Catalog *catalog.Service
-	Kinds   map[string]Kind
-	Lookups map[string]catalog.Lookup
+	DB       *sql.DB
+	Catalog  *catalog.Service
+	Registry *catalog.Registry
+	Lookups  map[string]catalog.Lookup
 }
 
 // SheetTitle is a title an import adds copies to.
@@ -209,7 +201,7 @@ func (s *Sheet) Import(ctx context.Context, collectionID int64, rows []SheetRow,
 	}
 	defer func() { _ = tx.Rollback() }()
 	svc := s.Catalog.WithTx(tx)
-	byTitle, err := titleIndex(ctx, svc, collectionID)
+	byTitle, err := s.titleIndex(ctx, svc, collectionID)
 	if err != nil {
 		return res, err
 	}
@@ -341,40 +333,42 @@ func normalize(s string) string {
 	}), " ")
 }
 
-func titleKey(kind, title, year, artist string) string {
-	return strings.Join([]string{kind, normalize(title), year, normalize(artist)}, "|")
+func titleKey(kind catalog.Kind, title string, year *int64, details json.RawMessage) string {
+	return strings.Join([]string{kind.Name(), normalize(title), yearText(year), normalize(kind.Byline(details))}, "|")
+}
+
+func yearText(year *int64) string {
+	if year == nil {
+		return ""
+	}
+	return strconv.FormatInt(*year, 10)
 }
 
 // titleIndex finds a collection's items by kind, title, year, and any artist, to spot
 // ones added by hand without a match.
-func titleIndex(ctx context.Context, svc *catalog.Service, collectionID int64) (map[string]catalog.Item, error) {
+func (s *Sheet) titleIndex(ctx context.Context, svc *catalog.Service, collectionID int64) (map[string]catalog.Item, error) {
 	views, err := svc.Search(ctx, catalog.SearchQuery{CollectionID: collectionID})
 	if err != nil {
 		return nil, err
 	}
 	index := make(map[string]catalog.Item, len(views))
 	for _, v := range views {
-		if v.Item.Year == nil {
+		kind, ok := s.Registry.Get(v.Item.Kind)
+		if !ok || v.Item.Year == nil {
 			continue
 		}
-		var d struct {
-			Artist string `json:"artist"`
-		}
-		_ = json.Unmarshal(v.Item.Details, &d)
-		year := strconv.FormatInt(*v.Item.Year, 10)
-		index[titleKey(v.Item.Kind, v.Item.Title, year, d.Artist)] = v.Item
+		index[titleKey(kind, v.Item.Title, v.Item.Year, v.Item.Details)] = v.Item
 	}
 	return index, nil
 }
 
 // addGroup adds one title's missing copies, and the title if it's new.
 func (s *Sheet) addGroup(ctx context.Context, tx *sql.Tx, svc *catalog.Service, byTitle map[string]catalog.Item, collectionID int64, g *sheetGroup, res *SheetResult) error {
-	kind, ok := s.Kinds[g.kind]
+	kind, ok := s.Registry.Get(g.kind)
 	if !ok {
-		return fmt.Errorf("import kind %q has no form", g.kind)
+		return fmt.Errorf("unknown kind %q", g.kind)
 	}
-	title, year := g.match.Values.Get("title"), g.match.Values.Get("year")
-	item, found, err := findItem(ctx, tx, svc, byTitle, collectionID, g)
+	item, found, err := findItem(ctx, tx, svc, byTitle, kind, collectionID, g)
 	if err != nil {
 		return fmt.Errorf("%s: %w", g.rows[0], err)
 	}
@@ -388,11 +382,7 @@ func (s *Sheet) addGroup(ctx context.Context, tx *sql.Tx, svc *catalog.Service, 
 			have[copyKey(c.Format, c.Details)]++
 		}
 	} else {
-		in, err := itemInput(kind, collectionID, g)
-		if err != nil {
-			return fmt.Errorf("%s: %w", g.rows[0], err)
-		}
-		if item, err = svc.CreateItem(ctx, in, nil, nil); err != nil {
+		if item, err = svc.CreateItem(ctx, itemInput(collectionID, g.match), nil, nil); err != nil {
 			return fmt.Errorf("%s: %w", g.rows[0], err)
 		}
 		res.NewItems++
@@ -400,7 +390,7 @@ func (s *Sheet) addGroup(ctx context.Context, tx *sql.Tx, svc *catalog.Service, 
 
 	added := 0
 	for _, row := range g.rows {
-		copies, err := rowCopies(kind, item, g.match, row)
+		copies, err := rowCopies(kind, g.match, row)
 		if err != nil {
 			return fmt.Errorf("%s: %w", row, err)
 		}
@@ -419,7 +409,7 @@ func (s *Sheet) addGroup(ctx context.Context, tx *sql.Tx, svc *catalog.Service, 
 	res.NewCopies += added
 	if added > 0 || !found {
 		res.Titles = append(res.Titles, SheetTitle{
-			Kind: g.kind, Title: title, Year: year, New: !found, Copies: added,
+			Kind: g.kind, Title: g.match.Title, Year: yearText(g.match.Year), New: !found, Copies: added,
 		})
 	}
 	return nil
@@ -427,13 +417,12 @@ func (s *Sheet) addGroup(ctx context.Context, tx *sql.Tx, svc *catalog.Service, 
 
 // findItem finds the collection's item holding g's match, or one added by
 // hand with the same title, year, and any artist, which then takes the match.
-func findItem(ctx context.Context, tx *sql.Tx, svc *catalog.Service, byTitle map[string]catalog.Item, collectionID int64, g *sheetGroup) (catalog.Item, bool, error) {
+func findItem(ctx context.Context, tx *sql.Tx, svc *catalog.Service, byTitle map[string]catalog.Item, kind catalog.Kind, collectionID int64, g *sheetGroup) (catalog.Item, bool, error) {
 	item, err := svc.ItemByExternalID(ctx, collectionID, g.match.Provider, g.match.ID)
 	if err == nil || !errors.Is(err, catalog.ErrNotFound) {
 		return item, err == nil, err
 	}
-	v := g.match.Values
-	item, ok := byTitle[titleKey(g.kind, v.Get("title"), v.Get("year"), v.Get("artist"))]
+	item, ok := byTitle[titleKey(kind, g.match.Title, g.match.Year, g.match.Details)]
 	if !ok {
 		return catalog.Item{}, false, nil
 	}
@@ -450,46 +439,28 @@ func findItem(ctx context.Context, tx *sql.Tx, svc *catalog.Service, byTitle map
 	return item, true, nil
 }
 
-func itemInput(kind Kind, collectionID int64, g *sheetGroup) (catalog.ItemInput, error) {
-	details, err := kind.ParseDetails(g.match.Values)
-	if err != nil {
-		return catalog.ItemInput{}, err
+func itemInput(collectionID int64, m catalog.Match) catalog.ItemInput {
+	return catalog.ItemInput{
+		CollectionID: collectionID, Title: m.Title, Year: m.Year, Details: m.Details,
+		External: &catalog.ExternalRef{Provider: m.Provider, ID: m.ID},
 	}
-	in := catalog.ItemInput{
-		CollectionID: collectionID, Title: g.match.Values.Get("title"), Details: details,
-		External: &catalog.ExternalRef{Provider: g.match.Provider, ID: g.match.ID},
-	}
-	if y, err := strconv.ParseInt(g.match.Values.Get("year"), 10, 64); err == nil {
-		in.Year = &y
-	}
-	return in, nil
 }
 
 // rowCopies is the copies a row stands for: one, or one per season.
-func rowCopies(kind Kind, item catalog.Item, m catalog.Match, row SheetRow) ([]catalog.CopyInput, error) {
+func rowCopies(kind catalog.Kind, m catalog.Match, row SheetRow) ([]catalog.CopyInput, error) {
 	seasons := []int{0}
-	if row.Kind == "tv" {
+	if kind.Seasonal() {
 		seasons = row.Seasons
 		if len(seasons) == 0 {
-			count, err := strconv.Atoi(m.Values.Get("season_count"))
-			if err != nil || count < 1 {
-				return nil, errors.New("the provider lists no seasons; fill in the seasons column")
-			}
-			for n := range count {
-				seasons = append(seasons, n+1)
-			}
+			seasons = catalog.Seasons(kind, catalog.Item{Kind: kind.Name(), Details: m.Details})
+		}
+		if len(seasons) == 0 {
+			return nil, errors.New("the provider lists no seasons; fill in the seasons column")
 		}
 	}
 	copies := make([]catalog.CopyInput, 0, len(seasons))
 	for _, n := range seasons {
-		form := url.Values{}
-		if n > 0 {
-			form.Set("season", strconv.Itoa(n))
-		}
-		if row.ripped(n) {
-			form.Set("ripped", "on")
-		}
-		details, err := kind.ParseCopy(item, form)
+		details, err := kind.CopyDetails(n, row.ripped(n))
 		if err != nil {
 			return nil, err
 		}

@@ -48,17 +48,15 @@ func (*Kind) DetailsFields(raw json.RawMessage, submitted url.Values, errMsg str
 }
 
 func (*Kind) ParseDetails(form url.Values) (json.RawMessage, error) {
-	seasons := []int{}
+	count := 0
 	if raw := strings.TrimSpace(form.Get("season_count")); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 0 || n > maxSeason {
 			return nil, &catalog.ValidationError{Field: "details", Message: "the number of seasons isn't valid"}
 		}
-		for i := 1; i <= n; i++ {
-			seasons = append(seasons, i)
-		}
+		count = n
 	}
-	return json.Marshal(Details{Seasons: seasons})
+	return json.Marshal(Details{Seasons: firstSeasons(count)})
 }
 
 func (*Kind) CopyFields(_ catalog.Item, raw json.RawMessage, invalid url.Values, errMsg string) templ.Component {
@@ -73,12 +71,12 @@ func (*Kind) CopyFields(_ catalog.Item, raw json.RawMessage, invalid url.Values,
 	return copyFields(season, d.Ripped, errMsg)
 }
 
-func (*Kind) ParseCopy(_ catalog.Item, form url.Values) (json.RawMessage, error) {
+func (k *Kind) ParseCopy(_ catalog.Item, form url.Values) (json.RawMessage, error) {
 	season, err := parseSeason(form.Get("season"))
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(CopyDetails{Season: season, Ripped: form.Get("ripped") != ""})
+	return k.CopyDetails(season, form.Get("ripped") != "")
 }
 
 func (*Kind) WantFields(_ catalog.Item, raw json.RawMessage, invalid url.Values, errMsg string) templ.Component {
@@ -94,19 +92,19 @@ func (*Kind) WantFields(_ catalog.Item, raw json.RawMessage, invalid url.Values,
 
 // ParseWants reads one season, or the whole show when blank. Each
 // wishlist entry is a single season.
-func (*Kind) ParseWants(_ catalog.Item, form url.Values) ([]json.RawMessage, error) {
+func (k *Kind) ParseWants(_ catalog.Item, form url.Values) ([]json.RawMessage, error) {
 	raw := strings.TrimSpace(form.Get("want_seasons"))
-	if raw == "" {
-		return []json.RawMessage{json.RawMessage(`{}`)}, nil
+	season := 0
+	if raw != "" {
+		if strings.ContainsAny(raw, ",-") {
+			return nil, rangeError("one season per entry")
+		}
+		var err error
+		if season, err = parseSeason(raw); err != nil {
+			return nil, err
+		}
 	}
-	if strings.ContainsAny(raw, ",-") {
-		return nil, rangeError("one season per entry")
-	}
-	n, err := parseSeason(raw)
-	if err != nil {
-		return nil, err
-	}
-	out, err := json.Marshal(WantDetails{Season: n})
+	out, err := k.WantDetails(season)
 	if err != nil {
 		return nil, err
 	}

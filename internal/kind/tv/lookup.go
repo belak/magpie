@@ -2,9 +2,9 @@ package tv
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"strconv"
 
 	"github.com/belak/magpie/internal/catalog"
@@ -62,19 +62,23 @@ func (l *Lookup) Fetch(ctx context.Context, ref string) (catalog.Match, error) {
 	m := showMatch(s)
 	if s.NumberOfSeasons > 0 {
 		m.Meta = joinMeta(m.Meta, seasonsText(s.NumberOfSeasons))
-		m.Values.Set("season_count", strconv.Itoa(s.NumberOfSeasons))
 	}
 	return m, nil
 }
 
 func showMatch(s tmdb.TV) catalog.Match {
-	year := catalog.Year(s.FirstAirDate)
+	count := s.NumberOfSeasons
+	if count < 0 || count > maxSeason {
+		count = 0 // Not believable, so it's as good as unknown.
+	}
+	details, _ := json.Marshal(Details{Seasons: firstSeasons(count)})
 	return catalog.Match{
 		Provider: "tmdb",
 		ID:       "tv/" + strconv.Itoa(s.ID),
 		Title:    s.Name,
-		Meta:     year,
-		Values:   url.Values{"title": {s.Name}, "year": {year}},
+		Meta:     catalog.Year(s.FirstAirDate),
+		Year:     catalog.YearNumber(s.FirstAirDate),
+		Details:  details,
 	}
 }
 

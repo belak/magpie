@@ -44,6 +44,8 @@ func (k fakeKind) ValidateDetails(raw json.RawMessage) (json.RawMessage, error) 
 }
 func (k fakeKind) ValidateCopy(raw json.RawMessage) (json.RawMessage, error) { return raw, nil }
 func (k fakeKind) ValidateWant(raw json.RawMessage) (json.RawMessage, error) { return raw, nil }
+func (k fakeKind) CopyDetails(int, bool) (json.RawMessage, error)            { return nil, nil }
+func (k fakeKind) WantDetails(int) (json.RawMessage, error)                  { return nil, nil }
 func (k fakeKind) SearchText(json.RawMessage) []string                       { return nil }
 func (k fakeKind) WorthUpgrading(string) bool                                { return false }
 func (k fakeKind) Summary(catalog.Item, []catalog.Copy, []catalog.Want) []catalog.SummaryPart {

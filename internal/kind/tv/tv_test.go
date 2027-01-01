@@ -2,6 +2,7 @@ package tv_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/alecthomas/assert/v2"
 
 	"github.com/belak/magpie/internal/catalog"
+	"github.com/belak/magpie/internal/kind/movie"
 	"github.com/belak/magpie/internal/kind/tv"
 )
 
@@ -151,4 +153,35 @@ func TestSummaryWishlist(t *testing.T) {
 	assert.Equal(t, "Blu-ray S1-2 · Any format, all seasons · 4K, all seasons", texts(tv.New().Summary(item, nil, wants)))
 	assert.Equal(t, "S1", texts(tv.New().Summary(item, []catalog.Copy{{Details: json.RawMessage(`{"season":1}`)}}, nil)))
 	assert.Equal(t, "Any format, all seasons", texts(tv.New().Summary(item, nil, []catalog.Want{{Details: json.RawMessage(`{}`)}})))
+}
+
+func TestCopyDetails(t *testing.T) {
+	out, err := tv.New().CopyDetails(2, true)
+	assert.NoError(t, err)
+	assert.Equal(t, `{"season":2,"ripped":true}`, string(out))
+	for _, bad := range []int{-1, 0, 501} {
+		_, err = tv.New().CopyDetails(bad, false)
+		var verr *catalog.ValidationError
+		assert.True(t, errors.As(err, &verr), "season %d", bad)
+		assert.Equal(t, "details", verr.Field)
+	}
+}
+
+func TestWantDetails(t *testing.T) {
+	for season, want := range map[int]string{0: `{}`, 3: `{"season":3}`} {
+		out, err := tv.New().WantDetails(season)
+		assert.NoError(t, err)
+		assert.Equal(t, want, string(out))
+	}
+	for _, bad := range []int{-1, 501} {
+		_, err := tv.New().WantDetails(bad)
+		assert.Error(t, err, "season %d", bad)
+	}
+}
+
+func TestSeasons(t *testing.T) {
+	item := catalog.Item{Details: json.RawMessage(`{"seasons":[1,2,3]}`)}
+	assert.Equal(t, []int{1, 2, 3}, catalog.Seasons(tv.New(), item))
+	assert.Equal(t, nil, catalog.Seasons(tv.New(), catalog.Item{}))
+	assert.Equal(t, nil, catalog.Seasons(movie.New(), catalog.Item{}))
 }

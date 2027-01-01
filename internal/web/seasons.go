@@ -66,15 +66,14 @@ func (t seasonTile) label() string {
 
 // seasonTiles describes each of a show's seasons. It's nil when the show doesn't list its seasons.
 func seasonTiles(view catalog.ItemView, kind catalog.Kind) []seasonTile {
-	hasSeason := func(g catalog.Group) bool { return g.Season > 0 }
-	if !slices.ContainsFunc(kind.Groups(view.Item, nil, nil), hasSeason) {
+	if catalog.Seasons(kind, view.Item) == nil {
 		return nil
 	}
 	groups := kind.Groups(view.Item, view.Copies, view.Wants)
 	all := wishesForAll(groups)
 	var tiles []seasonTile
 	for _, g := range groups {
-		if !hasSeason(g) {
+		if g.Season == 0 {
 			continue
 		}
 		tile := seasonTile{Number: g.Season, Copies: len(g.Copies), Wanted: all || len(g.Wants) > 0}
@@ -208,7 +207,7 @@ func (d setupData) copies() ([]catalog.CopyInput, error) {
 	var out []catalog.CopyInput
 	for _, n := range d.selected() {
 		var err error
-		in.Details, err = d.Form.ParseCopy(catalog.Item{}, url.Values{"season": {strconv.Itoa(n)}})
+		in.Details, err = d.Kind.CopyDetails(n, false)
 		if err != nil {
 			return nil, err
 		}
@@ -225,23 +224,16 @@ func (d setupData) wants() ([]catalog.WantInput, error) {
 		return []catalog.WantInput{in}, nil
 	}
 	selected := d.selected()
-	seasons := []string{""} // the whole show
-	if len(selected) < len(d.Seasons) {
-		seasons = nil
-		for _, n := range selected {
-			seasons = append(seasons, strconv.Itoa(n))
-		}
+	if len(selected) == len(d.Seasons) {
+		selected = []int{0} // the whole show
 	}
 	var out []catalog.WantInput
-	for _, n := range seasons {
-		parsed, err := d.Form.ParseWants(catalog.Item{}, url.Values{"want_seasons": {n}})
-		if err != nil {
+	for _, n := range selected {
+		var err error
+		if in.Details, err = d.Kind.WantDetails(n); err != nil {
 			return nil, err
 		}
-		for _, details := range parsed {
-			in.Details = details
-			out = append(out, in)
-		}
+		out = append(out, in)
 	}
 	return out, nil
 }

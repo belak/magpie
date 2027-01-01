@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/a-h/templ"
@@ -100,11 +101,9 @@ func newItemURL(collectionID int64, title string) templ.SafeURL {
 
 // prefill fills in a new title's details from a picked match.
 func (d *itemFormData) prefill(m catalog.Match) {
-	d.Title = m.Values.Get("title")
-	d.Year = m.Values.Get("year")
-	d.SortTitle = m.Values.Get("sort_title")
-	if details, err := d.Form.ParseDetails(m.Values); err == nil {
-		d.Details = details
+	d.Title, d.Details = m.Title, m.Details
+	if m.Year != nil {
+		d.Year = strconv.FormatInt(*m.Year, 10)
 	}
 	d.External = &catalog.ExternalRef{Provider: m.Provider, ID: m.ID}
 }

@@ -8,7 +8,7 @@ Or: The Handlers Will Be Light, and the Service Will Do the Heavy Lifting
 
 | # | Task | Needs | Status |
 | --- | --- | --- | --- |
-| 1 | [Typed matches and kind details](#task-1-typed-matches-and-kind-details) | - | Not started |
+| 1 | [Typed matches and kind details](#task-1-typed-matches-and-kind-details) | - | Done |
 | 2 | [Adding and undo](#task-2-adding-and-undo) | 1 | Not started |
 | 3 | [Search and lookups](#task-3-search-and-lookups) | 2 | Not started |
 | 4 | [Tools](#task-4-tools) | 1 | Not started |
@@ -117,7 +117,7 @@ func Seasons(kind Kind, item Item) []int
 
 - `importer.Kind` and `Sheet.Kinds` are gone. The importer takes a `*catalog.Registry` as `Sheet.Registry`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```go
 // tv lookup: fetching a show with 3 seasons, first aired in 1999
@@ -140,13 +140,20 @@ tv.WantDetails(0) // {}
 tv.WantDetails(3) // {"season":3}
 ```
 
-- [ ] **Step 2: Run** `go test ./internal/kind/...`. Expected: compile errors for `Year` and `CopyDetails`.
-- [ ] **Step 3: Implement.** In each kind, `ParseCopy` and `ParseWants` read the form and then call `CopyDetails` and `WantDetails`, so there's one way to build them. `Seasons` reads `kind.Groups(item, nil, nil)`, as `seasonTiles` does.
-- [ ] **Step 4: Move the callers over.** `itemFormData.prefill`, `setupData.copies`, `setupData.wants`, and `reviewUpgrade` stop building `url.Values` for kinds. The importer uses `Match.Year`, `Kind.Byline(details)` for the artist, `Seasons` for a show's seasons, and `CopyDetails`.
-- [ ] **Step 5: Check.** `just test && just lint` passes, and `grep -rn '"net/url"' internal/catalog internal/importer --include='*.go'` finds nothing.
-- [ ] **Step 6: Commit** `catalog: give matches typed details`
+- [x] **Step 2: Run** `go test ./internal/kind/...`. Expected: compile errors for `Year` and `CopyDetails`.
+- [x] **Step 3: Implement.** In each kind, `ParseCopy` and `ParseWants` read the form and then call `CopyDetails` and `WantDetails`, so there's one way to build them. `Seasons` reads `kind.Groups(item, nil, nil)`, as `seasonTiles` does.
+- [x] **Step 4: Move the callers over.** `itemFormData.prefill`, `setupData.copies`, `setupData.wants`, and `reviewUpgrade` stop building `url.Values` for kinds. The importer uses `Match.Year`, `Kind.Byline(details)` for the artist, `Seasons` for a show's seasons, and `CopyDetails`.
+- [x] **Step 5: Check.** `just test && just lint` passes, and `grep -rn '"net/url"' internal/catalog internal/importer --include='*.go'` finds nothing.
+- [x] **Step 6: Commit** `catalog: give matches typed details`
 
 **Notes:**
+
+- Extra: `catalog.YearNumber(date) *int64` turns a provider's date into `Match.Year`. `catalog.Year` is still there, for `Meta`.
+- `Match.Details` from a search has no seasons for a show; only `Fetch` knows how many there are.
+- `CopyDetails` and `WantDetails` return a `*ValidationError` on `details` for a season that's out of range. Kinds without seasons ignore `season`.
+- The importer reads "every season" from the match's details, not the item's, since a show added by hand may not list any.
+- If TMDB gives a show more than 500 seasons, the import now treats the count as unknown, as the site does. It used to stop with "the number of seasons isn't valid".
+- `setupData.copies` and `setupData.wants` still leave `Details` empty for kinds without seasons, and the service fills in the default. Task 2 replaces both.
 
 ---
 

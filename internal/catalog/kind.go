@@ -18,6 +18,10 @@ type Kind interface {
 	ValidateDetails(raw json.RawMessage) (json.RawMessage, error)
 	ValidateCopy(raw json.RawMessage) (json.RawMessage, error)
 	ValidateWant(raw json.RawMessage) (json.RawMessage, error)
+	// CopyDetails is a new copy's details. season is 0 when not seasonal.
+	CopyDetails(season int, ripped bool) (json.RawMessage, error)
+	// WantDetails is a new wish's details. Season 0 is the whole item.
+	WantDetails(season int) (json.RawMessage, error)
 	SearchText(details json.RawMessage) []string
 	// Summary describes an item's copies and wants: a part per
 	// format owned, then one per format wanted.
@@ -57,6 +61,17 @@ type Group struct {
 	Season int    // for pre-filling add links; 0 when not seasonal
 	Copies []Copy
 	Wants  []Want
+}
+
+// Seasons lists the seasons an item's details give it, or nil.
+func Seasons(kind Kind, item Item) []int {
+	var seasons []int
+	for _, g := range kind.Groups(item, nil, nil) {
+		if g.Season > 0 {
+			seasons = append(seasons, g.Season)
+		}
+	}
+	return seasons
 }
 
 // Registry holds the known kinds in registration order.

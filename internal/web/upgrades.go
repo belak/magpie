@@ -220,21 +220,14 @@ func (s *server) reviewUpgrade(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	fields := url.Values{}
-	if candidate.Season > 0 {
-		fields.Set("want_seasons", strconv.Itoa(candidate.Season))
-	}
-	details, err := d.Form.ParseWants(d.View.Item, fields)
-	if err == nil && len(details) != 1 {
-		err = fmt.Errorf("wish for season %d: got %d entries", candidate.Season, len(details))
-	}
+	details, err := d.Kind.WantDetails(candidate.Season)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	draft := upgradeDraft{Format: r.PostFormValue("want_format"), Note: r.PostFormValue("want_note")}
 	if _, err := s.catalog(r).AddWant(r.Context(), d.View.Item.ID, catalog.WantInput{
-		Format: draft.Format, Note: draft.Note, Details: details[0],
+		Format: draft.Format, Note: draft.Note, Details: details,
 	}); err != nil {
 		if errs, ok := formErrorsFor(err); ok {
 			draft.Errors = errs

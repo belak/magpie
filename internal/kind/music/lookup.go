@@ -2,9 +2,11 @@ package music
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 
 	"github.com/belak/magpie/internal/catalog"
 	"github.com/belak/magpie/internal/provider/musicbrainz"
@@ -70,19 +72,20 @@ func (l *Lookup) Fetch(ctx context.Context, ref string) (catalog.Match, error) {
 }
 
 func albumMatch(g musicbrainz.ReleaseGroup) catalog.Match {
-	year := catalog.Year(g.FirstReleaseDate)
-	meta := year
+	meta := catalog.Year(g.FirstReleaseDate)
 	if g.Artist != "" {
 		if meta != "" {
 			meta += " · "
 		}
 		meta += g.Artist
 	}
+	details, _ := json.Marshal(Details{Artist: strings.TrimSpace(g.Artist)})
 	return catalog.Match{
 		Provider: "musicbrainz",
 		ID:       g.ID,
 		Title:    g.Title,
 		Meta:     meta,
-		Values:   url.Values{"title": {g.Title}, "year": {year}, "artist": {g.Artist}},
+		Year:     catalog.YearNumber(g.FirstReleaseDate),
+		Details:  details,
 	}
 }

@@ -14,7 +14,7 @@ import (
 
 // ParseCopy reads the ripped checkbox.
 func ParseCopy(form url.Values) (json.RawMessage, error) {
-	return json.Marshal(CopyDetails{Ripped: form.Get("ripped") != ""})
+	return Copies{}.CopyDetails(0, form.Get("ripped") != "")
 }
 
 func (Copies) CopyFields(_ catalog.Item, raw json.RawMessage, _ url.Values, errMsg string) templ.Component {
@@ -31,8 +31,12 @@ func (Copies) WantFields(_ catalog.Item, _ json.RawMessage, _ url.Values, errMsg
 	return wantFields(errMsg)
 }
 
-func (Copies) ParseWants(catalog.Item, url.Values) ([]json.RawMessage, error) {
-	return []json.RawMessage{json.RawMessage(`{}`)}, nil
+func (c Copies) ParseWants(catalog.Item, url.Values) ([]json.RawMessage, error) {
+	details, err := c.WantDetails(0)
+	if err != nil {
+		return nil, err
+	}
+	return []json.RawMessage{details}, nil
 }
 
 // NoDetails implements the details parts of catalog.Kind and the web

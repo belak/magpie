@@ -32,6 +32,11 @@ func (*Kind) ValidateCopy(raw json.RawMessage) (json.RawMessage, error) {
 	return disc.ValidateEmpty(raw)
 }
 
+// CopyDetails are empty: a copy has no season and isn't ripped.
+func (*Kind) CopyDetails(int, bool) (json.RawMessage, error) {
+	return json.RawMessage(`{}`), nil
+}
+
 // Summary counts the copies, then the wishes.
 func (*Kind) Summary(_ catalog.Item, copies []catalog.Copy, wants []catalog.Want) []catalog.SummaryPart {
 	var parts []catalog.SummaryPart
@@ -54,6 +59,6 @@ func (*Kind) CopyFields(_ catalog.Item, _ json.RawMessage, _ url.Values, errMsg 
 	return ui.FieldError(errMsg)
 }
 
-func (*Kind) ParseCopy(catalog.Item, url.Values) (json.RawMessage, error) {
-	return json.RawMessage(`{}`), nil
+func (k *Kind) ParseCopy(catalog.Item, url.Values) (json.RawMessage, error) {
+	return k.CopyDetails(0, false)
 }

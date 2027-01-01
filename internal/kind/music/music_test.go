@@ -24,3 +24,9 @@ func TestMusicByline(t *testing.T) {
 	assert.Equal(t, "Jonathan Stout", music.New().Byline(json.RawMessage(`{"artist":"Jonathan Stout"}`)))
 	assert.Equal(t, "", music.New().Byline(json.RawMessage(`{}`)))
 }
+
+func TestCopyDetails(t *testing.T) {
+	out, err := music.New().CopyDetails(0, true)
+	assert.NoError(t, err)
+	assert.Equal(t, `{"ripped":true}`, string(out))
+}

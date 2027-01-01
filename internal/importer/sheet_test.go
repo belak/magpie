@@ -3,7 +3,6 @@ package importer
 import (
 	"context"
 	"encoding/json"
-	"net/url"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -54,24 +53,19 @@ type sheetFixture struct {
 
 func newSheetFixture(t *testing.T) *sheetFixture {
 	t.Helper()
-	match := func(id, title, year, seasons string) catalog.Match {
-		v := url.Values{"title": {title}, "year": {year}}
-		if seasons != "" {
-			v.Set("season_count", seasons)
-		}
-		return catalog.Match{Provider: "tmdb", ID: id, Title: title, Values: v}
+	match := func(id, title string, year int64, details string) catalog.Match {
+		return catalog.Match{Provider: "tmdb", ID: id, Title: title, Year: &year, Details: json.RawMessage(details)}
 	}
 	lookup := &linkLookup{matches: map[string]catalog.Match{
-		"https://tmdb/movie/1": match("movie/1", "The Philadelphia Story", "1940", ""),
-		"https://tmdb/tv/2":    match("tv/2", "Futurama", "1999", "3"),
+		"https://tmdb/movie/1": match("movie/1", "The Philadelphia Story", 1940, `{}`),
+		"https://tmdb/tv/2":    match("tv/2", "Futurama", 1999, `{"seasons":[1,2,3]}`),
 	}}
-	album := match("abc", "Greatest Hits", "1994", "")
+	album := match("abc", "Greatest Hits", 1994, `{"artist":"Benny Goodman"}`)
 	album.Provider = "musicbrainz"
-	album.Values.Set("artist", "Benny Goodman")
 	lookup.matches["https://mb/abc"] = album
 	database := storetest.Open(t)
-	mv, show, mu := movie.New(), tv.New(), music.New()
-	svc := catalog.NewService(database, catalog.NewRegistry(mv, show, mu, other.New()))
+	kinds := catalog.NewRegistry(movie.New(), tv.New(), music.New(), other.New())
+	svc := catalog.NewService(database, kinds)
 	cols := map[string]catalog.Collection{}
 	for name, kind := range map[string]string{"Movies": "movie", "TV": "tv", "Music": "music", "Other": "other"} {
 		c, err := svc.CreateCollection(t.Context(), name, kind)
@@ -82,8 +76,8 @@ func newSheetFixture(t *testing.T) *sheetFixture {
 		svc: svc, lookup: lookup, cols: cols,
 		sheet: &Sheet{
 			DB: database, Catalog: svc,
-			Kinds:   map[string]Kind{"movie": mv, "tv": show, "music": mu},
-			Lookups: map[string]catalog.Lookup{"movie": lookup, "tv": lookup, "music": lookup},
+			Registry: kinds,
+			Lookups:  map[string]catalog.Lookup{"movie": lookup, "tv": lookup, "music": lookup},
 		},
 	}
 }
@@ -181,6 +175,21 @@ func TestSheetSeasons(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+// A show added by hand may not list its seasons, so they come from the match.
+func TestSheetSeasonsOfHandAddedShow(t *testing.T) {
+	f := newSheetFixture(t)
+	year := int64(1999)
+	_, err := f.svc.CreateItem(t.Context(), catalog.ItemInput{
+		CollectionID: f.cols["tv"].ID, Title: "Futurama", Year: &year,
+	}, nil, nil)
+	assert.NoError(t, err)
+
+	res, err := f.run(t, "tv", "2,tv,Futurama,https://tmdb/tv/2,DVD,FALSE,,,,\n", true)
+	assert.NoError(t, err)
+	assert.Equal(t, 0, res.NewItems)
+	assert.Equal(t, 3, res.NewCopies)
 }
 
 func TestSheetSkipsRowsNeedingAnAnswer(t *testing.T) {

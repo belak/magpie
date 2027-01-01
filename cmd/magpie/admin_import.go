@@ -57,10 +57,11 @@ func newImportCommand(adminFlags *ff.FlagSet, out io.Writer) *ff.Command {
 			defer database.Close()
 
 			client := tmdb.New(*tmdbToken)
+			kinds := catalog.NewRegistry(m, t, mu)
 			sheet := &importer.Sheet{
-				DB:      database,
-				Catalog: catalog.NewService(database, catalog.NewRegistry(m, t, mu)),
-				Kinds:   map[string]importer.Kind{m.Name(): m, t.Name(): t, mu.Name(): mu},
+				DB:       database,
+				Catalog:  catalog.NewService(database, kinds),
+				Registry: kinds,
 				Lookups: map[string]catalog.Lookup{
 					m.Name(): movie.NewLookup(client), t.Name(): tv.NewLookup(client),
 					mu.Name(): music.NewLookup(musicbrainz.New(userAgent())),

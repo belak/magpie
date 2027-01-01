@@ -2,8 +2,8 @@ package tv_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"net/url"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -47,14 +47,36 @@ func TestParseRefTV(t *testing.T) {
 	}
 }
 
-func TestTVFetchValues(t *testing.T) {
+func TestTVFetchMatch(t *testing.T) {
 	f := &fakeTMDB{shows: []tmdb.TV{rockford}}
 	m, err := tv.NewLookup(f).Fetch(context.Background(), "https://www.themoviedb.org/tv/2390-the-rockford-files")
 	assert.NoError(t, err)
+	year := int64(1974)
 	assert.Equal(t, catalog.Match{
 		Provider: "tmdb", ID: "tv/2390", Title: "The Rockford Files", Meta: "1974 · 6 seasons",
-		Values: url.Values{"title": {"The Rockford Files"}, "year": {"1974"}, "season_count": {"6"}},
+		Year: &year, Details: json.RawMessage(`{"seasons":[1,2,3,4,5,6]}`),
 	}, m)
+}
+
+func TestTVFetchDetails(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		count int
+		want  string
+	}{
+		{"seasons", 3, `{"seasons":[1,2,3]}`},
+		{"no season count", 0, `{"seasons":[]}`},
+		{"too many to be true", 501, `{"seasons":[]}`},
+		{"negative", -1, `{"seasons":[]}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakeTMDB{shows: []tmdb.TV{{ID: 615, Name: "Futurama", FirstAirDate: "1999-03-28", NumberOfSeasons: tt.count}}}
+			m, err := tv.NewLookup(f).Fetch(context.Background(), "tmdb:615")
+			assert.NoError(t, err)
+			assert.Equal(t, int64(1999), *m.Year)
+			assert.Equal(t, tt.want, string(m.Details))
+		})
+	}
 }
 
 func TestTVSearchMatches(t *testing.T) {
@@ -64,6 +86,7 @@ func TestTVSearchMatches(t *testing.T) {
 	assert.Equal(t, 2, len(ms))
 	assert.Equal(t, "1974", ms[0].Meta)
 	assert.Equal(t, "", ms[1].Meta)
+	assert.Zero(t, ms[1].Year)
 	assert.Equal(t, "tv/2390", ms[0].ID)
 	m, err := tv.NewLookup(f).Fetch(context.Background(), "tmdb:tv/2390")
 	assert.NoError(t, err)

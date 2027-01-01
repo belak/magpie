@@ -31,3 +31,9 @@ func TestOtherSummary(t *testing.T) {
 	assert.Equal(t, []catalog.SummaryPart{{Text: "2 copies"}, {Text: "1 copy"}},
 		k.Summary(catalog.Item{}, make([]catalog.Copy, 2), make([]catalog.Want, 1)))
 }
+
+func TestCopyDetails(t *testing.T) {
+	out, err := other.New().CopyDetails(0, true)
+	assert.NoError(t, err)
+	assert.Equal(t, `{}`, string(out))
+}

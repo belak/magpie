@@ -2,9 +2,9 @@ package movie
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"strconv"
 
 	"github.com/belak/magpie/internal/catalog"
@@ -63,12 +63,12 @@ func (l *Lookup) Fetch(ctx context.Context, ref string) (catalog.Match, error) {
 }
 
 func match(m tmdb.Movie) catalog.Match {
-	year := catalog.Year(m.ReleaseDate)
 	return catalog.Match{
 		Provider: "tmdb",
 		ID:       "movie/" + strconv.Itoa(m.ID),
 		Title:    m.Title,
-		Meta:     year,
-		Values:   url.Values{"title": {m.Title}, "year": {year}},
+		Meta:     catalog.Year(m.ReleaseDate),
+		Year:     catalog.YearNumber(m.ReleaseDate),
+		Details:  json.RawMessage(`{}`),
 	}
 }

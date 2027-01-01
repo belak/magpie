@@ -59,26 +59,35 @@ func (*Kind) ValidateDetails(raw json.RawMessage) (json.RawMessage, error) {
 	return json.Marshal(Details{Seasons: seasons})
 }
 
-func (*Kind) ValidateCopy(raw json.RawMessage) (json.RawMessage, error) {
+func (k *Kind) ValidateCopy(raw json.RawMessage) (json.RawMessage, error) {
 	var d CopyDetails
 	if err := catalog.DecodeStrict(raw, &d); err != nil {
 		return nil, err
 	}
-	if d.Season < 1 || d.Season > maxSeason {
-		return nil, &catalog.ValidationError{Field: "details", Message: "pick a season"}
-	}
-	return json.Marshal(d)
+	return k.CopyDetails(d.Season, d.Ripped)
 }
 
-func (*Kind) ValidateWant(raw json.RawMessage) (json.RawMessage, error) {
+func (*Kind) CopyDetails(season int, ripped bool) (json.RawMessage, error) {
+	if season < 1 || season > maxSeason {
+		return nil, &catalog.ValidationError{Field: "details", Message: "pick a season"}
+	}
+	return json.Marshal(CopyDetails{Season: season, Ripped: ripped})
+}
+
+func (k *Kind) ValidateWant(raw json.RawMessage) (json.RawMessage, error) {
 	var d WantDetails
 	if err := catalog.DecodeStrict(raw, &d); err != nil {
 		return nil, err
 	}
-	if d.Season < 0 || d.Season > maxSeason {
-		return nil, &catalog.ValidationError{Field: "details", Message: fmt.Sprintf("season %d is not valid", d.Season)}
+	return k.WantDetails(d.Season)
+}
+
+// WantDetails is a wish for one season, or the whole show for season 0.
+func (*Kind) WantDetails(season int) (json.RawMessage, error) {
+	if season < 0 || season > maxSeason {
+		return nil, &catalog.ValidationError{Field: "details", Message: fmt.Sprintf("season %d is not valid", season)}
 	}
-	return json.Marshal(d)
+	return json.Marshal(WantDetails{Season: season})
 }
 
 func (*Kind) SearchText(json.RawMessage) []string { return nil }
@@ -161,6 +170,16 @@ func (*Kind) Fulfills(item catalog.Item, want catalog.Want, added catalog.Copy, 
 		}
 	}
 	return len(seasons) > 0
+}
+
+// firstSeasons lists seasons 1 to count. It's never nil, so it's stored as
+// a list even when empty.
+func firstSeasons(count int) []int {
+	seasons := make([]int, count)
+	for i := range seasons {
+		seasons[i] = i + 1
+	}
+	return seasons
 }
 
 // validSeasons checks season numbers are positive and unique, and returns

@@ -2,7 +2,6 @@ package music_test
 
 import (
 	"context"
-	"net/url"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -54,7 +53,8 @@ func TestMusicFetchRelease(t *testing.T) {
 	assert.Equal(t, []string{"release:" + releaseID}, f.calls)
 	assert.Equal(t, groupID, m.ID)
 	assert.Equal(t, "1996 · Andrea Bocelli", m.Meta)
-	assert.Equal(t, url.Values{"title": {"Romanza"}, "year": {"1996"}, "artist": {"Andrea Bocelli"}}, m.Values)
+	assert.Equal(t, int64(1996), *m.Year)
+	assert.Equal(t, `{"artist":"Andrea Bocelli"}`, string(m.Details))
 
 	_, err = l.Fetch(context.Background(), "5C8A6B6E-1111-4C47-8F2B-0A1B2C3D4E5F")
 	assert.NoError(t, err)

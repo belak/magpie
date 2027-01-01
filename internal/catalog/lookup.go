@@ -2,8 +2,9 @@ package catalog
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"net/url"
+	"strconv"
 )
 
 // ErrWrongRef is returned when a pasted link or ID isn't for the kind
@@ -15,8 +16,9 @@ type Match struct {
 	Provider string
 	ID       string
 	Title    string
-	Meta     string     // "1974 · 6 seasons", "1996 · Andrea Bocelli"
-	Values   url.Values // add-form fields to pre-fill: title, year, season_count, artist
+	Meta     string // "1974 · 6 seasons", "1996 · Andrea Bocelli"
+	Year     *int64
+	Details  json.RawMessage // the new item's, as its kind stores them
 }
 
 // Lookup finds matches for a kind at a metadata provider.
@@ -39,4 +41,13 @@ func Year(date string) string {
 		return ""
 	}
 	return date[:4]
+}
+
+// YearNumber is the year of a provider date, or nil.
+func YearNumber(date string) *int64 {
+	year, err := strconv.ParseInt(Year(date), 10, 64)
+	if err != nil {
+		return nil
+	}
+	return &year
 }
