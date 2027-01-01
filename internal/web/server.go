@@ -35,8 +35,6 @@ type Config struct {
 type server struct {
 	cfg   Config
 	forms map[string]KindForm // keyed by kind name
-
-	receipts receipts // recent saves from the setup page
 }
 
 // New builds the HTTP handler for the whole app. It fails if a registered

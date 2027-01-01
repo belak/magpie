@@ -1,7 +1,6 @@
 package web
 
 import (
-	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -135,8 +134,6 @@ func (d *setupData) listSeasons() {
 	}
 }
 
-var errNoCount = &catalog.ValidationError{Field: "details", Message: "Enter the number of seasons."}
-
 // showSeasons shows a new show's seasons without saving it. For one already
 // in the catalog, it saves the season count, unless it has one by now.
 func (s *server) showSeasons(w http.ResponseWriter, r *http.Request, data setupData) {
@@ -145,6 +142,9 @@ func (s *server) showSeasons(w http.ResponseWriter, r *http.Request, data setupD
 		return
 	}
 	if data.Existing == nil {
+		if data.Seasons == nil {
+			data.Errors.add(catalog.CheckSeasons(data.Kind, catalog.ItemView{Item: data.provisional()}, nil))
+		}
 		if strings.TrimSpace(data.Title) == "" {
 			data.Errors.add(&catalog.ValidationError{Field: "title", Message: "a title is required"})
 		}
@@ -160,8 +160,8 @@ func (s *server) showSeasons(w http.ResponseWriter, r *http.Request, data setupD
 	if data.Seasons == nil {
 		var err error
 		item.Details, err = data.Form.ParseDetails(r.PostForm)
-		if err == nil && seasonTiles(catalog.ItemView{Item: item}, data.Kind) == nil {
-			err = errNoCount
+		if err == nil && catalog.Seasons(data.Kind, item) == nil {
+			err = catalog.CheckSeasons(data.Kind, catalog.ItemView{Item: item}, nil)
 		}
 		if err == nil {
 			_, err = s.catalog(r).UpdateItem(r.Context(), item.ID, catalog.ItemInput{
@@ -183,61 +183,6 @@ func (s *server) showSeasons(w http.ResponseWriter, r *http.Request, data setupD
 	http.Redirect(w, r, string(data.keepURL(item.ID, readSeasons(r.PostForm))), http.StatusSeeOther)
 }
 
-// checkSeasons reports a problem with the seasons chosen in a submitted
-// form.
-func checkSeasons(chosen, unlisted []int) error {
-	switch {
-	case len(chosen) == 0:
-		return &catalog.ValidationError{Field: "seasons", Message: "Pick a season first."}
-	case len(unlisted) > 0:
-		return &catalog.ValidationError{
-			Field: "seasons", Message: fmt.Sprintf("Season %d isn't one of this show's seasons.", unlisted[0]),
-		}
-	}
-	return nil
-}
-
-// copies is what "I own this" adds: one copy, or one for each selected
-// season.
-func (d setupData) copies() ([]catalog.CopyInput, error) {
-	in := catalog.CopyInput{Format: d.Format, Notes: d.Note}
-	if !d.Kind.Seasonal() {
-		return []catalog.CopyInput{in}, nil
-	}
-	var out []catalog.CopyInput
-	for _, n := range d.selected() {
-		var err error
-		in.Details, err = d.Kind.CopyDetails(n, false)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, in)
-	}
-	return out, nil
-}
-
-// wants is what "Wishlist it" adds: one wish, or one for each selected
-// season. Selecting every season wishes for the whole show.
-func (d setupData) wants() ([]catalog.WantInput, error) {
-	in := catalog.WantInput{Format: d.Format, Note: d.Note}
-	if !d.Kind.Seasonal() {
-		return []catalog.WantInput{in}, nil
-	}
-	selected := d.selected()
-	if len(selected) == len(d.Seasons) {
-		selected = []int{0} // the whole show
-	}
-	var out []catalog.WantInput
-	for _, n := range selected {
-		var err error
-		if in.Details, err = d.Kind.WantDetails(n); err != nil {
-			return nil, err
-		}
-		out = append(out, in)
-	}
-	return out, nil
-}
-
 // holdingsText names copies and wishes by format and season: "DVD S3-4".
 func (d setupData) holdingsText(rec receipt, copies []catalog.Copy, wants []catalog.Want) string {
 	return summaryText(d.Kind.Summary(rec.Saved.Item, copies, wants), false)
@@ -246,7 +191,7 @@ func (d setupData) holdingsText(rec receipt, copies []catalog.Copy, wants []cata
 // savedText says what a save added.
 func (d setupData) savedText(rec receipt) string {
 	switch {
-	case rec.Copy:
+	case rec.copied():
 		return "Added to your copies: " + d.holdingsText(rec, rec.Saved.Copies, nil) + "."
 	case len(rec.Saved.Wants) == 0:
 		return "Already on your wishlist."

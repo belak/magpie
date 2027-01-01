@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -81,23 +80,22 @@ func (d setupData) keepURL(itemID int64, seasons []int) templ.SafeURL {
 
 func (s *server) setupPage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	userID := viewerFrom(r.Context()).User.ID
 	if id := q.Get("undone"); id != "" {
-		saved, ok := s.receipts.find(id, userID)
+		rec, ok := s.catalog(r).Receipt(id)
 		if !ok {
 			http.Redirect(w, r, "/items/new", http.StatusSeeOther)
 			return
 		}
-		form := saved.Form
+		in := rec.Input
 		// Undo leaves the item if anything else was added to it.
-		switch _, err := s.catalog(r).GetItem(r.Context(), saved.Saved.Item.ID); {
+		switch _, err := s.catalog(r).GetItem(r.Context(), rec.Saved.Item.ID); {
 		case err == nil:
-			form = withItem(form, saved.Saved.Item.ID)
+			in.ItemID = rec.Saved.Item.ID
 		case !errors.Is(err, catalog.ErrNotFound):
 			s.fail(w, r, err)
 			return
 		}
-		data, _, ok := s.readSetup(w, r, form)
+		data, ok := s.fillSetup(w, r, in)
 		if ok {
 			data.Message = "Undone."
 			s.renderSetup(w, r, http.StatusOK, data)
@@ -137,8 +135,8 @@ func (s *server) setupExisting(w http.ResponseWriter, r *http.Request, id int64)
 	if !ok {
 		return
 	}
-	if rec, ok := s.receipts.find(r.URL.Query().Get("saved"), viewerFrom(r.Context()).User.ID); ok && !rec.Undone && rec.Saved.Item.ID == id {
-		data.Saved = &rec
+	if rec := s.savedReceipt(r); rec != nil && rec.Saved.Item.ID == id {
+		data.Saved = rec
 	}
 	s.startSetup(w, r, data, id)
 }
@@ -193,114 +191,112 @@ func (s *server) renderSetup(w http.ResponseWriter, r *http.Request, status int,
 	s.render(w, r, status, s.page(r, title, setupPageView(data)))
 }
 
-// withItem is form for adding to an existing item.
-func withItem(form url.Values, itemID int64) url.Values {
-	form = maps.Clone(form)
-	form.Set("item", strconv.FormatInt(itemID, 10))
-	return form
-}
-
-// readSetup reads a submitted setup form, into the page showing it and what
-// to save. Problems with the form's fields are in the page's Errors. Any
-// other gets a response, and ok is false.
-func (s *server) readSetup(w http.ResponseWriter, r *http.Request, form url.Values) (data setupData, in catalog.SaveInput, ok bool) {
-	if id := form.Get("item"); id != "" {
-		in.ItemID = parseID(id)
-		if data, ok = s.existingSetup(w, r, in.ItemID); !ok {
-			return setupData{}, catalog.SaveInput{}, false
+// fillSetup is the setup page with in's choices made, or responds with an
+// error. If someone has added in's match by now, the page is for that item.
+func (s *server) fillSetup(w http.ResponseWriter, r *http.Request, in catalog.AddInput) (data setupData, ok bool) {
+	itemID := in.ItemID
+	if ref := in.Item.External; itemID == 0 && ref != nil {
+		item, err := s.catalog(r).ItemByExternalID(r.Context(), in.Item.CollectionID, ref.Provider, ref.ID)
+		if err != nil && !errors.Is(err, catalog.ErrNotFound) {
+			s.fail(w, r, err)
+			return setupData{}, false
 		}
-		data.SubmittedDetails, data.Errors = form, formErrors{}
+		itemID = item.ID
+	}
+	if itemID != 0 {
+		if data, ok = s.existingSetup(w, r, itemID); !ok {
+			return setupData{}, false
+		}
 	} else {
-		if form.Get("collection") == "" {
-			http.Error(w, "Choose a collection to add to.", http.StatusBadRequest)
-			return setupData{}, catalog.SaveInput{}, false
-		}
-		if data.itemFormData, ok = s.addForm(r, parseID(form.Get("collection"))); !ok {
+		if data.itemFormData, ok = s.addForm(r, in.Item.CollectionID); !ok {
 			http.NotFound(w, r)
-			return setupData{}, catalog.SaveInput{}, false
+			return setupData{}, false
 		}
-		in.Item, data.Errors = readItemForm(form, &data.itemFormData)
-		provider, id := form.Get("provider"), form.Get("external_id")
-		if l, ok := s.cfg.Lookups[data.Kind.Name()]; ok && provider == l.Provider() && id != "" && l.IsRef(provider+":"+id) {
-			data.External = &catalog.ExternalRef{Provider: provider, ID: id}
-			data.Match, data.MatchLookup = &catalog.Match{Provider: provider, ID: id}, l
-			in.Item.External = data.External
-			// Someone may have added it since the page was opened.
-			item, err := s.catalog(r).ItemByExternalID(r.Context(), data.Collection.ID, provider, id)
-			if err == nil {
-				return s.readSetup(w, r, withItem(form, item.ID))
-			}
-			if !errors.Is(err, catalog.ErrNotFound) {
-				s.fail(w, r, err)
-				return setupData{}, catalog.SaveInput{}, false
-			}
+		data.Title, data.SortTitle, data.Details = in.Item.Title, in.Item.SortTitle, in.Item.Details
+		if in.Item.Year != nil {
+			data.Year = strconv.FormatInt(*in.Item.Year, 10)
+		}
+		if ref := in.Item.External; ref != nil {
+			data.External = ref
+			data.Match = &catalog.Match{Provider: ref.Provider, ID: ref.ID}
+			data.MatchLookup = s.cfg.Lookups[data.Kind.Name()]
 		}
 		data.listSeasons()
 	}
-	data.Format, data.Note, data.Pressed = form.Get("format"), form.Get("note"), form.Get("save")
-	if data.Kind.Seasonal() {
-		chosen := readSeasons(form)
-		data.choose(chosen)
-		switch {
-		case data.Seasons == nil:
-			if data.Pressed != showSeasons || data.Existing == nil {
-				data.Errors.add(errNoCount)
-			}
-		case data.Pressed != showSeasons:
-			data.Errors.add(checkSeasons(chosen, data.Unlisted))
+	data.Format, data.Note = in.Format, in.Note
+	data.choose(in.Seasons)
+	return data, true
+}
+
+// readSetup reads a submitted setup form, into the page showing it and what
+// to add. Fields that can't be read are in the page's Errors. Any other
+// problem gets a response, and ok is false.
+func (s *server) readSetup(w http.ResponseWriter, r *http.Request, form url.Values) (data setupData, in catalog.AddInput, ok bool) {
+	in = catalog.AddInput{
+		ItemID: parseID(form.Get("item")), Format: form.Get("format"), Note: form.Get("note"),
+		Seasons: readSeasons(form), SeparateFrom: parseID(form.Get("separate")),
+	}
+	var entered itemFormData
+	errs := formErrors{}
+	switch {
+	case form.Get("item") != "":
+		if in.ItemID == 0 {
+			http.NotFound(w, r)
+			return setupData{}, catalog.AddInput{}, false
 		}
+	case form.Get("collection") == "":
+		http.Error(w, "Choose a collection to add to.", http.StatusBadRequest)
+		return setupData{}, catalog.AddInput{}, false
+	default:
+		if entered, ok = s.addForm(r, parseID(form.Get("collection"))); !ok {
+			http.NotFound(w, r)
+			return setupData{}, catalog.AddInput{}, false
+		}
+		in.Item, errs = readItemForm(form, &entered)
+		provider, id := form.Get("provider"), form.Get("external_id")
+		if l, ok := s.cfg.Lookups[entered.Kind.Name()]; ok && provider == l.Provider() && id != "" && l.IsRef(provider+":"+id) {
+			in.Item.External = &catalog.ExternalRef{Provider: provider, ID: id}
+		}
+	}
+	if data, ok = s.fillSetup(w, r, in); !ok {
+		return setupData{}, catalog.AddInput{}, false
+	}
+	data.SubmittedDetails, data.Pressed, data.Errors = form, form.Get("save"), formErrors{}
+	if data.Existing == nil {
+		data.Year, data.Errors = entered.Year, errs // As typed, even if it's not a year.
 	}
 	return data, in, true
 }
 
-// saveSetup saves a copy or a wish, whichever button was pressed.
+// saveSetup adds a copy or a wish, whichever button was pressed.
 func (s *server) saveSetup(w http.ResponseWriter, r *http.Request) {
 	data, in, ok := s.readSetup(w, r, r.PostForm)
 	if !ok {
 		return
 	}
-	userID := viewerFrom(r.Context()).User.ID
-	var err error
 	switch data.Pressed {
 	case showSeasons:
 		s.showSeasons(w, r, data)
 		return
 	case saveCopy:
-		in.Copies, err = data.copies()
+		in.As = catalog.AddCopy
 	case saveWish:
-		in.Wants, err = data.wants()
+		in.As = catalog.AddWish
 	default:
 		http.Error(w, "Choose whether you own it or want it.", http.StatusBadRequest)
 		return
 	}
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
 	if len(data.Errors) > 0 {
+		// Show what's wrong with the seasons at the same time.
+		data.Errors.add(catalog.CheckSeasons(data.Kind, catalog.ItemView{Item: data.provisional()}, in.Seasons))
 		s.renderSetup(w, r, http.StatusUnprocessableEntity, data)
 		return
 	}
 
-	id := receiptID(userID, r.PostForm)
-	err = s.receipts.save(id, userID, func() (receipt, error) {
-		if data.byHand() {
-			namesake, err := s.namesake(r, data, in.Item.Year)
-			if err != nil {
-				return receipt{}, err
-			}
-			if namesake != nil && parseID(r.PostFormValue("separate")) != namesake.ID {
-				data.Namesake = namesake
-				return receipt{}, errNamesake
-			}
-		}
-		saved, err := s.catalog(r).Save(r.Context(), in)
-		return receipt{
-			Kind: data.Kind.Name(), Copy: data.Pressed == saveCopy, Format: data.Format, HasFormats: hasFormats(data.Kind),
-			Saved: saved, Form: r.PostForm,
-		}, err
-	})
-	if errors.Is(err, errNamesake) {
+	in.Key = receiptID(viewerFrom(r.Context()).User.ID, r.PostForm)
+	rec, err := s.catalog(r).Add(r.Context(), in)
+	if dup, ok := errors.AsType[*catalog.DuplicateError](err); ok {
+		data.Namesake = &dup.Item
 		s.renderSetup(w, r, http.StatusUnprocessableEntity, data)
 		return
 	}
@@ -312,18 +308,35 @@ func (s *server) saveSetup(w http.ResponseWriter, r *http.Request) {
 		s.renderSetup(w, r, http.StatusUnprocessableEntity, data)
 		return
 	}
-	rec, _ := s.receipts.find(id, userID)
 	http.Redirect(w, r, s.savedURL(rec), http.StatusSeeOther)
 }
 
-// savedURL is the page confirming a save. Shows stay on the setup page, for
+// receipt is an add to confirm.
+type receipt struct {
+	catalog.Receipt
+	HasFormats bool // the kind has formats to choose from
+}
+
+func (r receipt) copied() bool { return r.Input.As == catalog.AddCopy }
+
+// savedReceipt is the add that the query says to confirm, or nil.
+func (s *server) savedReceipt(r *http.Request) *receipt {
+	rec, ok := s.catalog(r).Receipt(r.URL.Query().Get("saved"))
+	if !ok || rec.Undone {
+		return nil
+	}
+	kind, ok := s.cfg.Kinds.Get(rec.Saved.Item.Kind)
+	return &receipt{Receipt: rec, HasFormats: ok && hasFormats(kind)}
+}
+
+// savedURL is the page confirming an add. Shows stay on the setup page, for
 // their other seasons.
-func (s *server) savedURL(rec receipt) string {
-	if kind, ok := s.cfg.Kinds.Get(rec.Kind); !ok || !kind.Seasonal() {
-		return "/?saved=" + rec.ID
+func (s *server) savedURL(rec catalog.Receipt) string {
+	if kind, ok := s.cfg.Kinds.Get(rec.Saved.Item.Kind); !ok || !kind.Seasonal() {
+		return "/?saved=" + rec.Key
 	}
 	return string(setupURL(url.Values{
-		"item": {strconv.FormatInt(rec.Saved.Item.ID, 10)}, "format": {rec.Format}, "saved": {rec.ID},
+		"item": {strconv.FormatInt(rec.Saved.Item.ID, 10)}, "format": {rec.Input.Format}, "saved": {rec.Key},
 	}))
 }
 
@@ -337,66 +350,22 @@ func receiptID(userID int64, form url.Values) string {
 	return hex.EncodeToString(sum[:16])
 }
 
-var errNamesake = errors.New("title is already in the collection")
-
-// namesake finds an item that a title entered by hand probably is: the same
-// title in the collection, with nothing to tell them apart.
-func (s *server) namesake(r *http.Request, data setupData, year *int64) (*catalog.Item, error) {
-	views, err := s.catalog(r).Search(r.Context(), catalog.SearchQuery{Text: data.Title, CollectionID: data.Collection.ID})
-	if err != nil {
-		return nil, err
-	}
-	byline := data.Kind.Byline(data.Details)
-	for _, v := range views {
-		other := data.Kind.Byline(v.Item.Details)
-		if !v.Exact ||
-			(year != nil && v.Item.Year != nil && *year != *v.Item.Year) ||
-			(byline != "" && other != "" && !strings.EqualFold(byline, other)) {
-			continue
-		}
-		return &v.Item, nil
-	}
-	return nil, nil
-}
-
-// undoSave reverses a save and goes back to its setup page.
+// undoSave reverses an add and goes back to its setup page.
 func (s *server) undoSave(w http.ResponseWriter, r *http.Request) {
-	id, userID := r.PostFormValue("saved"), viewerFrom(r.Context()).User.ID
-	ok, err := s.receipts.update(id, userID, func(rec *receipt) error {
-		rec.Undone = true
-		return s.catalog(r).Undo(r.Context(), rec.Saved)
-	})
-	switch {
-	case !ok || errors.Is(err, catalog.ErrNotFound):
-		http.Redirect(w, r, "/?expired=1", http.StatusSeeOther)
-	case err != nil:
-		s.fail(w, r, err)
-	default:
-		http.Redirect(w, r, "/items/new/setup?undone="+id, http.StatusSeeOther)
-	}
+	rec, err := s.catalog(r).UndoAdd(r.Context(), r.PostFormValue("saved"))
+	s.respondReceipt(w, r, "/items/new/setup?undone="+rec.Key, err)
 }
 
-// keepWishes puts back the wishes a save cleared.
+// keepWishes puts back the wishes an add cleared.
 func (s *server) keepWishes(w http.ResponseWriter, r *http.Request) {
-	id, userID := r.PostFormValue("saved"), viewerFrom(r.Context()).User.ID
-	var next string
-	ok, err := s.receipts.update(id, userID, func(rec *receipt) error {
-		next = s.savedURL(*rec)
-		if len(rec.Saved.Cleared) == 0 {
-			return nil
-		}
-		in := catalog.SaveInput{ItemID: rec.Saved.Item.ID}
-		for _, w := range rec.Saved.Cleared {
-			in.Wants = append(in.Wants, w.Input())
-		}
-		if _, err := s.catalog(r).Save(r.Context(), in); err != nil {
-			return err
-		}
-		rec.Saved.Cleared, rec.Kept = nil, true
-		return nil
-	})
+	rec, err := s.catalog(r).KeepWishes(r.Context(), r.PostFormValue("saved"))
+	s.respondReceipt(w, r, s.savedURL(rec), err)
+}
+
+// respondReceipt goes to next, or says it's too late to change the add.
+func (s *server) respondReceipt(w http.ResponseWriter, r *http.Request, next string, err error) {
 	switch {
-	case !ok || errors.Is(err, catalog.ErrNotFound):
+	case errors.Is(err, catalog.ErrNotFound):
 		http.Redirect(w, r, "/?expired=1", http.StatusSeeOther)
 	case err != nil:
 		s.fail(w, r, err)

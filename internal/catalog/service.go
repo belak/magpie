@@ -20,16 +20,20 @@ type Service struct {
 	db     db.DBTX
 	kinds  *Registry
 	viewer *int64 // the user to act as; nil has no limits
+
+	receipts *receipts // shared by every copy of the service
 }
 
 // NewService builds a Service over an opened, migrated database.
 func NewService(database *sql.DB, kinds *Registry) *Service {
-	return &Service{db: database, kinds: kinds}
+	return &Service{db: database, kinds: kinds, receipts: &receipts{}}
 }
 
 // WithTx uses the caller's transaction for catalog reads and writes.
 func (s *Service) WithTx(tx *sql.Tx) *Service {
-	return &Service{db: tx, kinds: s.kinds, viewer: s.viewer}
+	c := *s
+	c.db = tx
+	return &c
 }
 
 // ItemInput is what a person edits on an item.
@@ -114,129 +118,6 @@ func (s *Service) CreateItem(ctx context.Context, in ItemInput, copies []CopyInp
 	return saved.Item, err
 }
 
-// SaveInput is copies and wishlist entries to add to an item: the one with
-// ItemID, or the one Item describes when that's 0.
-type SaveInput struct {
-	ItemID int64
-	Item   ItemInput
-	Copies []CopyInput
-	Wants  []WantInput
-}
-
-// Saved is what a Save changed.
-type Saved struct {
-	Item    Item
-	Created bool // Item is new
-	Copies  []Copy
-	Wants   []Want // without entries it already had
-	Cleared []Want // removed because a copy fulfilled them
-}
-
-// Save adds copies and wishlist entries in one transaction, creating the
-// item if needed. If an item in the collection already holds
-// in.Item.External, they go there instead, and that item isn't changed. Each
-// copy clears the item's wishes that it fulfills, but not ones saved with it.
-func (s *Service) Save(ctx context.Context, in SaveInput) (Saved, error) {
-	var out Saved
-	err := s.tx(ctx, func(tx *sql.Tx, q *db.Queries) error {
-		var err error
-		if out.Item, out.Created, err = s.saveItem(ctx, tx, q, in); err != nil {
-			return err
-		}
-		// Copies and wants follow the rules of the item they join.
-		kind, err := s.kind(out.Item.Kind)
-		if err != nil {
-			return err
-		}
-		for _, c := range in.Copies {
-			added, err := s.addCopy(ctx, q, kind, out.Item.ID, c)
-			if err != nil {
-				return err
-			}
-			cleared, err := clearWants(ctx, q, kind, out.Item, added)
-			if err != nil {
-				return err
-			}
-			out.Copies = append(out.Copies, added)
-			out.Cleared = append(out.Cleared, cleared...)
-		}
-		for _, w := range in.Wants {
-			want, added, err := s.addWant(ctx, q, kind, out.Item.ID, w)
-			if err != nil {
-				return err
-			}
-			if added {
-				out.Wants = append(out.Wants, want)
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return Saved{}, err
-	}
-	return out, nil
-}
-
-// saveItem finds or creates the item in is for.
-func (s *Service) saveItem(ctx context.Context, tx *sql.Tx, q *db.Queries, in SaveInput) (item Item, created bool, err error) {
-	if in.ItemID != 0 {
-		row, err := s.editableItem(ctx, q, in.ItemID)
-		if err != nil {
-			return Item{}, false, err
-		}
-		return itemFromRow(row), false, nil
-	}
-	if err := s.editable(ctx, q, in.Item.CollectionID); err != nil {
-		return Item{}, false, err
-	}
-	collection, err := s.collection(ctx, q, in.Item.CollectionID)
-	if err != nil {
-		return Item{}, false, err
-	}
-	kind, err := s.kind(collection.Kind)
-	if err != nil {
-		return Item{}, false, err
-	}
-	params, err := itemParams(kind, in.Item)
-	if err != nil {
-		return Item{}, false, err
-	}
-	item, found, err := findExternal(ctx, q, collection.ID, in.Item.External)
-	if err != nil || found {
-		return item, false, err
-	}
-	item, err = s.insertItem(ctx, tx, q, kind, params)
-	return item, true, err
-}
-
-// clearWants removes the wishes that added fulfills and returns them.
-func clearWants(ctx context.Context, q *db.Queries, kind Kind, item Item, added Copy) ([]Want, error) {
-	wants, err := q.ListWantsForItem(ctx, item.ID)
-	if err != nil {
-		return nil, fmt.Errorf("list wants: %w", err)
-	}
-	copies, err := q.ListCopiesForItem(ctx, item.ID)
-	if err != nil {
-		return nil, fmt.Errorf("list copies: %w", err)
-	}
-	owned := make([]Copy, len(copies))
-	for i, c := range copies {
-		owned[i] = copyFromRow(c)
-	}
-	var cleared []Want
-	for _, row := range wants {
-		w := wantFromRow(row)
-		if !kind.Fulfills(item, w, added, owned) {
-			continue
-		}
-		if _, err := q.DeleteWant(ctx, w.ID); err != nil {
-			return nil, fmt.Errorf("clear want: %w", err)
-		}
-		cleared = append(cleared, w)
-	}
-	return cleared, nil
-}
-
 // findExternal finds the item in a collection holding ref, if there is one.
 func findExternal(ctx context.Context, q *db.Queries, collectionID int64, ref *ExternalRef) (Item, bool, error) {
 	if !ref.valid() {
@@ -273,98 +154,6 @@ func (s *Service) insertItem(ctx context.Context, tx *sql.Tx, q *db.Queries, kin
 		}
 	}
 	return item, s.index(ctx, tx, kind, item)
-}
-
-// Undo reverses a Save: its copies and wants go, and the wishes it cleared
-// come back. An item it created goes too, unless it has another copy or wish
-// by now.
-func (s *Service) Undo(ctx context.Context, saved Saved) error {
-	return s.tx(ctx, func(tx *sql.Tx, q *db.Queries) error {
-		itemID := saved.Item.ID
-		row, err := s.editableItem(ctx, q, itemID)
-		if err != nil {
-			return err
-		}
-		kind, err := s.kind(row.Kind)
-		if err != nil {
-			return err
-		}
-		for _, c := range saved.Copies {
-			if _, err := q.DeleteCopy(ctx, c.ID); err != nil {
-				return fmt.Errorf("undo copy: %w", err)
-			}
-		}
-		for _, w := range saved.Wants {
-			if _, err := q.DeleteWant(ctx, w.ID); err != nil {
-				return fmt.Errorf("undo want: %w", err)
-			}
-		}
-		for _, w := range saved.Cleared {
-			if _, _, err := s.addWant(ctx, q, kind, itemID, w.Input()); err != nil {
-				return err
-			}
-		}
-		if !saved.Created {
-			return nil
-		}
-		if err := deleteUnusedItem(ctx, tx, q, itemID); !errors.Is(err, ErrInUse) {
-			return err
-		}
-		return nil
-	})
-}
-
-// FormatSource is why StartFormat chose a format.
-type FormatSource int
-
-const (
-	FormatUnset FormatSource = iota
-	FormatWished
-	FormatSameShow
-	FormatLastUsed
-)
-
-// StartFormat is the most likely format for a new copy or wish: the one
-// wished for on the item, else its newest copy's of a show with seasons, else
-// the last used in the collection. itemID is 0 for a new item.
-func (s *Service) StartFormat(ctx context.Context, collectionID, itemID int64) (string, FormatSource, error) {
-	q := db.New(s.db)
-	collection, err := s.collection(ctx, q, collectionID)
-	if err != nil {
-		return "", FormatUnset, err
-	}
-	if itemID != 0 {
-		wants, err := q.ListWantsForItem(ctx, itemID)
-		if err != nil {
-			return "", FormatUnset, fmt.Errorf("list wants: %w", err)
-		}
-		for _, w := range slices.Backward(wants) {
-			if w.Format != "" {
-				return w.Format, FormatWished, nil
-			}
-		}
-	}
-	if k, err := s.kind(collection.Kind); err != nil {
-		return "", FormatUnset, err
-	} else if itemID != 0 && k.Seasonal() {
-		copies, err := q.ListCopiesForItem(ctx, itemID)
-		if err != nil {
-			return "", FormatUnset, fmt.Errorf("list copies: %w", err)
-		}
-		for _, c := range slices.Backward(copies) {
-			if c.Format != nil && *c.Format != "" {
-				return *c.Format, FormatSameShow, nil
-			}
-		}
-	}
-	format, err := q.LastFormat(ctx, collectionID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", FormatUnset, fmt.Errorf("last format: %w", err)
-	}
-	if format == "" {
-		return "", FormatUnset, nil
-	}
-	return format, FormatLastUsed, nil
 }
 
 // UpdateItem changes an item's fields, but not its collection.

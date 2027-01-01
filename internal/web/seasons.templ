@@ -52,7 +52,7 @@ templ seasonConfirmation(d setupData, rec receipt) {
 		if len(rec.Saved.Cleared) > 0 {
 			Took off your wishlist: { d.holdingsText(rec, nil, rec.Saved.Cleared) }.
 		}
-		if rec.Kept {
+		if rec.KeptWishes {
 			Kept your wishlist as it was.
 		}
 	</span>

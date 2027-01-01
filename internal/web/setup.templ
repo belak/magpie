@@ -123,7 +123,7 @@ templ setupPageView(d setupData) {
 	if d.Saved != nil {
 		// The save bar's Undo and Keep on wishlist submit this.
 		<form id="saved-actions" method="post" action="/items/new/undo">
-			<input type="hidden" name="saved" value={ d.Saved.ID }/>
+			<input type="hidden" name="saved" value={ d.Saved.Key }/>
 		</form>
 	}
 }
@@ -200,7 +200,7 @@ templ savedNotice(rec receipt) {
 	<section class="panel saved" role="status">
 		<div class="body">
 			<p>
-				if rec.Copy {
+				if rec.copied() {
 					Added to your copies:
 				} else if len(rec.Saved.Wants) == 0 {
 					Already on your wishlist:
@@ -211,15 +211,15 @@ templ savedNotice(rec receipt) {
 			</p>
 			if len(rec.Saved.Cleared) > 0 {
 				<form method="post" action="/items/new/keep">
-					<input type="hidden" name="saved" value={ rec.ID }/>
+					<input type="hidden" name="saved" value={ rec.Key }/>
 					<p>Took { rec.clearedText() } off your wishlist. <button type="submit" class="link">Keep on wishlist</button></p>
 				</form>
 			}
-			if rec.Kept {
+			if rec.KeptWishes {
 				<p>Kept your wishlist as it was.</p>
 			}
 			<form class="inline-actions" method="post" action="/items/new/undo">
-				<input type="hidden" name="saved" value={ rec.ID }/>
+				<input type="hidden" name="saved" value={ rec.Key }/>
 				<a href={ itemURL(rec.Saved.Item.ID, "") }>View</a>
 				if len(rec.Saved.Copies)+len(rec.Saved.Wants) > 0 {
 					<button type="submit" class="link">Undo</button>
@@ -253,9 +253,9 @@ func (r receipt) formatText() string {
 	switch {
 	case !r.HasFormats:
 		return ""
-	case r.Format != "":
-		return ", " + r.Format
-	case r.Copy:
+	case r.Input.Format != "":
+		return ", " + r.Input.Format
+	case r.copied():
 		return ", no format"
 	}
 	return ", any format"

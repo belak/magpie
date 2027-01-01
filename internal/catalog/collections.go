@@ -23,7 +23,9 @@ type Collection struct {
 // collections they're a member of. A Service without For has no limits, for
 // local operators and imports. For(0) is a member of nothing.
 func (s *Service) For(userID int64) *Service {
-	return &Service{db: s.db, kinds: s.kinds, viewer: &userID}
+	c := *s
+	c.viewer = &userID
+	return &c
 }
 
 // visible is the one place that decides which collections the user can see.
