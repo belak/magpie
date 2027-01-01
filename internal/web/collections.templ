@@ -18,12 +18,12 @@ templ collectionList(mine []catalog.Collection, kinds *catalog.Registry) {
 		for _, c := range mine {
 			<div class="result wish-row">
 				<div>
-					<strong><a href={ collectionURL(c.ID) }>{ c.Name }</a></strong>
+					<strong><a href={ collectionURL(c.ID) }>{ c.Label }</a></strong>
 					if kind, ok := kinds.Get(c.Kind); ok {
 						<div class="muted">{ kind.Label() }</div>
 					}
 				</div>
-				<a class="button" href={ templ.SafeURL(collectionPath(c.ID, "/edit")) }>Edit<span class="sr-only">{ ": " + c.Name }</span></a>
+				<a class="button" href={ templ.SafeURL(collectionPath(c.ID, "/edit")) }>Edit<span class="sr-only">{ ": " + c.Label }</span></a>
 			</div>
 		}
 	</section>
@@ -82,12 +82,12 @@ templ memberPanel(d collectionFormData) {
 		for _, u := range d.Members {
 			<div class="result wish-row">
 				<div>
-					{ personName(u) }
+					{ u.DisplayName() }
 					if u.ID == d.Viewer {
 						<span class="muted">(you)</span>
 					}
-					if personID(u) != personName(u) {
-						<div class="muted">{ personID(u) }</div>
+					if u.Identifier() != u.DisplayName() {
+						<div class="muted">{ u.Identifier() }</div>
 					}
 				</div>
 				if len(d.Members) > 1 {
@@ -95,7 +95,7 @@ templ memberPanel(d collectionFormData) {
 						if u.ID == d.Viewer {
 							Leave
 						} else {
-							Remove<span class="sr-only">{ ": " + personName(u) }</span>
+							Remove<span class="sr-only">{ ": " + u.DisplayName() }</span>
 						}
 					</a>
 				}
@@ -122,7 +122,7 @@ templ memberPanel(d collectionFormData) {
 				@ui.FieldError(d.Errors["user"])
 				<div>There's nobody else to add yet.</div>
 			}
-			<p class="muted hint">Members can change everything in this collection. Someone new has to sign in once before you can add them.</p>
+			<p class="muted hint">Only members can see this collection, and they can change everything in it. Someone new has to sign in once before you can add them.</p>
 		</div>
 	</section>
 }

@@ -4,8 +4,10 @@
 package catalog
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
+	"strings"
 )
 
 // Item is a thing in the world: a movie, a show, an album, a gadget.
@@ -55,6 +57,17 @@ type User struct {
 	Subject string
 	Email   string
 	Name    string
+}
+
+// DisplayName is the user's name, or their Identifier.
+func (u User) DisplayName() string {
+	return cmp.Or(strings.TrimSpace(u.Name), u.Identifier())
+}
+
+// Identifier is the user's email, or their subject. It tells apart people
+// with the same name.
+func (u User) Identifier() string {
+	return cmp.Or(strings.TrimSpace(u.Email), u.Subject)
 }
 
 // ExternalRef is the provider match an item came from.

@@ -12,19 +12,17 @@ for. A wishlist entry can specify a format, a note, or neither, and adding
 one identical to an entry you already have changes nothing.
 
 Every item belongs to a **collection**, which holds one kind of thing:
-movies, TV, music, or other. A collection has members, and only they can
-add, edit, or delete what's in it. Everyone who can sign in can see every
-collection. The same movie can be in two collections, and each has its own
-details, copies, and wishes.
+movies, TV, music, or other. A collection is private: only its members can
+see it, or add, edit, or delete what's in it. The same movie can be in two
+collections, and each has its own details, copies, and wishes.
 
 Adding a copy, on the site or with `magpie admin import`, takes matching
 wishes for that item off the wishlist: ones for that format or any format,
 and for TV that season. A wish for a whole show stays until you own every
 season.
 
-The home page lists your collections together. The **Collection** filter
-switches to everyone's, or to a single collection. **Show → Owned** keeps
-only items with a copy.
+The home page lists your collections together, or one of them with the
+**Collection** filter. **Show → Owned** keeps only items with a copy.
 
 Search ignores punctuation, accents, and most spacing, so "spiderman" finds
 *Spider-Man*, and a year narrows it down ("arrival 2016"). Exact titles come
@@ -81,7 +79,9 @@ The design lives in
 with the visual design and later changes in
 [docs/superpowers/specs/2026-12-10-design-pass-design.md](docs/superpowers/specs/2026-12-10-design-pass-design.md).
 Collections are described in
-[docs/superpowers/specs/2026-12-31-collections-design.md](docs/superpowers/specs/2026-12-31-collections-design.md).
+[docs/superpowers/specs/2026-12-31-collections-design.md](docs/superpowers/specs/2026-12-31-collections-design.md),
+and who can see them in
+[docs/superpowers/specs/2026-12-31-private-collections-design.md](docs/superpowers/specs/2026-12-31-private-collections-design.md).
 How Magpie looks is written down in [docs/style.md](docs/style.md).
 
 ## Development
@@ -124,17 +124,21 @@ magpie serve --db /var/lib/magpie/magpie.db
 
 ### Collections
 
-Anyone the proxy lets in can sign in, look at every collection, and create
-their own, so limit who can sign in there. **Collections**, under **Tools**,
-lists the ones you're a member of. Whoever creates a collection is its first
-member, and any member can rename it. An empty one can also be deleted or
-changed to another kind.
+**Collections**, under **Tools**, lists the ones you're a member of. Whoever
+creates a collection is its first member, and any member can rename it. An
+empty one can also be deleted or changed to another kind.
 
 Any member can add or remove others from a collection's **Edit** page. All
-members are equal, so whoever you add can change what's in it and who its
-members are. Someone has to sign in once before they can be added, and
-everyone who has signed in is listed there with their email. The last member
-can't leave.
+members are equal, so whoever you add can see it, and change what's in it and
+who its members are. The last member can't leave.
+
+Someone has to sign in once before they can be added. Anyone the proxy lets
+in can sign in, create collections, and see the name and email of everyone
+else who has, so limit who can sign in there.
+
+Two collections can have the same name, but you can't give one the name of
+another you're in. If someone adds you to a second "Movies", each shows who
+else is in it, like "Movies (Dan)".
 
 Operators can also manage any collection from the command line. Run these
 commands locally on the host with the database, as the same user as the
@@ -154,8 +158,8 @@ people by email or subject, since a name may not be verified. A
 collection's kind is `movie`, `tv`, `music`, or `other`. A collection made
 here starts with no members.
 
-To let user `5` change collection `4`, or stop them, even if they're the
-last member:
+To let user `5` see and change collection `4`, or stop them, even if
+they're the last member:
 
 ```sh
 magpie admin add-member /var/lib/magpie/magpie.db 4 5

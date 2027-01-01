@@ -5,12 +5,13 @@ INSERT INTO collections (name, kind) VALUES (?, ?) RETURNING *;
 SELECT * FROM collections WHERE id = ?;
 
 -- name: ListCollections :many
-SELECT c.id, c.name, c.kind, CAST(EXISTS (
-  SELECT 1 FROM collection_members m
-  WHERE m.collection_id = c.id AND m.user_id = sqlc.arg(user_id)
-) AS BOOLEAN) AS is_member
-FROM collections c
-ORDER BY c.name;
+SELECT * FROM collections ORDER BY name, id;
+
+-- name: ListCollectionsOf :many
+SELECT collections.* FROM collections
+JOIN collection_members m ON m.collection_id = collections.id
+WHERE m.user_id = ?
+ORDER BY collections.name, collections.id;
 
 -- name: UpdateCollection :exec
 UPDATE collections SET name = ?, kind = ? WHERE id = ?;

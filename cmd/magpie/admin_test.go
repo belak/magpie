@@ -113,12 +113,11 @@ func TestAdminCollections(t *testing.T) {
 	assert.Equal(t, final, mustAdmin(t, "collections", path))
 
 	assertRefused(t, []badCommand{
-		{[]string{"create-collection", path, "our movies", "movie"}, "taken"},
 		{[]string{"create-collection", path, "Books", "book"}, "kind"},
 		{[]string{"create-collection", path, "Books"}, "usage: magpie admin create-collection"},
 		{[]string{"rename-collection", path, "x", "Films"}, "invalid collection ID"},
 		{[]string{"rename-collection", path, "9", "Films"}, "unknown collection"},
-		{[]string{"rename-collection", path, "1", "gadgets"}, "taken"},
+		{[]string{"rename-collection", path, "1", " "}, "a name is required"},
 		{[]string{"add-member", path, "0", "1"}, "invalid collection ID"},
 		{[]string{"add-member", path, "9", "1"}, "unknown collection"},
 		{[]string{"add-member", path, "1", "alex@example.com"}, "invalid user ID"},

@@ -32,7 +32,7 @@ templ itemPage(d itemPageData) {
 			@providerLink(d.Lookup, ref.ID)
 		}
 		{ " · " }
-		<a href={ collectionURL(d.View.Collection.ID) }>{ d.View.Collection.Name }</a>
+		<a href={ collectionURL(d.View.Collection.ID) }>{ d.View.Collection.Label }</a>
 	</p>
 	if d.View.Item.Notes != "" {
 		<section class="panel">

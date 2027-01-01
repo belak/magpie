@@ -135,33 +135,109 @@ func TestOnlyMembersChangeACollection(t *testing.T) {
 	}
 }
 
-func TestEveryoneSeesEveryCollection(t *testing.T) {
+func TestOnlyMembersSeeACollection(t *testing.T) {
+	ctx := t.Context()
 	a := newAccess(t)
-	svc := a.svc.For(a.dan.ID)
-	got, err := svc.Collections(t.Context())
-	assert.NoError(t, err)
-	names := []string{}
-	for _, c := range got {
-		names = append(names, fmt.Sprintf("%s %t", c.Name, c.Member))
+	match := saveMatch(t, a.svc, a.movies.ID, "movie/1").Item
+	labels := func(svc *catalog.Service) []string {
+		t.Helper()
+		got, err := svc.Collections(ctx)
+		assert.NoError(t, err)
+		out := []string{}
+		for _, c := range got {
+			out = append(out, fmt.Sprintf("%s %t", c.Label, c.Member))
+		}
+		return out
 	}
-	assert.Equal(t, []string{"Movies false", "Music false", "Other false", "TV true"}, names)
+	assert.Equal(t, []string{"Movies true"}, labels(a.svc.For(a.alex.ID)))
+	assert.Equal(t, []string{"TV true"}, labels(a.svc.For(a.dan.ID)))
+	assert.Equal(t, []string{}, labels(a.svc.For(0)))
+	assert.Equal(t, []string{"Movies false", "Music false", "Other false", "TV false"}, labels(a.svc))
 
-	view, err := svc.GetItem(t.Context(), a.saved.Item.ID)
-	assert.NoError(t, err)
-	assert.Equal(t, "Movies", view.Collection.Name)
-	assert.False(t, view.Collection.Member)
-	assert.Equal(t, 1, len(view.Copies))
-	_, err = svc.GetCopy(t.Context(), a.saved.Copies[0].ID)
-	assert.NoError(t, err)
-	_, err = svc.GetWant(t.Context(), a.saved.Wants[0].ID)
-	assert.NoError(t, err)
+	reads := map[string]func(svc *catalog.Service) error{
+		"collection":    func(svc *catalog.Service) error { _, err := svc.Collection(ctx, a.movies.ID); return err },
+		"in use":        func(svc *catalog.Service) error { _, err := svc.CollectionInUse(ctx, a.movies.ID); return err },
+		"members":       func(svc *catalog.Service) error { _, err := svc.Members(ctx, a.movies.ID); return err },
+		"item":          func(svc *catalog.Service) error { _, err := svc.GetItem(ctx, a.saved.Item.ID); return err },
+		"copy":          func(svc *catalog.Service) error { _, err := svc.GetCopy(ctx, a.saved.Copies[0].ID); return err },
+		"owned copy":    func(svc *catalog.Service) error { _, err := svc.OwnedCopy(ctx, a.saved.Copies[0].ID); return err },
+		"wish":          func(svc *catalog.Service) error { _, err := svc.GetWant(ctx, a.saved.Wants[0].ID); return err },
+		"external refs": func(svc *catalog.Service) error { _, err := svc.ExternalRefs(ctx, match.ID); return err },
+		"match": func(svc *catalog.Service) error {
+			_, err := svc.ItemByExternalID(ctx, a.movies.ID, "tmdb", "movie/1")
+			return err
+		},
+		"starting format": func(svc *catalog.Service) error {
+			_, _, err := svc.StartFormat(ctx, a.movies.ID, 0)
+			return err
+		},
+	}
+	for name, read := range reads {
+		assert.NoError(t, read(a.svc.For(a.alex.ID)), name)
+		for _, id := range []int64{a.dan.ID, 0} {
+			assert.IsError(t, read(a.svc.For(id)), catalog.ErrNotFound, name)
+		}
+	}
 
-	view, err = a.svc.For(a.alex.ID).GetItem(t.Context(), a.saved.Item.ID)
+	// Lists leave it out, whatever they're asked for.
+	for _, q := range []catalog.SearchQuery{
+		{}, {Text: "gladiator"}, {CollectionID: a.movies.ID}, {Show: catalog.ShowOwned}, {Show: catalog.ShowWishlist},
+		{Text: "gladiator", CollectionID: a.movies.ID, Hidden: true}, {Text: "gladiator", Mine: true, Hidden: true},
+	} {
+		views, err := a.svc.For(a.dan.ID).Search(ctx, q)
+		assert.NoError(t, err)
+		assert.Equal(t, 0, len(views), "%+v", q)
+	}
+	res, err := a.svc.For(a.dan.ID).Browse(ctx, catalog.SearchQuery{Text: "gladiator", Show: catalog.ShowOwned})
 	assert.NoError(t, err)
-	assert.True(t, view.Collection.Member)
+	assert.Equal(t, 0, len(res.Items)+len(res.Hidden))
+	held, err := a.svc.For(a.dan.ID).ItemsByExternalIDs(ctx, a.movies.ID, "tmdb", []string{"movie/1"})
+	assert.NoError(t, err)
+	assert.Equal(t, 0, len(held))
+	dismissed, err := a.svc.For(a.dan.ID).DismissedUpgrades(ctx)
+	assert.NoError(t, err)
+	assert.Equal(t, 0, len(dismissed))
+}
 
-	_, err = svc.Collection(t.Context(), 999)
-	assert.IsError(t, err, catalog.ErrNotFound)
+func TestCollectionLabels(t *testing.T) {
+	ctx := t.Context()
+	svc, _ := newService(t) // operators' collections, which nobody is in
+	alex, dan := addUser(t, svc, "Alex"), addUser(t, svc, "Dan")
+	labels := func(u catalog.User) []string {
+		t.Helper()
+		got, err := svc.For(u.ID).Collections(ctx)
+		assert.NoError(t, err)
+		out := []string{}
+		for _, c := range got {
+			out = append(out, c.Label)
+		}
+		return out
+	}
+	create := func(u catalog.User, name string) catalog.Collection {
+		t.Helper()
+		c, err := svc.For(u.ID).CreateCollection(ctx, name, "movie")
+		assert.NoError(t, err)
+		return c
+	}
+
+	// Someone else's name can be used, and doesn't show.
+	create(alex, "Movies")
+	shared := create(dan, "movies")
+	create(dan, "Westerns")
+	assert.Equal(t, []string{"Movies"}, labels(alex))
+
+	// Once both are in view, they say who's in them.
+	assert.NoError(t, svc.AddMember(ctx, shared.ID, alex.ID))
+	assert.Equal(t, []string{"Movies (only you)", "movies (Dan)"}, labels(alex))
+	assert.Equal(t, []string{"movies", "Westerns"}, labels(dan))
+
+	// With the same people in both, only the ID is left.
+	another := addCollection(t, svc, "Movies", "movie")
+	assert.NoError(t, svc.AddMember(ctx, another.ID, alex.ID))
+	assert.NoError(t, svc.AddMember(ctx, another.ID, dan.ID))
+	assert.Equal(t, []string{
+		"Movies (only you)", fmt.Sprintf("movies (Dan) #%d", shared.ID), fmt.Sprintf("Movies (Dan) #%d", another.ID),
+	}, labels(alex))
 }
 
 func TestSearchMine(t *testing.T) {
@@ -185,7 +261,6 @@ func TestSearchMine(t *testing.T) {
 		return titles
 	}
 	assert.Equal(t, []string{"Columbo"}, search(a.dan.ID, catalog.SearchQuery{Mine: true}))
-	assert.Equal(t, []string{"Gladiator"}, search(a.dan.ID, catalog.SearchQuery{Mine: true, Hidden: true, Text: "gladiator"}))
 	assert.Equal(t, []string{}, search(addUser(t, a.svc, "new").ID, catalog.SearchQuery{Mine: true}))
 }
 
@@ -258,7 +333,8 @@ func TestMoveItems(t *testing.T) {
 
 func TestCollectionNames(t *testing.T) {
 	ctx := t.Context()
-	svc, cols := newService(t)
+	operator, cols := newService(t)
+	svc := operator.For(addUser(t, operator, "alex", cols["movie"], cols["tv"]).ID)
 	for _, name := range []string{"", " ", "movies"} {
 		_, err := svc.CreateCollection(ctx, name, "movie")
 		assert.Equal(t, "name", fieldOf(t, err), name)
@@ -271,7 +347,13 @@ func TestCollectionNames(t *testing.T) {
 	c, err := svc.Collection(ctx, cols["movie"].ID)
 	assert.NoError(t, err)
 	assert.Equal(t, "MOVIES", c.Name)
-	assert.Equal(t, "collection", fieldOf(t, svc.UpdateCollection(ctx, 999, "New", "")))
+
+	// One they aren't in doesn't count, and operators can use any name.
+	_, err = svc.CreateCollection(ctx, "Music", "music")
+	assert.NoError(t, err)
+	_, err = operator.CreateCollection(ctx, "Movies", "movie")
+	assert.NoError(t, err)
+	assert.Equal(t, "collection", fieldOf(t, operator.UpdateCollection(ctx, 999, "New", "")))
 }
 
 func TestMembersManageCollections(t *testing.T) {

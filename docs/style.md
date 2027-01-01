@@ -81,8 +81,7 @@ uppercase with a little letter spacing.
   short ("Edit", "Add"), name the copy or season for screen readers, and
   give the link a padded hit area.
 - Copies and wishes have no owner column, since an item's are all its
-  collection's. Someone who isn't a member sees the same tables without the
-  actions column or any Add, Edit, or Delete.
+  collection's.
 - A missing row (a TV season without a copy) shows "—" in place of its values.
   On the item page, two or more in a row fold into one, labeled "3-9", whose
   Add opens the season grid.
@@ -110,12 +109,10 @@ The item list on the home page is a panel of rows. Each row is one link:
 
 - Under the title, a dim line has the artist and year for music, or the
   year and kind for other items.
-- Then the copies. Yours are in the text color: "Yours: DVD S1-2, not
-  ripped: S2". Someone else's are dim and start with the collection's name:
-  "Dan's Movies: Blu-ray". Only yours say what isn't ripped. Show "Not
-  owned" when there are none.
-- Last, the wishes. Yours are magenta: "You want: Blu-ray". Someone else's
-  are dim: "Dan's Movies wants: 4K". Leave notes to the item page.
+- Then the copies, in the text color: "Yours: DVD S1-2, not ripped: S2".
+  Show "Not owned" when there are none.
+- Last, the wishes, in magenta: "You want: Blu-ray". Leave notes to the item
+  page.
 - These lines don't change with the filters, which only pick the rows.
 
 Without search text, the list starts with 50 items under "50 of 699 items".
@@ -126,15 +123,13 @@ Screen readers hear the count, or that nothing matched, whenever a search
 updates the list. The match list on the add page does the same.
 
 The filters above the list are Collection and Show. Collection starts on
-My collections, then has Everyone's, then each collection by name, grouped
-as Mine and Others. Someone in no collections starts on Everyone's. Owned
-matches items with at least one copy. When filters leave no results, Clear
+All collections, then has each one by name. Owned matches items with at
+least one copy. When filters leave no results, Clear
 filters is the main action and keeps the search text.
 
-Matches the filters left out go in a second panel, each with the reason:
-"In Dan's Movies", "Not on the wishlist". The panel is "In other
-collections" when no filter was chosen, and "Hidden by your filters" when
-one was. It lists at most 10, and then links to the rest.
+Matches the filters left out go in a second panel, "Hidden by your filters",
+each with the reason: "In TV", "Not on the wishlist". It lists at most 10,
+and then links to the rest.
 
 With search text, the last row is always Add “<search text>” to, with a
 link for each of your collections. When there's only one it can go to,
@@ -172,6 +167,10 @@ Collections, under Tools, has a row for each of yours, with its kind and an
 Edit button, and New in the panel header. The form has a name and a kind.
 Once a collection has items, its form leaves out the kind and the "Delete
 this collection" link, since neither would work.
+
+When two of your collections have the same name, they say who else is in them
+everywhere they're listed: "Movies (Dan)", "Movies (only you)". If that's the
+same too, the ID follows: "Movies (Dan) #4".
 
 Below an existing collection's form, a Members panel has a row for each
 person, with their email under their name and Remove on the right, or Leave
@@ -261,6 +260,5 @@ A show's setup page adds a grid of seasons under Format:
 - Buttons say what they do: "Add to collection", "Add to wishlist",
   "Delete Rocky IV", never just "Submit" or "OK".
 - The wanted list is the **wishlist** everywhere a person can see it.
-- What's in the viewer's collections is "yours" and "you". Anyone else's
-  goes by the collection's name, not a person's.
+- What's in the viewer's collections is "yours" and "you".
 - Empty states are one short sentence in the dim color: "Nothing matches."

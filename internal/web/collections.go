@@ -1,11 +1,9 @@
 package web
 
 import (
-	"cmp"
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/belak/magpie/internal/catalog"
 )
@@ -24,22 +22,13 @@ type collectionFormData struct {
 	Others  []catalog.User // who could be added, by user ID
 }
 
-// personName is a user's name, or whatever else identifies them.
-func personName(u catalog.User) string {
-	return cmp.Or(strings.TrimSpace(u.Name), personID(u))
-}
-
-// personID tells apart people with the same name.
-func personID(u catalog.User) string {
-	return cmp.Or(strings.TrimSpace(u.Email), u.Subject)
-}
-
 // personOption names a user in a list of choices: "Dan (dan@example.com)".
 func personOption(u catalog.User) string {
-	if name, id := personName(u), personID(u); name != id {
-		return name + " (" + id + ")"
+	name, id := u.DisplayName(), u.Identifier()
+	if name == id {
+		return name
 	}
-	return personName(u)
+	return name + " (" + id + ")"
 }
 
 func memberPath(collectionID, userID int64) string {
@@ -122,11 +111,11 @@ func (s *server) removeMember(w http.ResponseWriter, r *http.Request) {
 	}
 	next := collectionPath(d.ID, "/edit")
 	if r.PostFormValue("confirm") != "yes" {
-		name := personName(d.Members[i])
+		name := d.Members[i].DisplayName()
 		page := deleteData{
 			Question: "Remove " + name + " from " + d.Name + "?",
 			Panel:    "This removes",
-			Lines:    []string{personOption(d.Members[i]) + ", who can no longer change " + d.Name},
+			Lines:    []string{personOption(d.Members[i]) + ", who can no longer see " + d.Name},
 			Action:   memberPath(d.ID, userID),
 			Button:   "Remove " + name,
 			Cancel:   next,

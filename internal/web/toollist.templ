@@ -77,7 +77,7 @@ templ collectionLinks(path string, collections []catalog.Collection, current int
 		<nav class="segmented" aria-label="Collection">
 			@filterLink("All", templ.SafeURL(path), current == 0)
 			for _, c := range collections {
-				@filterLink(c.Name, templ.SafeURL(path+"?collection="+idText(c.ID)), current == c.ID)
+				@filterLink(c.Label, templ.SafeURL(path+"?collection="+idText(c.ID)), current == c.ID)
 			}
 		</nav>
 	}

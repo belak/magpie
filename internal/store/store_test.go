@@ -203,6 +203,57 @@ func TestMigrationCollectionsRefusesTwoHouseholds(t *testing.T) {
 	}
 }
 
+func TestMigrationReusableCollectionNames(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "magpie.db")
+	old := openBefore(t, path, "0012")
+	execAll(t, old,
+		`INSERT INTO users (id, subject) VALUES (1, 'a'), (2, 'b')`,
+		`INSERT INTO collections (id, name, kind, created_at) VALUES
+			(1, 'Movies', 'movie', '2020-01-02 03:04:05'), (2, 'TV', 'tv', '2020-02-02 03:04:05'), (9, 'Gone', 'tv', '2020-02-02 03:04:05')`,
+		`DELETE FROM collections WHERE id = 9`,
+		`INSERT INTO collection_members (collection_id, user_id) VALUES (1, 1), (1, 2), (2, 2)`,
+		`INSERT INTO items (id, collection_id, kind, title, sort_title) VALUES (10, 1, 'movie', 'Alien', 'Alien'), (20, 2, 'tv', 'Columbo', 'Columbo')`,
+		`INSERT INTO copies (id, item_id, format) VALUES (5, 10, 'DVD')`,
+		`INSERT INTO wants (id, item_id, format) VALUES (6, 20, 'DVD')`,
+		`INSERT INTO item_external_ids (item_id, collection_id, provider, external_id) VALUES (10, 1, 'tmdb', 'movie/1')`,
+		`INSERT INTO dismissed_upgrades (item_id, season) VALUES (20, 2)`,
+	)
+	queries := []string{
+		copiesQuery, wantsQuery,
+		`SELECT id || '|' || name || '|' || kind || '|' || created_at FROM collections ORDER BY id`,
+		`SELECT collection_id || '|' || user_id FROM collection_members ORDER BY 1`,
+		`SELECT id || '|' || collection_id || '|' || title FROM items ORDER BY id`,
+		`SELECT item_id || '|' || collection_id || '|' || external_id FROM item_external_ids`,
+		`SELECT item_id || '|' || season FROM dismissed_upgrades`,
+	}
+	before := map[string][]string{}
+	for _, query := range queries {
+		before[query] = list(t, old, query)
+		assert.NotEqual(t, 0, len(before[query]), query)
+	}
+	assert.NoError(t, old.Close())
+
+	database, err := store.Open(t.Context(), path)
+	assert.NoError(t, err)
+	t.Cleanup(func() { _ = database.Close() })
+	for _, query := range queries {
+		assert.Equal(t, before[query], list(t, database, query), query)
+	}
+	assert.Equal(t, []string{}, list(t, database, `SELECT "table" FROM pragma_foreign_key_check`))
+	assert.Equal(t, []string{}, list(t, database, `SELECT name FROM sqlite_master WHERE name LIKE '%\_old' ESCAPE '\'`))
+
+	// Names can repeat, and a deleted collection's ID still isn't used again.
+	again, err := db.New(database).CreateCollection(t.Context(), db.CreateCollectionParams{Name: "Movies", Kind: "movie"})
+	assert.NoError(t, err)
+	assert.Equal(t, 10, again.ID)
+
+	// The foreign keys still hold.
+	_, err = database.ExecContext(t.Context(), `DELETE FROM collections WHERE id = 1`)
+	assert.Error(t, err)
+	_, err = database.ExecContext(t.Context(), `INSERT INTO items (collection_id, kind, title, sort_title) VALUES (1, 'tv', 'Monk', 'Monk')`)
+	assert.Error(t, err)
+}
+
 func TestCollectionSchema(t *testing.T) {
 	ctx := t.Context()
 	database := storetest.Open(t)
@@ -214,8 +265,6 @@ func TestCollectionSchema(t *testing.T) {
 		CollectionID: movies.ID, Kind: "tv", Title: "Columbo", SortTitle: "Columbo", Details: "{}",
 	})
 	assert.Error(t, err)
-	_, err = q.CreateCollection(ctx, db.CreateCollectionParams{Name: "movies", Kind: "movie"})
-	assert.True(t, store.IsUniqueViolation(err))
 
 	first := addItem(t, database, movies, "Jonah", "Jonah")
 	second := addItem(t, database, veggie, "Jonah", "Jonah")

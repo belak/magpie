@@ -76,11 +76,11 @@ func newAdminCommand(rootFlags *ff.FlagSet, out io.Writer) *ff.Command {
 					}
 					return svc.UpdateCollection(ctx, id, args[1], "")
 				}),
-			command("add-member", " COLLECTION_ID USER_ID", "let a user change a collection", 2, false,
+			command("add-member", " COLLECTION_ID USER_ID", "let a user see and change a collection", 2, false,
 				func(ctx context.Context, svc *catalog.Service, args []string) error {
 					return changeMember(ctx, args, svc.AddMember)
 				}),
-			command("remove-member", " COLLECTION_ID USER_ID", "stop a user from changing a collection", 2, false,
+			command("remove-member", " COLLECTION_ID USER_ID", "stop a user from seeing or changing a collection", 2, false,
 				func(ctx context.Context, svc *catalog.Service, args []string) error {
 					return changeMember(ctx, args, svc.RemoveMember)
 				}),

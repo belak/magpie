@@ -18,7 +18,7 @@ templ askCollectionPage(mine []catalog.Collection, title string) {
 		<section class="panel">
 			<header><span>Add to</span></header>
 			for _, c := range mine {
-				<a class="result" href={ newItemURL(c.ID, title) }><strong>{ c.Name }</strong></a>
+				<a class="result" href={ newItemURL(c.ID, title) }><strong>{ c.Label }</strong></a>
 			}
 		</section>
 	}
@@ -63,9 +63,9 @@ templ collectionSwitch(collections []catalog.Collection, current catalog.Collect
 		<div class="segmented" role="group" aria-label="Collection">
 			for _, c := range collections {
 				if c.ID == current.ID {
-					<span aria-current="true">{ c.Name }</span>
+					<span aria-current="true">{ c.Label }</span>
 				} else {
-					<button type="submit" form={ form } formaction="/items/new" formmethod="get" formnovalidate name="collection" value={ idText(c.ID) }>{ c.Name }</button>
+					<button type="submit" form={ form } formaction="/items/new" formmethod="get" formnovalidate name="collection" value={ idText(c.ID) }>{ c.Label }</button>
 				}
 			}
 		</div>

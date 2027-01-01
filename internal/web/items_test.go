@@ -34,19 +34,14 @@ func TestSearchShowsSummary(t *testing.T) {
 	assert.NotContains(t, rec.Body.String(), "<html")
 	assert.Contains(t, rec.Body.String(), "007: Skyfall")
 
-	// Dan's DVD is unripped, but ripping and upgrades live under Tools.
-	rocky := get(srv, "/?collection=all&q=rocky", "sub-kaleb").Body.String()
-	assert.NotContains(t, rocky, `Rip Needed`)
-	assert.NotContains(t, rocky, `value="unripped"`)
-	// Dan's copy doesn't look like yours, and its ripping isn't your concern.
-	assert.Contains(t, rocky, "Dan&#39;s Movies: DVD</div>")
-	assert.NotContains(t, rocky, "Yours:")
-	assert.NotContains(t, rocky, "not ripped")
-	assert.Contains(t, rocky, `<a href="/tools">Tools</a>`)
-	assert.NotContains(t, rocky, `href="/upgrades"`)
-	assert.NotContains(t, rocky, `value="upgrade"`)
-	assert.NotContains(t, rocky, `class="tag upgrade"`)
-	assert.Contains(t, get(srv, fmt.Sprintf("/?collection=%d", dans.ID), "sub-kaleb").Body.String(), "Rocky IV")
+	// Ripping and upgrades live under Tools.
+	assert.NotContains(t, body, `value="unripped"`)
+	assert.Contains(t, body, `<a href="/tools">Tools</a>`)
+	assert.NotContains(t, body, `href="/upgrades"`)
+	assert.NotContains(t, body, `value="upgrade"`)
+	for _, query := range []string{"q=rocky", "collection=all&q=rocky", "collection=" + itoa(dans.ID)} {
+		assert.NotContains(t, get(srv, "/?"+query, "sub-kaleb").Body.String(), "Rocky IV", query)
+	}
 }
 
 func TestSearchShowsNotOwned(t *testing.T) {
@@ -316,9 +311,7 @@ func TestSearchShow(t *testing.T) {
 		return out
 	}
 	assert.Equal(t, []string{"Alien", "Brazil", "Dune"}, titles("/"))
-	assert.Equal(t, []string{"Alien", "Brazil", "Dune", "Eraserhead"}, titles("/?collection=all"))
 	assert.Equal(t, []string{"Dune"}, titles("/?show=wishlist"))
-	assert.Equal(t, []string{"Alien", "Brazil", "Eraserhead"}, titles("/?collection=all&show=owned"))
 	assert.Equal(t, []string{"Alien", "Brazil"}, titles("/?show=owned"))
 	assert.Equal(t, []string{"Dune"}, titles("/?show=unowned"))
 	// An unknown value shows everything.

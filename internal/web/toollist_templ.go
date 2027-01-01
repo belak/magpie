@@ -718,7 +718,7 @@ func collectionLinks(path string, collections []catalog.Collection, current int6
 				return templ_7745c5c3_Err
 			}
 			for _, c := range collections {
-				templ_7745c5c3_Err = filterLink(c.Name, templ.SafeURL(path+"?collection="+idText(c.ID)), current == c.ID).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = filterLink(c.Label, templ.SafeURL(path+"?collection="+idText(c.ID)), current == c.ID).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

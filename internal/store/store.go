@@ -5,7 +5,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"io/fs"
 
@@ -77,9 +76,4 @@ func open(ctx context.Context, path, mode string, fsys fs.FS) (*sql.DB, error) {
 	}
 
 	return database, nil
-}
-
-// IsUniqueViolation reports whether err came from a UNIQUE constraint.
-func IsUniqueViolation(err error) bool {
-	return errors.Is(err, sqlite3.CONSTRAINT_UNIQUE)
 }

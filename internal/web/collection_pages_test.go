@@ -32,7 +32,7 @@ func TestCreateCollectionErrors(t *testing.T) {
 	srv, _, _ := newTestServerWithCollections(t, kaleb)
 	for _, tt := range []struct{ name, kind, field, message string }{
 		{"", "tv", "name", "a name is required"},
-		{"movies", "tv", "name", "that name is taken"},
+		{"movies", "tv", "name", "already in a collection with that name"},
 		{"Books", "", "kind", "kind"},
 		{"Books", "book", "kind", "kind"},
 	} {

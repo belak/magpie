@@ -33,12 +33,10 @@ templ searchPage(form searchForm, res searchResult, saved *receipt, expired bool
 				<label>
 					<span>Collection</span>
 					<select name="collection">
-						if len(form.Mine) > 0 {
-							<option value="">My collections</option>
+						<option value="">All collections</option>
+						for _, c := range form.Collections {
+							<option value={ idText(c.ID) } selected?={ idText(c.ID) == form.Collection }>{ c.Label }</option>
 						}
-						<option value={ everyones } selected?={ form.everyone() }>Everyone's</option>
-						@collectionOptions("Mine", form.Mine, form.Collection)
-						@collectionOptions("Others", form.others(), form.Collection)
 					</select>
 				</label>
 			</div>
@@ -61,16 +59,6 @@ templ searchPage(form searchForm, res searchResult, saved *receipt, expired bool
 	<div id="results">
 		@searchResults(res, false)
 	</div>
-}
-
-templ collectionOptions(label string, collections []catalog.Collection, current string) {
-	if len(collections) > 0 {
-		<optgroup label={ label }>
-			for _, c := range collections {
-				<option value={ idText(c.ID) } selected?={ idText(c.ID) == current }>{ c.Name }</option>
-			}
-		</optgroup>
-	}
 }
 
 // countRegion is where announceCount puts its text. Screen readers only
@@ -136,24 +124,12 @@ templ searchResults(res searchResult, focusNew bool) {
 	</section>
 	if len(res.Hidden) > 0 {
 		<section class="panel">
-			<header>
-				<span>
-					if res.Filtered {
-						Hidden by your filters
-					} else {
-						In other collections
-					}
-				</span>
-			</header>
+			<header><span>Hidden by your filters</span></header>
 			for _, row := range res.Hidden {
 				@resultRowView(row, nil)
 			}
 			if res.MoreHidden {
-				if res.Filtered {
-					<a class="result" href={ res.clearFiltersURL() }>Clear filters to see more.</a>
-				} else {
-					<a class="result" href={ res.everyoneURL() }>Show everyone's</a>
-				}
+				<a class="result" href={ res.clearFiltersURL() }>Clear filters to see more.</a>
 			}
 			@addTextRow(res)
 		</section>
@@ -164,12 +140,12 @@ templ searchResults(res searchResult, focusNew bool) {
 // a match may not be the one being looked for.
 templ addTextRow(res searchResult) {
 	if res.Text != "" && len(res.AddTo) == 1 {
-		<a class="result" href={ newItemURL(res.AddTo[0].ID, res.Text) }><strong>Add “{ res.Text }” to { res.AddTo[0].Name }</strong></a>
+		<a class="result" href={ newItemURL(res.AddTo[0].ID, res.Text) }><strong>Add “{ res.Text }” to { res.AddTo[0].Label }</strong></a>
 	} else if res.Text != "" && len(res.AddTo) > 1 {
 		<div class="result add-row">
 			<strong>Add “{ res.Text }” to</strong>
 			for _, c := range res.AddTo {
-				<a href={ newItemURL(c.ID, res.Text) }>{ c.Name }</a>
+				<a href={ newItemURL(c.ID, res.Text) }>{ c.Label }</a>
 			}
 		</div>
 	}

@@ -82,35 +82,58 @@ func (q *Queries) GetCollection(ctx context.Context, id int64) (Collection, erro
 }
 
 const listCollections = `-- name: ListCollections :many
-SELECT c.id, c.name, c.kind, CAST(EXISTS (
-  SELECT 1 FROM collection_members m
-  WHERE m.collection_id = c.id AND m.user_id = ?1
-) AS BOOLEAN) AS is_member
-FROM collections c
-ORDER BY c.name
+SELECT id, name, kind, created_at FROM collections ORDER BY name, id
 `
 
-type ListCollectionsRow struct {
-	ID       int64
-	Name     string
-	Kind     string
-	IsMember bool
-}
-
-func (q *Queries) ListCollections(ctx context.Context, userID int64) ([]ListCollectionsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listCollections, userID)
+func (q *Queries) ListCollections(ctx context.Context) ([]Collection, error) {
+	rows, err := q.db.QueryContext(ctx, listCollections)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListCollectionsRow
+	var items []Collection
 	for rows.Next() {
-		var i ListCollectionsRow
+		var i Collection
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
 			&i.Kind,
-			&i.IsMember,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCollectionsOf = `-- name: ListCollectionsOf :many
+SELECT collections.id, collections.name, collections.kind, collections.created_at FROM collections
+JOIN collection_members m ON m.collection_id = collections.id
+WHERE m.user_id = ?
+ORDER BY collections.name, collections.id
+`
+
+func (q *Queries) ListCollectionsOf(ctx context.Context, userID int64) ([]Collection, error) {
+	rows, err := q.db.QueryContext(ctx, listCollectionsOf, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Collection
+	for rows.Next() {
+		var i Collection
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Kind,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

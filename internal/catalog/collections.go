@@ -1,27 +1,29 @@
 package catalog
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
 
-	"github.com/belak/magpie/internal/store"
 	"github.com/belak/magpie/internal/store/db"
 )
 
-// Collection holds items of one kind, which its members can change.
+// Collection holds items of one kind, which only its members can see and
+// change. Names can repeat, so Label is what to show people.
 type Collection struct {
 	ID     int64
 	Name   string
+	Label  string // Name, and who else is in it if the user sees another like it
 	Kind   string
 	Member bool // whether the service's user is one
 }
 
-// For acts as a user, who sees only what they're allowed to and changes only
-// collections they're a member of. A Service without For has no limits, for
-// local operators and imports. For(0) is a member of nothing.
+// For acts as a user, who sees and changes only collections they're a member
+// of. A Service without For has no limits, for local operators and imports.
+// For(0) is a member of nothing.
 func (s *Service) For(userID int64) *Service {
 	c := *s
 	c.viewer = &userID
@@ -30,19 +32,56 @@ func (s *Service) For(userID int64) *Service {
 
 // visible is the one place that decides which collections the user can see.
 func (s *Service) visible(ctx context.Context, q *db.Queries) ([]Collection, error) {
-	var userID int64
-	if s.viewer != nil {
-		userID = *s.viewer
+	var rows []db.Collection
+	var err error
+	if s.viewer == nil {
+		rows, err = q.ListCollections(ctx)
+	} else {
+		rows, err = q.ListCollectionsOf(ctx, *s.viewer)
 	}
-	rows, err := q.ListCollections(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("list collections: %w", err)
 	}
 	out := make([]Collection, len(rows))
 	for i, r := range rows {
-		out[i] = Collection{ID: r.ID, Name: r.Name, Kind: r.Kind, Member: r.IsMember}
+		out[i] = Collection{ID: r.ID, Name: r.Name, Label: r.Name, Kind: r.Kind, Member: s.viewer != nil}
 	}
-	return out, nil
+	if s.viewer != nil {
+		err = labelNamesakes(ctx, q, *s.viewer, out)
+	}
+	return out, err
+}
+
+// labelNamesakes tells apart collections with the same name by who else is in
+// them, "Movies (Dan)", and then by ID if that's the same too.
+func labelNamesakes(ctx context.Context, q *db.Queries, userID int64, collections []Collection) error {
+	names, labels := map[string]int{}, map[string]int{}
+	for _, c := range collections {
+		names[strings.ToLower(c.Name)]++
+	}
+	for i := range collections {
+		c := &collections[i]
+		if names[strings.ToLower(c.Name)] > 1 {
+			members, err := q.ListMembers(ctx, c.ID)
+			if err != nil {
+				return fmt.Errorf("list members: %w", err)
+			}
+			var others []string
+			for _, m := range members {
+				if m.ID != userID {
+					others = append(others, userFromRow(m).DisplayName())
+				}
+			}
+			c.Label += " (" + cmp.Or(strings.Join(others, ", "), "only you") + ")"
+		}
+		labels[strings.ToLower(c.Label)]++
+	}
+	for i := range collections {
+		if c := &collections[i]; labels[strings.ToLower(c.Label)] > 1 {
+			c.Label += fmt.Sprintf(" #%d", c.ID)
+		}
+	}
+	return nil
 }
 
 func (s *Service) visibleByID(ctx context.Context, q *db.Queries) (map[int64]Collection, error) {
@@ -116,8 +155,7 @@ func (s *Service) Collection(ctx context.Context, id int64) (Collection, error) 
 	return s.collection(ctx, db.New(s.db), id)
 }
 
-// CreateCollection adds a collection with a unique name, and the user as its
-// first member.
+// CreateCollection adds a collection, with the user as its first member.
 func (s *Service) CreateCollection(ctx context.Context, name, kind string) (Collection, error) {
 	name, err := collectionName(name)
 	if err != nil {
@@ -128,14 +166,14 @@ func (s *Service) CreateCollection(ctx context.Context, name, kind string) (Coll
 	}
 	var out Collection
 	err = s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
-		row, err := q.CreateCollection(ctx, db.CreateCollectionParams{Name: name, Kind: kind})
-		if store.IsUniqueViolation(err) {
-			return errNameTaken()
+		if err := s.checkName(ctx, q, 0, name); err != nil {
+			return err
 		}
+		row, err := q.CreateCollection(ctx, db.CreateCollectionParams{Name: name, Kind: kind})
 		if err != nil {
 			return fmt.Errorf("create collection: %w", err)
 		}
-		out = Collection{ID: row.ID, Name: row.Name, Kind: row.Kind}
+		out = Collection{ID: row.ID, Name: row.Name, Label: row.Name, Kind: row.Kind}
 		if s.viewer == nil {
 			return nil
 		}
@@ -159,6 +197,9 @@ func (s *Service) UpdateCollection(ctx context.Context, id int64, name, kind str
 		if name, err = collectionName(name); err != nil {
 			return err
 		}
+		if err := s.checkName(ctx, q, id, name); err != nil {
+			return err
+		}
 		if kind == "" {
 			kind = c.Kind
 		}
@@ -174,11 +215,7 @@ func (s *Service) UpdateCollection(ctx context.Context, id int64, name, kind str
 				return &ValidationError{Field: "kind", Message: "only an empty collection can change kind"}
 			}
 		}
-		err = q.UpdateCollection(ctx, db.UpdateCollectionParams{Name: name, Kind: kind, ID: id})
-		if store.IsUniqueViolation(err) {
-			return errNameTaken()
-		}
-		if err != nil {
+		if err := q.UpdateCollection(ctx, db.UpdateCollectionParams{Name: name, Kind: kind, ID: id}); err != nil {
 			return fmt.Errorf("update collection: %w", err)
 		}
 		return nil
@@ -237,8 +274,23 @@ func collectionName(name string) (string, error) {
 	return name, nil
 }
 
-func errNameTaken() error {
-	return &ValidationError{Field: "name", Message: "that name is taken"}
+// checkName returns a ValidationError if the user is in another collection
+// with the name. Someone else's isn't mentioned, since that would reveal it.
+// Local operators can use any name. id is the collection being named, or 0.
+func (s *Service) checkName(ctx context.Context, q *db.Queries, id int64, name string) error {
+	if s.viewer == nil {
+		return nil
+	}
+	visible, err := s.visible(ctx, q)
+	if err != nil {
+		return err
+	}
+	for _, c := range visible {
+		if c.ID != id && strings.EqualFold(c.Name, name) {
+			return &ValidationError{Field: "name", Message: "you're already in a collection with that name"}
+		}
+	}
+	return nil
 }
 
 func errUnknownCollection() error {
@@ -274,8 +326,8 @@ func (s *Service) Members(ctx context.Context, collectionID int64) ([]User, erro
 	return out, nil
 }
 
-// AddMember lets another user change a collection the user can change. Adding
-// a member again does nothing.
+// AddMember lets another user see and change a collection the user can change.
+// Adding a member again does nothing.
 func (s *Service) AddMember(ctx context.Context, collectionID, userID int64) error {
 	return s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
 		if _, err := s.managedCollection(ctx, q, collectionID); err != nil {
@@ -294,7 +346,7 @@ func (s *Service) AddMember(ctx context.Context, collectionID, userID int64) err
 	})
 }
 
-// RemoveMember stops a user from changing a collection. Only local operators
+// RemoveMember stops a user from seeing or changing a collection. Only local operators
 // can remove the last member, since nobody left could add another.
 func (s *Service) RemoveMember(ctx context.Context, collectionID, userID int64) error {
 	return s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {

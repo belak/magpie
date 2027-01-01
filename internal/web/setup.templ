@@ -41,7 +41,7 @@ templ setupPageView(d setupData) {
 				@providerLink(d.MatchLookup, d.Match.ID)
 				{ " · " }
 			}
-			Adding to { d.Collection.Name }
+			Adding to { d.Collection.Label }
 		</p>
 	}
 	if d.Message != "" {
@@ -56,7 +56,7 @@ templ setupPageView(d setupData) {
 					if d.Namesake.Year != nil {
 						({ yearText(*d.Namesake) })
 					}
-					is in { d.Collection.Name }.
+					is in { d.Collection.Label }.
 				</p>
 				<div class="button-stack">
 					<a class="button primary" href={ templ.SafeURL(d.namesakeURL()) }>Use it</a>

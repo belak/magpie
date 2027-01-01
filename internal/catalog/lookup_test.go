@@ -61,7 +61,7 @@ func withFake(svc *catalog.Service, l fakeLookup) *catalog.Service {
 
 func TestLookupByKind(t *testing.T) {
 	svc, cols := newService(t)
-	svc = withFake(svc, fakeLookup{}).For(0)
+	svc = withFake(svc, fakeLookup{}).For(addUser(t, svc, "alex", cols["other"]).ID)
 	l, ok := svc.Lookup("movie")
 	assert.True(t, ok)
 	assert.Equal(t, "TMDB", l.ProviderLabel())

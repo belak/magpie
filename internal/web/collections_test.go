@@ -190,91 +190,101 @@ func TestHomeCollectionFilter(t *testing.T) {
 	}
 	for query, want := range map[string]string{
 		"": "Alien Columbo", "?collection=99": "Alien Columbo", "?collection=x": "Alien Columbo",
-		"?collection=all":            "Alien Columbo Dune",
 		"?collection=" + itoa(shows): "Columbo",
-		"?collection=" + itoa(dans):  "Dune",
+		// Someone else's is the same as one that doesn't exist.
+		"?collection=" + itoa(dans): "Alien Columbo",
 	} {
 		assert.Equal(t, want, lists("/"+query, kaleb), query)
 	}
-	for _, query := range []string{"", "?collection=", "?collection=all", "?collection=99"} {
-		assert.Equal(t, "Alien Columbo Dune", lists("/"+query, "sub-new"), query)
-	}
+	assert.Equal(t, "", lists("/", "sub-new"))
 
-	body := text(srv, "/?collection="+itoa(dans), kaleb)
-	assertInOrder(t, body, `<option value="">My collections</option>`, `<option value="all">Everyone's</option>`,
-		`<optgroup label="Mine">`, ">Movies</option>", ">TV</option>",
-		`<optgroup label="Others">`, `<option value="`+itoa(dans)+`" selected>Dan's Movies</option>`)
-	assert.Contains(t, text(srv, "/?collection=all", kaleb), `<option value="all" selected>Everyone's</option>`)
-
-	body = text(srv, "/", "sub-new")
-	assert.NotContains(t, body, "My collections")
-	assert.NotContains(t, body, `label="Mine"`)
-	assert.Contains(t, body, `<option value="all" selected>Everyone's</option>`)
-	// What the form submits isn't a filter to clear.
-	assert.NotContains(t, text(srv, "/?collection=all&q=zardoz", "sub-new"), "Clear filters")
+	body := text(srv, "/?collection="+itoa(shows), kaleb)
+	assertInOrder(t, body, `<option value="">All collections</option>`, ">Movies</option>",
+		`<option value="`+itoa(shows)+`" selected>TV</option>`)
+	assert.NotContains(t, body, "Dan's Movies")
 }
 
-func TestSearchListsOtherCollections(t *testing.T) {
+func TestCollectionsWithTheSameName(t *testing.T) {
+	srv, svc, movies, _, _ := dansServer(t)
+	rec := postForm(srv, "/collections", "sub-dan", url.Values{"name": {"Movies"}, "kind": {"movie"}})
+	assert.Equal(t, http.StatusSeeOther, rec.Code)
+	assert.Contains(t, text(srv, "/collections", kaleb), ">Movies</a>")
+
+	_, err := svc.EnsureUser(t.Context(), "sub-dan", "", "Dan")
+	assert.NoError(t, err)
+	collections, err := svc.Collections(t.Context())
+	assert.NoError(t, err)
+	both := collections[len(collections)-1]
+	for _, c := range collections {
+		if c.Name == "Movies" && c.ID != movies {
+			both = c
+		}
+	}
+	addMember(t, svc, both.ID, kaleb)
+	item := addItem(t, svc, both.ID, "Alien", nil, nil)
+	for _, path := range []string{"/", "/collections", "/items/new", "/wishlist", "/items/new/setup?title=Heat&collection=" + itoa(movies)} {
+		body := text(srv, path, kaleb)
+		assert.Contains(t, body, "Movies (only you)<", path)
+		assert.Contains(t, body, "Movies (Dan)<", path)
+	}
+	assert.Contains(t, text(srv, "/items/"+itoa(item.ID), kaleb), ">Movies (Dan)</a>")
+}
+
+func TestSearchListsWhatFiltersHide(t *testing.T) {
 	srv, svc, movies, shows, dans := dansServer(t)
 	addItem(t, svc, movies, "Alien", []catalog.CopyInput{{Format: "DVD"}}, nil)
 	addItem(t, svc, shows, "Columbo", nil, nil)
 	addItem(t, svc, dans, "Dune", []catalog.CopyInput{{Format: "DVD"}}, nil)
 
-	body := text(srv, "/?q=dune", kaleb)
-	assertInOrder(t, body, "Nothing matches.", "In other collections", "Dune", ">In Dan's Movies</div>")
-	assert.NotContains(t, body, "Hidden by your filters")
-	assert.Contains(t, html.UnescapeString(getHTMX(srv, "/?q=dune", kaleb).Body.String()), "Nothing matches. 1 in other collections.")
-
 	in := "/?collection=" + itoa(movies) + "&q="
 	assertInOrder(t, text(srv, in+"columbo", kaleb), "Hidden by your filters", "Columbo", ">In TV</div>")
+	assert.Contains(t, html.UnescapeString(getHTMX(srv, in+"columbo", kaleb).Body.String()), "Nothing matches these filters. 1 hidden by your filters.")
 	for _, tt := range []struct{ query, reason string }{
 		{"alien&show=wishlist", "Not on the wishlist"},
 		{"alien&show=unowned", "Owned"},
-		{"dune&show=wishlist", "In Dan's Movies"},
+		{"columbo&show=wishlist", "In TV"},
 	} {
 		body := text(srv, in+tt.query, kaleb)
 		assertInOrder(t, body, "Hidden by your filters", ">"+tt.reason+"</div>")
 	}
-	body = text(srv, "/?collection="+itoa(shows)+"&q=columbo&show=owned", kaleb)
+	body := text(srv, "/?collection="+itoa(shows)+"&q=columbo&show=owned", kaleb)
 	assertInOrder(t, body, "Hidden by your filters", ">Not owned</div>")
 	assert.Equal(t, 1, strings.Count(body, ">Not owned</div>"))
+	assert.NotContains(t, text(srv, "/?q=alien", kaleb), "Hidden by your filters")
 
-	// Nothing is left out of everyone's, but Show can still hide a match.
-	assert.NotContains(t, text(srv, "/?q=dune&collection=all", kaleb), "Hidden by your filters")
-	assertInOrder(t, text(srv, "/?q=dune&collection=all&show=wishlist", kaleb), "Hidden by your filters", "Dune", "Not on the wishlist")
-	assert.NotContains(t, text(srv, "/", kaleb), "In other collections")
+	// Someone else's title doesn't show up, or count as hidden.
+	for _, path := range []string{"/?q=dune", in + "dune", "/?q=dune&show=wishlist"} {
+		body := text(srv, path, kaleb)
+		assert.NotContains(t, body, "Dune", path)
+		assert.NotContains(t, body, "Hidden by your filters", path)
+	}
 
 	for i := range 11 {
-		addItem(t, svc, dans, "Solaris "+itoa(int64(i)), nil, nil)
+		addItem(t, svc, shows, "Solaris "+itoa(int64(i)), nil, nil)
 	}
-	body = text(srv, "/?q=solaris", kaleb)
-	assert.Equal(t, 10, strings.Count(body, ">In Dan's Movies</div>"))
-	assert.Contains(t, body, `href="/?collection=all&q=solaris">Show everyone's</a>`)
+	body = text(srv, in+"solaris", kaleb)
+	assert.Equal(t, 10, strings.Count(body, ">In TV</div>"))
+	assert.Contains(t, body, `href="/?q=solaris">Clear filters to see more.</a>`)
 }
 
 func TestResultLines(t *testing.T) {
-	srv, svc, movies, _, dans := dansServer(t)
+	srv, svc, movies, _, _ := dansServer(t)
 	others := addCollection(t, svc, "Other", "other", kaleb).ID
-	dansOther := addCollection(t, svc, "Dan's Other", "other", "sub-dan").ID
 	dvd, wish := []catalog.CopyInput{{Format: "DVD"}}, []catalog.WantInput{{Format: "4K"}}
 	addItem(t, svc, movies, "Alien", dvd, wish)
-	addItem(t, svc, dans, "Dune", dvd, wish)
 	addItem(t, svc, others, "Projector", nil, []catalog.WantInput{{}})
-	addItem(t, svc, dansOther, "Screen", nil, []catalog.WantInput{{}})
 	for title, lines := range map[string][]string{
 		"Alien":     {">Yours: DVD, not ripped</div>", ">You want: 4K</div>"},
-		"Dune":      {">Dan's Movies: DVD</div>", ">Dan's Movies wants: 4K</div>"},
 		"Projector": {">Not owned</div>", ">On your wishlist</div>"},
-		"Screen":    {">Not owned</div>", ">On the wishlist in Dan's Other</div>"},
 	} {
-		assertInOrder(t, text(srv, "/?collection=all&q="+title, kaleb), lines...)
+		assertInOrder(t, text(srv, "/?q="+title, kaleb), lines...)
 	}
 }
 
 func TestSearchAddRow(t *testing.T) {
 	srv, _, movies, shows, dans := dansServer(t)
 	link := func(id int64) string { return `href="/items/new?collection=` + itoa(id) + `&title=Rocky+IV"` }
-	for _, query := range []string{"", "&collection=all", "&collection=" + itoa(dans)} {
+	for _, query := range []string{"", "&collection=" + itoa(dans)} {
 		body := text(srv, "/?q=Rocky+IV"+query, kaleb)
 		assertInOrder(t, body, "Add “Rocky IV” to", link(movies), ">Movies</a>", link(shows), ">TV</a>")
 		assert.NotContains(t, body, link(dans))

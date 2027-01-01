@@ -11,7 +11,7 @@ import (
 	"github.com/belak/magpie/internal/catalog"
 )
 
-func TestOnlyMembersEdit(t *testing.T) {
+func TestOnlyMembersSeeOrEdit(t *testing.T) {
 	srv, svc, _ := newTestServerWithCollections(t, kaleb)
 	saved, err := svc.Save(t.Context(), catalog.SaveInput{
 		Item:   catalog.ItemInput{CollectionID: moviesID, Title: "The Firm"},
@@ -24,26 +24,9 @@ func TestOnlyMembersEdit(t *testing.T) {
 	tape, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: moviesID, Title: "Heat"},
 		[]catalog.CopyInput{{Format: "VHS"}}, nil)
 	assert.NoError(t, err)
-	show := addShow(t, svc, 3, nil, nil)
 	item := "/items/" + itoa(saved.Item.ID)
 	copyPath, wishPath := "/copies/"+itoa(saved.Copies[0].ID), "/wishlist/"+itoa(saved.Wants[0].ID)
 	rip, upgrade := "/rip-needed/"+itoa(saved.Copies[0].ID), "/upgrades/"+itoa(tape.ID)
-
-	// Anyone can look.
-	for _, body := range []string{
-		get(srv, item, "sub-dan").Body.String(),
-		getHTMX(srv, item, "sub-dan").Body.String(),
-		get(srv, "/items/"+itoa(show.ID), "sub-dan").Body.String(),
-	} {
-		for _, link := range []string{`/edit"`, "/copies/new", "/wishlist/new", `/delete"`, "/items/new/setup"} {
-			assert.NotContains(t, body, link)
-		}
-	}
-	page := get(srv, item, "sub-dan")
-	assert.Equal(t, http.StatusOK, page.Code)
-	assert.Contains(t, page.Body.String(), "<td>VHS </td>")
-	assert.Contains(t, page.Body.String(), `<a href="/?collection=1">Movies</a>`)
-	assert.Contains(t, getHTMX(srv, item, "sub-dan").Body.String(), "<td>VHS </td>")
 
 	state := func() []catalog.ItemView {
 		t.Helper()
@@ -57,6 +40,7 @@ func TestOnlyMembersEdit(t *testing.T) {
 		"ripped": {"on"}, "dismissed": {"on"},
 	}
 	gets := []string{
+		item, "/items/new/setup?item=" + itoa(saved.Item.ID),
 		item + "/edit", item + "/delete", item + "/copies/new", item + "/wishlist/new",
 		"/items/" + itoa(empty.ID) + "/edit", "/items/" + itoa(empty.ID) + "/delete",
 		copyPath + "/edit", copyPath + "/delete", wishPath + "/edit", wishPath + "/delete", rip, upgrade,
@@ -85,6 +69,13 @@ func TestOnlyMembersEdit(t *testing.T) {
 	}
 	assert.Equal(t, before, state())
 
+	for _, path := range []string{"/", "/?q=firm", "/?collection=1", "/?collection=1&q=firm&show=owned", "/wishlist", "/rip-needed", "/upgrades", "/collections"} {
+		body := get(srv, path, "sub-dan").Body.String()
+		for _, secret := range []string{"The Firm", "Dune", "Heat", ">Movies<"} {
+			assert.NotContains(t, body, secret, path)
+		}
+	}
+
 	// A member's requests work. A title in use can't be deleted.
 	for _, path := range gets {
 		want := http.StatusOK
@@ -99,5 +90,5 @@ func TestOnlyMembersEdit(t *testing.T) {
 	} {
 		assert.Equal(t, http.StatusSeeOther, request("POST", path, kaleb, true), "POST %s", path)
 	}
-	assert.Equal(t, 3, len(state()))
+	assert.Equal(t, 2, len(state()))
 }

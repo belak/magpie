@@ -133,10 +133,7 @@ func TestNewUserHasNoCollections(t *testing.T) {
 	assert.Equal(t, "sub-new", users[1].Subject)
 	collections, err := svc.For(users[1].ID).Collections(t.Context())
 	assert.NoError(t, err)
-	assert.Equal(t, 4, len(collections))
-	for _, c := range collections {
-		assert.False(t, c.Member, c.Name)
-	}
+	assert.Equal(t, 0, len(collections))
 }
 
 func TestFooterNamesUser(t *testing.T) {

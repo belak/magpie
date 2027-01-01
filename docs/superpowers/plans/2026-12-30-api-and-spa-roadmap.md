@@ -93,7 +93,7 @@ are safe to retry carry over. These don't:
 - `holdings` was a list by household. An item now has one owner, so it
   becomes one summary of what's owned and wanted.
 - `GET /items` takes a list of collections in place of `kind` and
-  `household`, plus a way to ask for yours or everyone's.
+  `household`. Only the collections you're a member of can be listed.
 - A new title names its collection, not its kind. Lookups, the starting
   format, and the possible duplicate check look in one collection.
 - The wishlist and tools cover the collections you're a member of. The
@@ -349,8 +349,7 @@ Not part of the port. Each gets its own design.
 - **Collections, continued.** The collections design left these for the new
   frontend, so they aren't built twice: a first page for new users with
   one-tap starter collections, showing the same title from several
-  collections as one result, picking several collections in the filter, and
-  collections only their members can see.
+  collections as one result, and picking several collections in the filter.
 - **Command-line client.** It can import the Go structs in `internal/api`.
   How it signs in through oauth2-proxy is an open question.
 - **Shared CSS and components.** Split `style.css` into variables, base

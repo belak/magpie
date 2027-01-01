@@ -39,7 +39,7 @@ const (
 // when it isn't one of the viewer's.
 func newResultRow(view catalog.ItemView, kind catalog.Kind) resultRow {
 	row := resultRow{Item: view.Item, Meta: metaLine(view.Item, kind)}
-	name, mine := view.Collection.Name, view.Collection.Member
+	name, mine := view.Collection.Label, view.Collection.Member
 	switch text := summaryText(kind.Summary(view.Item, view.Copies, nil), mine); {
 	case text == "":
 		row.Lines = append(row.Lines, resultLine{"Not owned", lineOther})
@@ -67,8 +67,8 @@ func newResultRow(view catalog.ItemView, kind catalog.Kind) resultRow {
 // row's lines already say it isn't owned.
 func hiddenReason(view catalog.ItemView, form searchForm) string {
 	c := view.Collection
-	if !form.everyone() && form.Collection != idText(c.ID) && (form.Collection != "" || !c.Member) {
-		return "In " + c.Name
+	if form.Collection != "" && form.Collection != idText(c.ID) {
+		return "In " + c.Label
 	}
 	switch form.Show {
 	case catalog.ShowWishlist:
@@ -112,11 +112,6 @@ func (r searchResult) clearFiltersURL() templ.SafeURL {
 	return templ.SafeURL("/?" + url.Values{"q": {r.Text}}.Encode())
 }
 
-// everyoneURL is the same search in every collection.
-func (r searchResult) everyoneURL() templ.SafeURL {
-	return templ.SafeURL("/?" + url.Values{"collection": {everyones}, "q": {r.Text}}.Encode())
-}
-
 // countText says how many rows are listed, and of how many.
 func (r searchResult) countText() string {
 	switch {
@@ -141,11 +136,7 @@ func (r searchResult) announcement() string {
 	if r.MoreHidden {
 		hidden = "More than " + hidden
 	}
-	where := " in other collections."
-	if r.Filtered {
-		where = " hidden by your filters."
-	}
-	return strings.TrimSuffix(text, ".") + ". " + hidden + where
+	return strings.TrimSuffix(text, ".") + ". " + hidden + " hidden by your filters."
 }
 
 // emptyText is why there are no rows.
@@ -166,34 +157,17 @@ func itemCount(n int) string {
 	return strconv.Itoa(n) + " items"
 }
 
-// everyones is the collection filter's value for every collection.
-const everyones = "all"
-
 type searchForm struct {
 	Text        string
-	Collection  string // an ID, everyones, or "" when none was chosen
+	Collection  string // an ID, or "" for all of them
 	Show        string
-	Limit       int // items to list when there's no text
-	Collections []catalog.Collection
+	Limit       int                  // items to list when there's no text
+	Collections []catalog.Collection // every one the viewer can see
 	Mine        []catalog.Collection // the viewer's
-}
-
-// everyone reports whether the form covers every collection. It does without
-// a choice for someone who isn't in any.
-func (f searchForm) everyone() bool {
-	return f.Collection == everyones || (f.Collection == "" && len(f.Mine) == 0)
-}
-
-// others lists the collections that aren't the viewer's.
-func (f searchForm) others() []catalog.Collection {
-	return slices.DeleteFunc(slices.Clone(f.Collections), func(c catalog.Collection) bool { return c.Member })
 }
 
 // parseCollection keeps a collection filter only if it's one of the choices.
 func (f searchForm) parseCollection(v string) string {
-	if v == everyones && len(f.Mine) > 0 {
-		return v
-	}
 	id := parseID(v)
 	if slices.ContainsFunc(f.Collections, func(c catalog.Collection) bool { return c.ID == id }) {
 		return idText(id)
@@ -277,7 +251,7 @@ func (s *server) search(r *http.Request, form searchForm) (searchResult, error) 
 	}
 
 	q := catalog.SearchQuery{
-		Text: form.Text, CollectionID: parseID(form.Collection), Mine: form.Collection == "" && !form.everyone(), Show: form.Show,
+		Text: form.Text, CollectionID: parseID(form.Collection), Show: form.Show,
 	}
 	if form.Text == "" {
 		q.Limit = form.Limit
