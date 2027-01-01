@@ -257,11 +257,10 @@ func checkCollection(ctx context.Context, q *db.Queries, id int64) (db.Collectio
 	return row, nil
 }
 
-// Members lists a collection's members by user ID. It is for local
-// operators, like the rest of the methods below.
+// Members lists the members of a collection the user can change, by user ID.
 func (s *Service) Members(ctx context.Context, collectionID int64) ([]User, error) {
 	q := db.New(s.db)
-	if _, err := checkCollection(ctx, q, collectionID); err != nil {
+	if _, err := s.managedCollection(ctx, q, collectionID); err != nil {
 		return nil, err
 	}
 	rows, err := q.ListMembers(ctx, collectionID)
@@ -275,11 +274,11 @@ func (s *Service) Members(ctx context.Context, collectionID int64) ([]User, erro
 	return out, nil
 }
 
-// AddMember lets a user change a collection. Adding a member again does
-// nothing.
+// AddMember lets another user change a collection the user can change. Adding
+// a member again does nothing.
 func (s *Service) AddMember(ctx context.Context, collectionID, userID int64) error {
 	return s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
-		if _, err := checkCollection(ctx, q, collectionID); err != nil {
+		if _, err := s.managedCollection(ctx, q, collectionID); err != nil {
 			return err
 		}
 		if _, err := q.GetUser(ctx, userID); err != nil {
@@ -295,11 +294,21 @@ func (s *Service) AddMember(ctx context.Context, collectionID, userID int64) err
 	})
 }
 
-// RemoveMember stops a user from changing a collection.
+// RemoveMember stops a user from changing a collection. Only local operators
+// can remove the last member, since nobody left could add another.
 func (s *Service) RemoveMember(ctx context.Context, collectionID, userID int64) error {
 	return s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
-		if _, err := checkCollection(ctx, q, collectionID); err != nil {
+		if _, err := s.managedCollection(ctx, q, collectionID); err != nil {
 			return err
+		}
+		if s.viewer != nil {
+			members, err := q.ListMembers(ctx, collectionID)
+			if err != nil {
+				return fmt.Errorf("list members: %w", err)
+			}
+			if len(members) == 1 && members[0].ID == userID {
+				return &ValidationError{Field: "user", Message: "a collection needs at least one member"}
+			}
 		}
 		n, err := q.RemoveMember(ctx, db.RemoveMemberParams{CollectionID: collectionID, UserID: userID})
 		if err != nil {
@@ -313,7 +322,8 @@ func (s *Service) RemoveMember(ctx context.Context, collectionID, userID int64) 
 }
 
 // MoveItems moves items to another collection of their kind, with their
-// copies, wishes, and provider matches. It moves all of them or none.
+// copies, wishes, and provider matches. It moves all of them or none. It is
+// for local operators.
 func (s *Service) MoveItems(ctx context.Context, collectionID int64, itemIDs []int64) error {
 	return s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
 		to, err := checkCollection(ctx, q, collectionID)

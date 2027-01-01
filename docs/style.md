@@ -173,6 +173,12 @@ Edit button, and New in the panel header. The form has a name and a kind.
 Once a collection has items, its form leaves out the kind and the "Delete
 this collection" link, since neither would work.
 
+Below an existing collection's form, a Members panel has a row for each
+person, with their email under their name and Remove on the right, or Leave
+on your own. Both ask first. A lone member gets neither. The last row picks
+someone who has signed in from a select, with Add beside it, or says there's
+nobody else to add.
+
 ## Hover
 
 Anything that responds to a click responds to hover: links underline,

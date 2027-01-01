@@ -1,6 +1,8 @@
 package web
 
 import (
+	"cmp"
+
 	"github.com/belak/magpie/internal/catalog"
 	"github.com/belak/magpie/internal/ui"
 )
@@ -68,7 +70,7 @@ templ deletePage(d deleteData) {
 	<form method="post" action={ templ.SafeURL(d.Action) }>
 		<input type="hidden" name="confirm" value="yes"/>
 		<section class="panel danger">
-			<header><span>This deletes</span></header>
+			<header><span>{ cmp.Or(d.Panel, "This deletes") }</span></header>
 			<div class="body">
 				<ul>
 					for _, line := range d.Lines {

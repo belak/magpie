@@ -130,11 +130,15 @@ lists the ones you're a member of. Whoever creates a collection is its first
 member, and any member can rename it. An empty one can also be deleted or
 changed to another kind.
 
-Sharing one is up to an operator: `add-member` lets someone else add to it
-and change what's in it.
+Any member can add or remove others from a collection's **Edit** page. All
+members are equal, so whoever you add can change what's in it and who its
+members are. Someone has to sign in once before they can be added, and
+everyone who has signed in is listed there with their email. The last member
+can't leave.
 
-Run these commands locally on the host with the database, as the same user
-as the server. Each command requires the path of an existing database on
+Operators can also manage any collection from the command line. Run these
+commands locally on the host with the database, as the same user as the
+server. Each command requires the path of an existing database on
 the command line, and applies any pending migrations to it. Changes show
 up the next time a page loads.
 
@@ -150,7 +154,8 @@ people by email or subject, since a name may not be verified. A
 collection's kind is `movie`, `tv`, `music`, or `other`. A collection made
 here starts with no members.
 
-To let user `5` change collection `4`, or stop them:
+To let user `5` change collection `4`, or stop them, even if they're the
+last member:
 
 ```sh
 magpie admin add-member /var/lib/magpie/magpie.db 4 5

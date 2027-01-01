@@ -592,8 +592,13 @@ td.editor-cell {
   gap: 0.5rem;
 }
 
-.lookup-row input {
+.lookup-row input,
+.lookup-row select {
   margin-top: 0;
+}
+
+label + .lookup-row {
+  margin-top: 0.2rem;
 }
 
 .hint {

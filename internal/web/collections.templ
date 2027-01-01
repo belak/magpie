@@ -30,7 +30,7 @@ templ collectionList(mine []catalog.Collection, kinds *catalog.Registry) {
 }
 
 templ noCollections() {
-	<p>You aren't a member of any collection yet. Create one, or ask whoever runs Magpie to add you to one.</p>
+	<p>You aren't a member of any collection yet. Create one, or ask a member of one to add you.</p>
 }
 
 templ collectionPage(d collectionFormData) {
@@ -67,7 +67,62 @@ templ collectionPage(d collectionFormData) {
 			@buttonStack("Save changes", "primary", "/collections")
 		}
 	</form>
+	if d.ID != 0 {
+		@memberPanel(d)
+	}
 	if d.ID != 0 && d.Empty {
 		<p><a class="danger-link" href={ templ.SafeURL(collectionPath(d.ID, "/delete")) }>Delete this collection</a></p>
 	}
+}
+
+// memberPanel lists who can change a collection, and adds someone else.
+templ memberPanel(d collectionFormData) {
+	<section class="panel">
+		@panelHeader("Members", "", "")
+		for _, u := range d.Members {
+			<div class="result wish-row">
+				<div>
+					{ personName(u) }
+					if u.ID == d.Viewer {
+						<span class="muted">(you)</span>
+					}
+					if personID(u) != personName(u) {
+						<div class="muted">{ personID(u) }</div>
+					}
+				</div>
+				if len(d.Members) > 1 {
+					<a class="button" href={ templ.SafeURL(memberPath(d.ID, u.ID)) }>
+						if u.ID == d.Viewer {
+							Leave
+						} else {
+							Remove<span class="sr-only">{ ": " + personName(u) }</span>
+						}
+					</a>
+				}
+			</div>
+		}
+		<div class="result">
+			if len(d.Others) > 0 {
+				<form method="post" action={ templ.SafeURL(collectionPath(d.ID, "/members")) }>
+					<div class="field">
+						<label for="add-member">Add a member</label>
+						<div class="lookup-row">
+							<select id="add-member" name="user" required>
+								<option value="">Choose someone</option>
+								for _, u := range d.Others {
+									<option value={ idText(u.ID) }>{ personOption(u) }</option>
+								}
+							</select>
+							<button type="submit">Add</button>
+						</div>
+						@ui.FieldError(d.Errors["user"])
+					</div>
+				</form>
+			} else {
+				@ui.FieldError(d.Errors["user"])
+				<div>There's nobody else to add yet.</div>
+			}
+			<p class="muted hint">Members can change everything in this collection. Someone new has to sign in once before you can add them.</p>
+		</div>
+	</section>
 }

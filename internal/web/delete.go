@@ -11,6 +11,7 @@ import (
 // deleteData is what a delete page shows: what goes, and how to confirm.
 type deleteData struct {
 	Question string
+	Panel    string // the panel's name, if not "This deletes"
 	Lines    []string
 	Action   string
 	Button   string

@@ -347,10 +347,10 @@ Not part of the port. Each gets its own design.
 - **Matches under search results.** When one collection is chosen, list its
   provider's matches below your own titles.
 - **Collections, continued.** The collections design left these for the new
-  frontend, so they aren't built twice: sharing a collection from the site, a
-  first page for new users with one-tap starter collections, showing the same
-  title from several collections as one result, picking several collections
-  in the filter, and collections only their members can see.
+  frontend, so they aren't built twice: a first page for new users with
+  one-tap starter collections, showing the same title from several
+  collections as one result, picking several collections in the filter, and
+  collections only their members can see.
 - **Command-line client.** It can import the Go structs in `internal/api`.
   How it signs in through oauth2-proxy is an open question.
 - **Shared CSS and components.** Split `style.css` into variables, base

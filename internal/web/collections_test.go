@@ -43,7 +43,7 @@ func TestAddAsksForCollection(t *testing.T) {
 	assert.Contains(t, body, `name="lookup" value="Gladiator"`)
 
 	body = get(srv, "/items/new?title=Gladiator", "sub-new").Body.String()
-	assert.Contains(t, body, "You aren't a member of any collection yet. Create one, or ask whoever runs Magpie to add you to one.")
+	assert.Contains(t, body, "You aren't a member of any collection yet. Create one, or ask a member of one to add you.")
 	assert.NotContains(t, body, "collection=")
 }
 

@@ -336,3 +336,34 @@ func TestMembers(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, 0, len(members))
 }
+
+func TestMembersManageMembers(t *testing.T) {
+	ctx := t.Context()
+	a := newAccess(t)
+	alex, dan := a.svc.For(a.alex.ID), a.svc.For(a.dan.ID)
+	ids := func() []int64 {
+		t.Helper()
+		members, err := a.svc.Members(ctx, a.movies.ID)
+		assert.NoError(t, err)
+		var out []int64
+		for _, u := range members {
+			out = append(out, u.ID)
+		}
+		return out
+	}
+
+	for _, svc := range []*catalog.Service{dan, a.svc.For(0)} {
+		_, err := svc.Members(ctx, a.movies.ID)
+		assert.IsError(t, err, catalog.ErrNotFound)
+		assert.IsError(t, svc.AddMember(ctx, a.movies.ID, a.dan.ID), catalog.ErrNotFound)
+		assert.IsError(t, svc.RemoveMember(ctx, a.movies.ID, a.alex.ID), catalog.ErrNotFound)
+	}
+	assert.Equal(t, []int64{a.alex.ID}, ids())
+
+	// The last member can't leave, but anyone added is an equal.
+	assert.Equal(t, "user", fieldOf(t, alex.RemoveMember(ctx, a.movies.ID, a.alex.ID)))
+	assert.NoError(t, alex.AddMember(ctx, a.movies.ID, a.dan.ID))
+	assert.Equal(t, []int64{a.alex.ID, a.dan.ID}, ids())
+	assert.NoError(t, dan.RemoveMember(ctx, a.movies.ID, a.alex.ID))
+	assert.Equal(t, []int64{a.dan.ID}, ids())
+}
