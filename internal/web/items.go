@@ -44,8 +44,8 @@ func (d itemPageData) editsWish(w catalog.Want) bool {
 // owns reports whether there's a copy in g.
 func (d itemPageData) owns(g catalog.Group) bool { return len(g.Copies) > 0 }
 
-// member reports whether the viewer can change the item.
-func (d itemPageData) member() bool { return d.View.Collection.Member }
+// canEdit reports whether the viewer can change the item.
+func (d itemPageData) canEdit() bool { return d.View.Collection.CanEdit }
 
 // inUse reports whether the item has a copy or wish.
 func (d itemPageData) inUse() bool { return len(d.View.Copies)+len(d.View.Wants) > 0 }
@@ -149,7 +149,7 @@ func (d itemPageData) copyColumns() int {
 	if d.seasonal() {
 		n++
 	}
-	if d.member() {
+	if d.canEdit() {
 		n++ // actions
 	}
 	return n
@@ -207,11 +207,11 @@ func (s *server) loadItem(w http.ResponseWriter, r *http.Request) (itemPageData,
 	return s.itemData(w, r, view)
 }
 
-// loadMemberItem is loadItem for changing the item: it's a 404 unless the
-// viewer is a member of its collection.
-func (s *server) loadMemberItem(w http.ResponseWriter, r *http.Request) (itemPageData, bool) {
+// loadEditableItem is loadItem for changing the item: it's a 404 unless the
+// viewer can edit its collection.
+func (s *server) loadEditableItem(w http.ResponseWriter, r *http.Request) (itemPageData, bool) {
 	d, ok := s.loadItem(w, r)
-	if ok && !d.member() {
+	if ok && !d.canEdit() {
 		http.NotFound(w, r)
 		return itemPageData{}, false
 	}

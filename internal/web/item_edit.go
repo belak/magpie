@@ -9,7 +9,7 @@ import (
 )
 
 func (s *server) editItemPage(w http.ResponseWriter, r *http.Request) {
-	d, ok := s.loadMemberItem(w, r)
+	d, ok := s.loadEditableItem(w, r)
 	if !ok {
 		return
 	}
@@ -37,7 +37,7 @@ func (s *server) editItemPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) updateItem(w http.ResponseWriter, r *http.Request) {
-	d, ok := s.loadMemberItem(w, r)
+	d, ok := s.loadEditableItem(w, r)
 	if !ok {
 		return
 	}

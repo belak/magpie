@@ -12,14 +12,37 @@ import (
 type collectionFormData struct {
 	ID     int64 // 0 for a new one
 	Name   string
+	Label  string
 	Kind   string
 	Kinds  []catalog.Kind
 	Empty  bool // it has no items, so its kind can change and it can go
 	Errors formErrors
 
-	Viewer  int64          // the signed-in user's ID
-	Members []catalog.User // by user ID
-	Others  []catalog.User // who could be added, by user ID
+	Viewer  int64 // the signed-in user's ID
+	CanEdit bool
+	Members []catalog.Member // by user ID
+	Others  []catalog.User   // who could be added, by user ID
+}
+
+// canRemove reports whether the viewer can take out a member. Anyone can
+// leave, except the last editor.
+func (d collectionFormData) canRemove(m catalog.Member) bool {
+	return (d.CanEdit || m.ID == d.Viewer) && !catalog.OnlyEditor(d.Members, m.ID)
+}
+
+// otherRole is the role a member could change to, and the button for it.
+func otherRole(m catalog.Member) (role catalog.Role, button string) {
+	if m.Role == catalog.Editor {
+		return catalog.Viewer, "Make viewer"
+	}
+	return catalog.Editor, "Make editor"
+}
+
+func roleLabel(role catalog.Role) string {
+	if role == catalog.Editor {
+		return "Editor"
+	}
+	return "Viewer"
 }
 
 // personOption names a user in a list of choices: "Dan (dan@example.com)".
@@ -33,6 +56,14 @@ func personOption(u catalog.User) string {
 
 func memberPath(collectionID, userID int64) string {
 	return collectionPath(collectionID, "/members/"+idText(userID)+"/remove")
+}
+
+// membersPath is the page with the members on it.
+func (d collectionFormData) membersPath() string {
+	if d.CanEdit {
+		return collectionPath(d.ID, "/edit")
+	}
+	return collectionPath(d.ID, "/members")
 }
 
 func (d collectionFormData) heading() string {
@@ -50,8 +81,8 @@ func collectionPath(id int64, suffix string) string {
 }
 
 func (s *server) collectionsPage(w http.ResponseWriter, r *http.Request) {
-	rows := viewerFrom(r.Context()).mine()
-	s.render(w, r, http.StatusOK, s.page(r, "Collections", collectionList(rows, s.cfg.Kinds)))
+	v := viewerFrom(r.Context())
+	s.render(w, r, http.StatusOK, s.page(r, "Collections", collectionList(v.mine(), v.shared(), s.cfg.Kinds)))
 }
 
 func (s *server) renderCollection(w http.ResponseWriter, r *http.Request, status int, d collectionFormData) {
@@ -89,40 +120,57 @@ func (s *server) updateCollection(w http.ResponseWriter, r *http.Request) {
 	s.collectionSaved(w, r, d, "/collections", s.catalog(r).UpdateCollection(r.Context(), d.ID, d.Name, kind))
 }
 
-// addMember lets someone who has signed in change the collection.
-func (s *server) addMember(w http.ResponseWriter, r *http.Request) {
-	if d, ok := s.loadCollection(w, r); ok {
-		err := s.catalog(r).AddMember(r.Context(), d.ID, parseID(r.PostFormValue("user")))
-		s.collectionSaved(w, r, d, collectionPath(d.ID, "/edit"), err)
+// membersPage shows who's in a collection to someone who can only look at
+// it. Editors have it on the edit page.
+func (s *server) membersPage(w http.ResponseWriter, r *http.Request) {
+	d, ok := s.loadVisibleCollection(w, r)
+	switch {
+	case !ok:
+	case d.CanEdit:
+		http.Redirect(w, r, d.membersPath(), http.StatusSeeOther)
+	default:
+		s.render(w, r, http.StatusOK, s.page(r, d.Label, viewOnlyCollection(d)))
 	}
 }
 
-// removeMember asks first, then removes a member, who can be the viewer.
-func (s *server) removeMember(w http.ResponseWriter, r *http.Request) {
+// setMember adds someone who has signed in, or changes a member's role.
+func (s *server) setMember(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadCollection(w, r)
 	if !ok {
 		return
 	}
+	userID, role := parseID(r.PostFormValue("user")), catalog.Role(r.PostFormValue("role"))
+	err := s.catalog(r).SetMember(r.Context(), d.ID, userID, role)
+	// Always the members page, in case they can't edit anymore.
+	s.collectionSaved(w, r, d, collectionPath(d.ID, "/members"), err)
+}
+
+// removeMember asks first, then removes a member, who can be the viewer.
+func (s *server) removeMember(w http.ResponseWriter, r *http.Request) {
+	d, ok := s.loadVisibleCollection(w, r)
+	if !ok {
+		return
+	}
 	userID := parseID(r.PathValue("user"))
-	i := slices.IndexFunc(d.Members, func(u catalog.User) bool { return u.ID == userID })
-	if i < 0 {
+	i := slices.IndexFunc(d.Members, func(m catalog.Member) bool { return m.ID == userID })
+	if i < 0 || (!d.CanEdit && userID != d.Viewer) {
 		http.NotFound(w, r)
 		return
 	}
-	next := collectionPath(d.ID, "/edit")
+	next := d.membersPath()
 	if r.PostFormValue("confirm") != "yes" {
 		name := d.Members[i].DisplayName()
 		page := deleteData{
 			Question: "Remove " + name + " from " + d.Name + "?",
 			Panel:    "This removes",
-			Lines:    []string{personOption(d.Members[i]) + ", who can no longer see " + d.Name},
+			Lines:    []string{personOption(d.Members[i].User) + ", who can no longer see " + d.Name},
 			Action:   memberPath(d.ID, userID),
 			Button:   "Remove " + name,
 			Cancel:   next,
 		}
 		if userID == d.Viewer {
 			page.Question = "Leave " + d.Name + "?"
-			page.Lines = []string{"You, until another member adds you back"}
+			page.Lines = []string{"You, until an editor adds you back"}
 			page.Button = "Leave " + d.Name
 		}
 		s.render(w, r, http.StatusOK, s.page(r, page.Question, deletePage(page)))
@@ -181,10 +229,21 @@ func (s *server) deleteCollection(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// loadCollection reads the {id} path value and the collection, for changing
-// it: it's a 404 unless the viewer is a member.
+// loadCollection is loadVisibleCollection for changing it: it's a 404 unless
+// the viewer is an editor.
 func (s *server) loadCollection(w http.ResponseWriter, r *http.Request) (collectionFormData, bool) {
-	c, ok := viewerFrom(r.Context()).member(parseID(r.PathValue("id")))
+	d, ok := s.loadVisibleCollection(w, r)
+	if ok && !d.CanEdit {
+		http.NotFound(w, r)
+		return collectionFormData{}, false
+	}
+	return d, ok
+}
+
+// loadVisibleCollection reads the {id} path value and the collection. It's a
+// 404 unless the viewer is a member.
+func (s *server) loadVisibleCollection(w http.ResponseWriter, r *http.Request) (collectionFormData, bool) {
+	c, ok := viewerFrom(r.Context()).visible(parseID(r.PathValue("id")))
 	if !ok {
 		http.NotFound(w, r)
 		return collectionFormData{}, false
@@ -205,8 +264,10 @@ func (s *server) loadCollection(w http.ResponseWriter, r *http.Request) (collect
 		return collectionFormData{}, false
 	}
 	return collectionFormData{
-		ID: c.ID, Name: c.Name, Kind: c.Kind, Kinds: s.cfg.Kinds.All(), Empty: !used,
+		ID: c.ID, Name: c.Name, Label: c.Label, CanEdit: c.CanEdit, Kind: c.Kind, Kinds: s.cfg.Kinds.All(), Empty: !used,
 		Viewer: viewerFrom(r.Context()).User.ID, Members: members,
-		Others: slices.DeleteFunc(users, func(u catalog.User) bool { return slices.Contains(members, u) }),
+		Others: slices.DeleteFunc(users, func(u catalog.User) bool {
+			return slices.ContainsFunc(members, func(m catalog.Member) bool { return m.ID == u.ID })
+		}),
 	}, true
 }

@@ -78,7 +78,7 @@ func itemPage(d itemPageData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if d.member() {
+		if d.canEdit() {
 			var templ_7745c5c3_Var4 string
 			templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(" · ")
 			if templ_7745c5c3_Err != nil {
@@ -819,7 +819,7 @@ func copiesPanel(d itemPageData) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		if d.member() {
+		if d.canEdit() {
 			templ_7745c5c3_Err = addLink(d, "copy", 0, " a copy").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -863,7 +863,7 @@ func copiesPanel(d itemPageData) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			}
-			if d.member() {
+			if d.canEdit() {
 				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 56, "<th></th>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
@@ -973,7 +973,7 @@ func unownedRow(d itemPageData, g catalog.Group) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if d.member() {
+		if d.canEdit() {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 64, "<td class=\"actions\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -1061,7 +1061,7 @@ func unownedRun(d itemPageData, run copyRun) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if d.member() {
+		if d.canEdit() {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 71, "<td class=\"actions\"><a href=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -1133,7 +1133,7 @@ func wishlistPanel(d itemPageData) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		if d.member() {
+		if d.canEdit() {
 			templ_7745c5c3_Err = addLink(d, "wish", 0, " to wishlist").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -1171,7 +1171,7 @@ func wishlistPanel(d itemPageData) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			}
-			if d.member() {
+			if d.canEdit() {
 				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 82, "<th></th>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
@@ -1334,7 +1334,7 @@ func wishRow(d itemPageData, g catalog.Group, w catalog.Want) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if d.member() {
+		if d.canEdit() {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 94, "<td class=\"actions\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -1441,7 +1441,7 @@ func CopyRow(d itemPageData, g catalog.Group, c catalog.Copy) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		if d.member() {
+		if d.canEdit() {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 105, "<td class=\"actions\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err

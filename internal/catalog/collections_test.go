@@ -2,6 +2,7 @@ package catalog_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -14,7 +15,7 @@ func addUser(t *testing.T, svc *catalog.Service, subject string, collections ...
 	u, err := svc.EnsureUser(t.Context(), subject, "", subject)
 	assert.NoError(t, err)
 	for _, c := range collections {
-		assert.NoError(t, svc.AddMember(t.Context(), c.ID, u.ID))
+		assert.NoError(t, svc.SetMember(t.Context(), c.ID, u.ID, catalog.Editor))
 	}
 	return u
 }
@@ -28,13 +29,14 @@ func saveMatch(t *testing.T, svc *catalog.Service, collectionID int64, ref strin
 	return saved
 }
 
-// access is a Movies collection that Alex is a member of and Dan isn't.
+// access is a Movies collection that Alex can edit, Vic can view, and Dan
+// isn't in.
 type access struct {
-	svc       *catalog.Service
-	movies    catalog.Collection
-	alex, dan catalog.User
-	saved     catalog.Saved // an item with a copy and a wish
-	empty     catalog.Item
+	svc            *catalog.Service
+	movies         catalog.Collection
+	alex, dan, vic catalog.User
+	saved          catalog.Saved // an item with a copy and a wish
+	empty          catalog.Item
 }
 
 func newAccess(t *testing.T) access {
@@ -43,8 +45,10 @@ func newAccess(t *testing.T) access {
 	a := access{
 		svc: svc, movies: cols["movie"],
 		alex: addUser(t, svc, "alex", cols["movie"]), dan: addUser(t, svc, "dan", cols["tv"]),
+		vic:   addUser(t, svc, "vic"),
 		empty: addMovie(t, svc, "Empty"),
 	}
+	assert.NoError(t, svc.SetMember(t.Context(), a.movies.ID, a.vic.ID, catalog.Viewer))
 	var err error
 	a.saved, err = svc.Save(t.Context(), catalog.SaveInput{
 		Item:   catalog.ItemInput{CollectionID: cols["movie"].ID, Title: "Gladiator"},
@@ -66,7 +70,7 @@ func (a access) state(t *testing.T) string {
 	return fmt.Sprintf("%+v %+v", views, dismissed)
 }
 
-func TestOnlyMembersChangeACollection(t *testing.T) {
+func TestOnlyEditorsChangeACollection(t *testing.T) {
 	writes := []struct {
 		name string
 		do   func(t *testing.T, a access, svc *catalog.Service) error
@@ -125,7 +129,7 @@ func TestOnlyMembersChangeACollection(t *testing.T) {
 		t.Run(w.name, func(t *testing.T) {
 			a := newAccess(t)
 			before := a.state(t)
-			for _, id := range []int64{a.dan.ID, 0} {
+			for _, id := range []int64{a.dan.ID, a.vic.ID, 0} {
 				assert.IsError(t, w.do(t, a, a.svc.For(id)), catalog.ErrNotFound)
 				assert.Equal(t, before, a.state(t))
 			}
@@ -145,14 +149,15 @@ func TestOnlyMembersSeeACollection(t *testing.T) {
 		assert.NoError(t, err)
 		out := []string{}
 		for _, c := range got {
-			out = append(out, fmt.Sprintf("%s %t", c.Label, c.Member))
+			out = append(out, fmt.Sprintf("%s %t", c.Label, c.CanEdit))
 		}
 		return out
 	}
 	assert.Equal(t, []string{"Movies true"}, labels(a.svc.For(a.alex.ID)))
 	assert.Equal(t, []string{"TV true"}, labels(a.svc.For(a.dan.ID)))
 	assert.Equal(t, []string{}, labels(a.svc.For(0)))
-	assert.Equal(t, []string{"Movies false", "Music false", "Other false", "TV false"}, labels(a.svc))
+	assert.Equal(t, []string{"Movies false"}, labels(a.svc.For(a.vic.ID)))
+	assert.Equal(t, []string{"Movies true", "Music true", "Other true", "TV true"}, labels(a.svc))
 
 	reads := map[string]func(svc *catalog.Service) error{
 		"collection":    func(svc *catalog.Service) error { _, err := svc.Collection(ctx, a.movies.ID); return err },
@@ -174,10 +179,21 @@ func TestOnlyMembersSeeACollection(t *testing.T) {
 	}
 	for name, read := range reads {
 		assert.NoError(t, read(a.svc.For(a.alex.ID)), name)
+		assert.NoError(t, read(a.svc.For(a.vic.ID)), name)
 		for _, id := range []int64{a.dan.ID, 0} {
 			assert.IsError(t, read(a.svc.For(id)), catalog.ErrNotFound, name)
 		}
 	}
+
+	// A viewer finds it, but not as one of theirs.
+	for mine, want := range map[bool]int{false: 1, true: 0} {
+		views, err := a.svc.For(a.vic.ID).Search(ctx, catalog.SearchQuery{Text: "gladiator", Mine: mine})
+		assert.NoError(t, err)
+		assert.Equal(t, want, len(views))
+	}
+	copies, err := a.svc.For(a.vic.ID).CopiesToRip(ctx, 0, 0)
+	assert.NoError(t, err)
+	assert.Equal(t, 0, len(copies))
 
 	// Lists leave it out, whatever they're asked for.
 	for _, q := range []catalog.SearchQuery{
@@ -221,22 +237,27 @@ func TestCollectionLabels(t *testing.T) {
 	}
 
 	// Someone else's name can be used, and doesn't show.
-	create(alex, "Movies")
+	movies := create(alex, "Movies")
 	shared := create(dan, "movies")
 	create(dan, "Westerns")
 	assert.Equal(t, []string{"Movies"}, labels(alex))
 
-	// Once both are in view, they say who's in them.
-	assert.NoError(t, svc.AddMember(ctx, shared.ID, alex.ID))
-	assert.Equal(t, []string{"Movies (only you)", "movies (Dan)"}, labels(alex))
+	// Once both are in view, they say who can edit them.
+	assert.NoError(t, svc.SetMember(ctx, shared.ID, alex.ID, catalog.Viewer))
+	assert.Equal(t, []string{"Movies (you)", "movies (Dan)"}, labels(alex))
 	assert.Equal(t, []string{"movies", "Westerns"}, labels(dan))
+	// That works for two people sharing with each other.
+	assert.NoError(t, svc.For(alex.ID).SetMember(ctx, movies.ID, dan.ID, catalog.Viewer))
+	assert.Equal(t, []string{"Movies (you)", "movies (Dan)"}, labels(alex))
+	assert.Equal(t, []string{"Movies (Alex)", "movies (you)", "Westerns"}, labels(dan))
 
-	// With the same people in both, only the ID is left.
+	// With the same editors, only the ID is left.
+	assert.NoError(t, svc.SetMember(ctx, shared.ID, alex.ID, catalog.Editor))
 	another := addCollection(t, svc, "Movies", "movie")
-	assert.NoError(t, svc.AddMember(ctx, another.ID, alex.ID))
-	assert.NoError(t, svc.AddMember(ctx, another.ID, dan.ID))
+	assert.NoError(t, svc.SetMember(ctx, another.ID, alex.ID, catalog.Editor))
+	assert.NoError(t, svc.SetMember(ctx, another.ID, dan.ID, catalog.Editor))
 	assert.Equal(t, []string{
-		"Movies (only you)", fmt.Sprintf("movies (Dan) #%d", shared.ID), fmt.Sprintf("Movies (Dan) #%d", another.ID),
+		"Movies (you)", fmt.Sprintf("movies (you, Dan) #%d", shared.ID), fmt.Sprintf("Movies (you, Dan) #%d", another.ID),
 	}, labels(alex))
 }
 
@@ -356,19 +377,18 @@ func TestCollectionNames(t *testing.T) {
 	assert.Equal(t, "collection", fieldOf(t, operator.UpdateCollection(ctx, 999, "New", "")))
 }
 
-func TestMembersManageCollections(t *testing.T) {
+func TestEditorsManageCollections(t *testing.T) {
 	ctx := t.Context()
 	a := newAccess(t)
 	alex, dan := a.svc.For(a.alex.ID), a.svc.For(a.dan.ID)
 
-	// Whoever creates one is its first member.
+	// Whoever creates one is its first editor.
 	made, err := dan.CreateCollection(ctx, "Shelf", "movie")
 	assert.NoError(t, err)
-	assert.True(t, made.Member)
+	assert.True(t, made.CanEdit)
 	members, err := a.svc.Members(ctx, made.ID)
 	assert.NoError(t, err)
-	assert.Equal(t, 1, len(members))
-	assert.Equal(t, a.dan.ID, members[0].ID)
+	assert.Equal(t, []catalog.Member{{User: a.dan, Role: catalog.Editor}}, members)
 	_, err = a.svc.For(0).CreateCollection(ctx, "Nobody's", "movie")
 	assert.Error(t, err)
 
@@ -379,7 +399,8 @@ func TestMembersManageCollections(t *testing.T) {
 		return c
 	}
 	before := get(made.ID)
-	for _, svc := range []*catalog.Service{alex, a.svc.For(0)} {
+	assert.NoError(t, dan.SetMember(ctx, made.ID, a.vic.ID, catalog.Viewer))
+	for _, svc := range []*catalog.Service{alex, a.svc.For(a.vic.ID), a.svc.For(0)} {
 		assert.IsError(t, svc.UpdateCollection(ctx, made.ID, "Mine", "tv"), catalog.ErrNotFound)
 		assert.IsError(t, svc.DeleteCollection(ctx, made.ID), catalog.ErrNotFound)
 	}
@@ -404,13 +425,20 @@ func TestMembers(t *testing.T) {
 	svc, cols := newService(t)
 	movies := cols["movie"]
 	u := addUser(t, svc, "alex", movies)
-	assert.NoError(t, svc.AddMember(ctx, movies.ID, u.ID)) // already one
+	assert.NoError(t, svc.SetMember(ctx, movies.ID, u.ID, catalog.Editor)) // already one
 	members, err := svc.Members(ctx, movies.ID)
 	assert.NoError(t, err)
-	assert.Equal(t, []catalog.User{u}, members)
+	assert.Equal(t, []catalog.Member{{User: u, Role: catalog.Editor}}, members)
+	assert.NoError(t, svc.SetMember(ctx, movies.ID, u.ID, catalog.Viewer))
+	members, err = svc.Members(ctx, movies.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, []catalog.Member{{User: u, Role: catalog.Viewer}}, members)
 
-	assert.Equal(t, "collection", fieldOf(t, svc.AddMember(ctx, 999, u.ID)))
-	assert.Equal(t, "user", fieldOf(t, svc.AddMember(ctx, movies.ID, 999)))
+	assert.Equal(t, "collection", fieldOf(t, svc.SetMember(ctx, 999, u.ID, catalog.Editor)))
+	assert.Equal(t, "user", fieldOf(t, svc.SetMember(ctx, movies.ID, 999, catalog.Editor)))
+	for _, role := range []catalog.Role{"", "owner"} {
+		assert.Equal(t, "role", fieldOf(t, svc.SetMember(ctx, movies.ID, u.ID, role)))
+	}
 
 	assert.NoError(t, svc.RemoveMember(ctx, movies.ID, u.ID))
 	assert.Equal(t, "user", fieldOf(t, svc.RemoveMember(ctx, movies.ID, u.ID)))
@@ -419,33 +447,45 @@ func TestMembers(t *testing.T) {
 	assert.Equal(t, 0, len(members))
 }
 
-func TestMembersManageMembers(t *testing.T) {
+func TestEditorsManageMembers(t *testing.T) {
 	ctx := t.Context()
 	a := newAccess(t)
-	alex, dan := a.svc.For(a.alex.ID), a.svc.For(a.dan.ID)
-	ids := func() []int64 {
+	alex, dan, vic := a.svc.For(a.alex.ID), a.svc.For(a.dan.ID), a.svc.For(a.vic.ID)
+	members := func() string {
 		t.Helper()
 		members, err := a.svc.Members(ctx, a.movies.ID)
 		assert.NoError(t, err)
-		var out []int64
-		for _, u := range members {
-			out = append(out, u.ID)
+		var out []string
+		for _, m := range members {
+			out = append(out, m.DisplayName()+" "+string(m.Role))
 		}
-		return out
+		return strings.Join(out, ", ")
 	}
 
-	for _, svc := range []*catalog.Service{dan, a.svc.For(0)} {
-		_, err := svc.Members(ctx, a.movies.ID)
-		assert.IsError(t, err, catalog.ErrNotFound)
-		assert.IsError(t, svc.AddMember(ctx, a.movies.ID, a.dan.ID), catalog.ErrNotFound)
+	// Viewers can't even promote themselves.
+	for _, svc := range []*catalog.Service{dan, vic, a.svc.For(0)} {
+		for _, id := range []int64{a.dan.ID, a.vic.ID} {
+			assert.IsError(t, svc.SetMember(ctx, a.movies.ID, id, catalog.Editor), catalog.ErrNotFound)
+		}
 		assert.IsError(t, svc.RemoveMember(ctx, a.movies.ID, a.alex.ID), catalog.ErrNotFound)
 	}
-	assert.Equal(t, []int64{a.alex.ID}, ids())
+	assert.Equal(t, "alex editor, vic viewer", members())
 
-	// The last member can't leave, but anyone added is an equal.
+	// The last editor stays one, however many viewers there are.
 	assert.Equal(t, "user", fieldOf(t, alex.RemoveMember(ctx, a.movies.ID, a.alex.ID)))
-	assert.NoError(t, alex.AddMember(ctx, a.movies.ID, a.dan.ID))
-	assert.Equal(t, []int64{a.alex.ID, a.dan.ID}, ids())
+	assert.Equal(t, "user", fieldOf(t, alex.SetMember(ctx, a.movies.ID, a.alex.ID, catalog.Viewer)))
+	assert.NoError(t, alex.SetMember(ctx, a.movies.ID, a.dan.ID, catalog.Editor))
+	assert.NoError(t, dan.SetMember(ctx, a.movies.ID, a.alex.ID, catalog.Viewer))
+	assert.Equal(t, "alex viewer, dan editor, vic viewer", members())
+	assert.IsError(t, alex.SetMember(ctx, a.movies.ID, a.alex.ID, catalog.Editor), catalog.ErrNotFound)
+
+	// Anyone else can leave.
+	assert.NoError(t, vic.RemoveMember(ctx, a.movies.ID, a.vic.ID))
 	assert.NoError(t, dan.RemoveMember(ctx, a.movies.ID, a.alex.ID))
-	assert.Equal(t, []int64{a.dan.ID}, ids())
+	assert.Equal(t, "dan editor", members())
+
+	// Operators can do without an editor.
+	assert.NoError(t, a.svc.SetMember(ctx, a.movies.ID, a.dan.ID, catalog.Viewer))
+	assert.NoError(t, dan.RemoveMember(ctx, a.movies.ID, a.dan.ID))
+	assert.Equal(t, "", members())
 }

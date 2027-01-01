@@ -41,7 +41,7 @@ func (d itemPageData) wishText(w catalog.Want) string {
 
 // deleteItem deletes a title without copies or wishes.
 func (s *server) deleteItem(w http.ResponseWriter, r *http.Request) {
-	d, ok := s.loadMemberItem(w, r)
+	d, ok := s.loadEditableItem(w, r)
 	if !ok {
 		return
 	}

@@ -9,21 +9,6 @@ import (
 	"context"
 )
 
-const addMember = `-- name: AddMember :exec
-INSERT INTO collection_members (collection_id, user_id) VALUES (?, ?)
-ON CONFLICT DO NOTHING
-`
-
-type AddMemberParams struct {
-	CollectionID int64
-	UserID       int64
-}
-
-func (q *Queries) AddMember(ctx context.Context, arg AddMemberParams) error {
-	_, err := q.db.ExecContext(ctx, addMember, arg.CollectionID, arg.UserID)
-	return err
-}
-
 const collectionHasItems = `-- name: CollectionHasItems :one
 SELECT CAST(EXISTS (SELECT 1 FROM items WHERE collection_id = ?) AS BOOLEAN)
 `
@@ -114,26 +99,32 @@ func (q *Queries) ListCollections(ctx context.Context) ([]Collection, error) {
 }
 
 const listCollectionsOf = `-- name: ListCollectionsOf :many
-SELECT collections.id, collections.name, collections.kind, collections.created_at FROM collections
+SELECT collections.id, collections.name, collections.kind, collections.created_at, m.role FROM collections
 JOIN collection_members m ON m.collection_id = collections.id
 WHERE m.user_id = ?
 ORDER BY collections.name, collections.id
 `
 
-func (q *Queries) ListCollectionsOf(ctx context.Context, userID int64) ([]Collection, error) {
+type ListCollectionsOfRow struct {
+	Collection Collection
+	Role       string
+}
+
+func (q *Queries) ListCollectionsOf(ctx context.Context, userID int64) ([]ListCollectionsOfRow, error) {
 	rows, err := q.db.QueryContext(ctx, listCollectionsOf, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Collection
+	var items []ListCollectionsOfRow
 	for rows.Next() {
-		var i Collection
+		var i ListCollectionsOfRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.Kind,
-			&i.CreatedAt,
+			&i.Collection.ID,
+			&i.Collection.Name,
+			&i.Collection.Kind,
+			&i.Collection.CreatedAt,
+			&i.Role,
 		); err != nil {
 			return nil, err
 		}
@@ -149,27 +140,33 @@ func (q *Queries) ListCollectionsOf(ctx context.Context, userID int64) ([]Collec
 }
 
 const listMembers = `-- name: ListMembers :many
-SELECT users.id, users.subject, users.email, users.name, users.created_at FROM users
+SELECT users.id, users.subject, users.email, users.name, users.created_at, m.role FROM users
 JOIN collection_members m ON m.user_id = users.id
 WHERE m.collection_id = ?
 ORDER BY users.id
 `
 
-func (q *Queries) ListMembers(ctx context.Context, collectionID int64) ([]User, error) {
+type ListMembersRow struct {
+	User User
+	Role string
+}
+
+func (q *Queries) ListMembers(ctx context.Context, collectionID int64) ([]ListMembersRow, error) {
 	rows, err := q.db.QueryContext(ctx, listMembers, collectionID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []User
+	var items []ListMembersRow
 	for rows.Next() {
-		var i User
+		var i ListMembersRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.Subject,
-			&i.Email,
-			&i.Name,
-			&i.CreatedAt,
+			&i.User.ID,
+			&i.User.Subject,
+			&i.User.Email,
+			&i.User.Name,
+			&i.User.CreatedAt,
+			&i.Role,
 		); err != nil {
 			return nil, err
 		}
@@ -199,6 +196,22 @@ func (q *Queries) RemoveMember(ctx context.Context, arg RemoveMemberParams) (int
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setMember = `-- name: SetMember :exec
+INSERT INTO collection_members (collection_id, user_id, role) VALUES (?, ?, ?)
+ON CONFLICT (collection_id, user_id) DO UPDATE SET role = excluded.role
+`
+
+type SetMemberParams struct {
+	CollectionID int64
+	UserID       int64
+	Role         string
+}
+
+func (q *Queries) SetMember(ctx context.Context, arg SetMemberParams) error {
+	_, err := q.db.ExecContext(ctx, setMember, arg.CollectionID, arg.UserID, arg.Role)
+	return err
 }
 
 const updateCollection = `-- name: UpdateCollection :exec

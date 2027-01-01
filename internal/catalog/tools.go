@@ -28,10 +28,10 @@ type Duplicate struct {
 	SameFormat bool // at least two of Copies share a format
 }
 
-// eachMine calls fn with every item that has show in the user's collections,
-// and its kind. An operator gets every collection's.
+// eachMine calls fn with every item that has show in the collections the user
+// can change, and its kind. An operator gets every collection's.
 func (s *Service) eachMine(ctx context.Context, collectionID int64, show string, fn func(ItemView, Kind)) error {
-	views, err := s.Search(ctx, SearchQuery{CollectionID: collectionID, Mine: s.viewer != nil, Show: show})
+	views, err := s.Search(ctx, SearchQuery{CollectionID: collectionID, Mine: true, Show: show})
 	if err != nil {
 		return err
 	}

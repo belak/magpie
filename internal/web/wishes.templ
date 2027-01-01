@@ -19,19 +19,34 @@ templ wishlistView(d wishlistData) {
 			</div>
 		}
 		for _, row := range d.Rows {
-			<div class="result wish-row">
-				<div>
-					<strong><a href={ itemURL(row.Item.ID, "") }>{ row.Item.Title }</a></strong>
-					<div class="muted">{ row.Meta }</div>
-					if text := row.lookingFor(); text != "" {
-						<div class="row-line">{ text }</div>
-					}
-					if row.Want.Note != "" {
-						<div class="row-line muted">{ row.Want.Note }</div>
-					}
-				</div>
+			@wishlistRow(row) {
 				<a class="button" href={ row.gotItURL() }>Got it<span class="sr-only">{ ": " + strings.TrimSuffix(row.Item.Title+", "+row.lookingFor(), ", ") }</span></a>
-			</div>
+			}
 		}
 	</section>
+	for _, shared := range d.Shared {
+		<section class="panel dashed">
+			@panelHeader(shared.Collection.Label, "", "")
+			for _, row := range shared.Rows {
+				@wishlistRow(row)
+			}
+		</section>
+	}
+}
+
+// wishlistRow is a wish, with its action on the right if it has one.
+templ wishlistRow(row wishRowData) {
+	<div class="result wish-row">
+		<div>
+			<strong><a href={ itemURL(row.Item.ID, "") }>{ row.Item.Title }</a></strong>
+			<div class="muted">{ row.Meta }</div>
+			if text := row.lookingFor(); text != "" {
+				<div class="row-line">{ text }</div>
+			}
+			if row.Want.Note != "" {
+				<div class="row-line muted">{ row.Want.Note }</div>
+			}
+		</div>
+		{ children... }
+	</div>
 }

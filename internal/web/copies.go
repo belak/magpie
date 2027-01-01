@@ -69,7 +69,7 @@ func readCopyForm(r *http.Request, data *copyFormData) (catalog.CopyInput, error
 // addCopyPage shows the add-copy form, pre-filling the kind's fields from
 // the query (the season, for TV).
 func (s *server) addCopyPage(w http.ResponseWriter, r *http.Request) {
-	d, ok := s.loadMemberItem(w, r)
+	d, ok := s.loadEditableItem(w, r)
 	if !ok {
 		return
 	}
@@ -81,7 +81,7 @@ func (s *server) addCopyPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) addCopy(w http.ResponseWriter, r *http.Request) {
-	d, ok := s.loadMemberItem(w, r)
+	d, ok := s.loadEditableItem(w, r)
 	if !ok {
 		return
 	}
@@ -109,7 +109,7 @@ func (s *server) loadCopy(w http.ResponseWriter, r *http.Request) (catalog.Copy,
 		s.fail(w, r, err)
 		return catalog.Copy{}, itemPageData{}, false
 	}
-	if !view.Collection.Member {
+	if !view.Collection.CanEdit {
 		http.NotFound(w, r)
 		return catalog.Copy{}, itemPageData{}, false
 	}

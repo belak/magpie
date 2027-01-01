@@ -43,7 +43,7 @@ func TestAddAsksForCollection(t *testing.T) {
 	assert.Contains(t, body, `name="lookup" value="Gladiator"`)
 
 	body = get(srv, "/items/new?title=Gladiator", "sub-new").Body.String()
-	assert.Contains(t, body, "You aren't a member of any collection yet. Create one, or ask a member of one to add you.")
+	assert.Contains(t, body, "You can't edit any collections yet. Create one, or ask an editor of one to add you.")
 	assert.NotContains(t, body, "collection=")
 }
 
@@ -202,6 +202,17 @@ func TestHomeCollectionFilter(t *testing.T) {
 	assertInOrder(t, body, `<option value="">All collections</option>`, ">Movies</option>",
 		`<option value="`+itoa(shows)+`" selected>TV</option>`)
 	assert.NotContains(t, body, "Dan's Movies")
+	assert.NotContains(t, body, "<optgroup")
+
+	// One to look at is listed with the rest, in its own group.
+	setMember(t, svc, dans, kaleb, catalog.Viewer)
+	assert.Equal(t, "Alien Columbo Dune", lists("/", kaleb))
+	assert.Equal(t, "Dune", lists("/?collection="+itoa(dans), kaleb))
+	assertInOrder(t, text(srv, "/?collection="+itoa(dans), kaleb), `<optgroup label="Yours">`, ">TV</option>",
+		`<optgroup label="View only">`, `<option value="`+itoa(dans)+`" selected>Dan's Movies</option>`)
+	setMember(t, svc, dans, "sub-new", catalog.Viewer)
+	assert.Equal(t, "Dune", lists("/", "sub-new"))
+	assert.NotContains(t, text(srv, "/", "sub-new"), `label="Yours"`)
 }
 
 func TestCollectionsWithTheSameName(t *testing.T) {
@@ -224,10 +235,10 @@ func TestCollectionsWithTheSameName(t *testing.T) {
 	item := addItem(t, svc, both.ID, "Alien", nil, nil)
 	for _, path := range []string{"/", "/collections", "/items/new", "/wishlist", "/items/new/setup?title=Heat&collection=" + itoa(movies)} {
 		body := text(srv, path, kaleb)
-		assert.Contains(t, body, "Movies (only you)<", path)
-		assert.Contains(t, body, "Movies (Dan)<", path)
+		assert.Contains(t, body, "Movies (you)<", path)
+		assert.Contains(t, body, "Movies (you, Dan)<", path)
 	}
-	assert.Contains(t, text(srv, "/items/"+itoa(item.ID), kaleb), ">Movies (Dan)</a>")
+	assert.Contains(t, text(srv, "/items/"+itoa(item.ID), kaleb), ">Movies (you, Dan)</a>")
 }
 
 func TestSearchListsWhatFiltersHide(t *testing.T) {
@@ -268,13 +279,20 @@ func TestSearchListsWhatFiltersHide(t *testing.T) {
 }
 
 func TestResultLines(t *testing.T) {
-	srv, svc, movies, _, _ := dansServer(t)
+	srv, svc, movies, _, dans := dansServer(t)
+	setMember(t, svc, dans, kaleb, catalog.Viewer)
 	others := addCollection(t, svc, "Other", "other", kaleb).ID
 	dvd, wish := []catalog.CopyInput{{Format: "DVD"}}, []catalog.WantInput{{Format: "4K"}}
 	addItem(t, svc, movies, "Alien", dvd, wish)
+	dansOther := addCollection(t, svc, "Dan's Other", "other", "sub-dan").ID
+	setMember(t, svc, dansOther, kaleb, catalog.Viewer)
+	addItem(t, svc, dans, "Dune", dvd, wish)
+	addItem(t, svc, dansOther, "Screen", nil, []catalog.WantInput{{}})
 	addItem(t, svc, others, "Projector", nil, []catalog.WantInput{{}})
 	for title, lines := range map[string][]string{
 		"Alien":     {">Yours: DVD, not ripped</div>", ">You want: 4K</div>"},
+		"Dune":      {">Dan's Movies: DVD</div>", ">Dan's Movies wants: 4K</div>"},
+		"Screen":    {">Not owned</div>", ">On the wishlist in Dan's Other</div>"},
 		"Projector": {">Not owned</div>", ">On your wishlist</div>"},
 	} {
 		assertInOrder(t, text(srv, "/?q="+title, kaleb), lines...)
@@ -282,7 +300,8 @@ func TestResultLines(t *testing.T) {
 }
 
 func TestSearchAddRow(t *testing.T) {
-	srv, _, movies, shows, dans := dansServer(t)
+	srv, svc, movies, shows, dans := dansServer(t)
+	setMember(t, svc, dans, kaleb, catalog.Viewer)
 	link := func(id int64) string { return `href="/items/new?collection=` + itoa(id) + `&title=Rocky+IV"` }
 	for _, query := range []string{"", "&collection=" + itoa(dans)} {
 		body := text(srv, "/?q=Rocky+IV"+query, kaleb)
@@ -300,6 +319,7 @@ func TestSearchAddRow(t *testing.T) {
 
 func TestToolsCoverYourCollections(t *testing.T) {
 	srv, svc, movies, shows, dans := dansServer(t)
+	setMember(t, svc, dans, "sub-new", catalog.Viewer)
 	veggie := addCollection(t, svc, "VeggieTales", "movie", kaleb).ID
 	others := addCollection(t, svc, "Other", "other", kaleb).ID
 	tapes := []catalog.CopyInput{{Format: "VHS"}, {Format: "VHS"}}
@@ -332,7 +352,8 @@ func TestToolsCoverYourCollections(t *testing.T) {
 		}
 		for _, title := range []string{"Dune", "Monk"} {
 			assert.NotContains(t, body, title, path)
-			assert.NotContains(t, none, title, path)
+			// Viewers have only the wishlist.
+			assert.Equal(t, path == "/wishlist" && title == "Dune", strings.Contains(none, title), path)
 		}
 		assert.Contains(t, none, tt.empty, path)
 	}

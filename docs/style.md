@@ -81,7 +81,8 @@ uppercase with a little letter spacing.
   short ("Edit", "Add"), name the copy or season for screen readers, and
   give the link a padded hit area.
 - Copies and wishes have no owner column, since an item's are all its
-  collection's.
+  collection's. A viewer sees the same tables without the actions column or
+  any Add, Edit, or Delete.
 - A missing row (a TV season without a copy) shows "—" in place of its values.
   On the item page, two or more in a row fold into one, labeled "3-9", whose
   Add opens the season grid.
@@ -110,8 +111,11 @@ The item list on the home page is a panel of rows. Each row is one link:
 - Under the title, a dim line has the artist and year for music, or the
   year and kind for other items.
 - Then the copies, in the text color: "Yours: DVD S1-2, not ripped: S2".
-  Show "Not owned" when there are none.
-- Last, the wishes, in magenta: "You want: Blu-ray". Leave notes to the item
+  In a collection you can only view they're dim and start with its name:
+  "Dan's Movies: Blu-ray". Only yours say what isn't ripped. Show "Not
+  owned" when there are none.
+- Last, the wishes, in magenta: "You want: Blu-ray". In a collection you can
+  only view they're dim: "Dan's Movies wants: 4K". Leave notes to the item
   page.
 - These lines don't change with the filters, which only pick the rows.
 
@@ -123,8 +127,9 @@ Screen readers hear the count, or that nothing matched, whenever a search
 updates the list. The match list on the add page does the same.
 
 The filters above the list are Collection and Show. Collection starts on
-All collections, then has each one by name. Owned matches items with at
-least one copy. When filters leave no results, Clear
+All collections, then has each one by name. They're grouped as Yours and
+View only if there are any of the second. Owned matches items with at least
+one copy. When filters leave no results, Clear
 filters is the main action and keeps the search text.
 
 Matches the filters left out go in a second panel, "Hidden by your filters",
@@ -141,7 +146,10 @@ The Wishlist page is a dashed panel with a row for each of your wishes: the
 title and its meta line, then the season and format, then the note. Got it
 is a plain button on the right. The collection filter above it is a
 segmented control of links, starting with All. It wraps when there are many,
-and isn't there when you have only one collection.
+and isn't there when you have only one collection. Below yours, each
+collection you can only view has its own dashed panel, named for it and
+without Got it. Those with no wishes are left out, and so are all of them when
+the filter is on.
 
 Rip Needed and Find upgrades, under Tools, list copies or suggestions with
 their actions:
@@ -164,19 +172,22 @@ Duplicate copies has a panel for copies in the same format and one for
 different formats, and each row links to the item page.
 
 Collections, under Tools, has a row for each of yours, with its kind and an
-Edit button, and New in the panel header. The form has a name and a kind.
+Edit button, and New in the panel header. Those you can only view are in a
+second panel, View only, with a Members button. The form has a name and a kind.
 Once a collection has items, its form leaves out the kind and the "Delete
 this collection" link, since neither would work.
 
-When two of your collections have the same name, they say who else is in them
-everywhere they're listed: "Movies (Dan)", "Movies (only you)". If that's the
-same too, the ID follows: "Movies (Dan) #4".
+When two of your collections have the same name, they say who can edit them
+everywhere they're listed: "Movies (you)", "Movies (Dan)". If that's the same
+too, the ID follows: "Movies (you, Dan) #4".
 
 Below an existing collection's form, a Members panel has a row for each
-person, with their email under their name and Remove on the right, or Leave
-on your own. Both ask first. A lone member gets neither. The last row picks
-someone who has signed in from a select, with Add beside it, or says there's
-nobody else to add.
+person, with their role and email under their name. On the right are Make
+viewer or Make editor, and Remove. Your own row has only Leave, which the last
+editor doesn't get. Remove and Leave ask first. The last row picks someone who
+has signed in and their role, viewer unless it's changed, with Add beside
+them, or says there's nobody else to add. Viewers have the panel on a page of
+its own, with nothing but Leave.
 
 ## Hover
 
@@ -260,5 +271,6 @@ A show's setup page adds a grid of seasons under Format:
 - Buttons say what they do: "Add to collection", "Add to wishlist",
   "Delete Rocky IV", never just "Submit" or "OK".
 - The wanted list is the **wishlist** everywhere a person can see it.
-- What's in the viewer's collections is "yours" and "you".
+- What's in collections a person can edit is "yours" and "you". Anything
+  else goes by the collection's name, not a person's.
 - Empty states are one short sentence in the dim color: "Nothing matches."

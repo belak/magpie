@@ -30,7 +30,7 @@ type resultLine struct {
 type resultLineKind int
 
 const (
-	lineOther resultLineKind = iota // someone else's, or nobody's
+	lineOther resultLineKind = iota // a collection they can only look at, or nobody's
 	lineYours                       // the viewer's copies
 	lineWish                        // the viewer's wishes
 )
@@ -39,7 +39,7 @@ const (
 // when it isn't one of the viewer's.
 func newResultRow(view catalog.ItemView, kind catalog.Kind) resultRow {
 	row := resultRow{Item: view.Item, Meta: metaLine(view.Item, kind)}
-	name, mine := view.Collection.Label, view.Collection.Member
+	name, mine := view.Collection.Label, view.Collection.CanEdit
 	switch text := summaryText(kind.Summary(view.Item, view.Copies, nil), mine); {
 	case text == "":
 		row.Lines = append(row.Lines, resultLine{"Not owned", lineOther})
@@ -163,7 +163,8 @@ type searchForm struct {
 	Show        string
 	Limit       int                  // items to list when there's no text
 	Collections []catalog.Collection // every one the viewer can see
-	Mine        []catalog.Collection // the viewer's
+	Mine        []catalog.Collection // those they can change
+	Shared      []catalog.Collection // those they can only look at
 }
 
 // parseCollection keeps a collection filter only if it's one of the choices.
@@ -230,6 +231,7 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		Limit:       max(int(parseID(r.URL.Query().Get("limit"))), catalog.PageSize),
 		Collections: v.Collections,
 		Mine:        v.mine(),
+		Shared:      v.shared(),
 	}
 	form.Collection = form.parseCollection(r.URL.Query().Get("collection"))
 	res, err := s.search(r, form)

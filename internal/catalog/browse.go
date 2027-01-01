@@ -20,7 +20,7 @@ const (
 type SearchQuery struct {
 	Text         string
 	CollectionID int64  // 0 for any
-	Mine         bool   // only collections the user is a member of
+	Mine         bool   // only collections the user can change
 	Show         string // "", ShowWishlist, ShowOwned, ShowUnowned, or ShowUpgrade
 	Hidden       bool   // match Text among what the other filters leave out; Browse sets it
 	Limit        int    // 0 means no limit to Search, and PageSize to Browse
@@ -115,7 +115,7 @@ func (s *Service) Search(ctx context.Context, sq SearchQuery) ([]ItemView, error
 	var visible, in []int64
 	for _, c := range collections {
 		visible = append(visible, c.ID)
-		if (sq.CollectionID == 0 || c.ID == sq.CollectionID) && (!sq.Mine || c.Member) {
+		if (sq.CollectionID == 0 || c.ID == sq.CollectionID) && (!sq.Mine || c.CanEdit) {
 			in = append(in, c.ID)
 		}
 	}

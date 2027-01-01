@@ -115,7 +115,7 @@ func (s *server) upgradesPage(w http.ResponseWriter, r *http.Request) {
 // loadUpgrade finds the candidate a request names by item and season,
 // responding itself if there isn't one.
 func (s *server) loadUpgrade(w http.ResponseWriter, r *http.Request) (upgradeCandidate, bool) {
-	d, ok := s.loadMemberItem(w, r)
+	d, ok := s.loadEditableItem(w, r)
 	if !ok {
 		return upgradeCandidate{}, false
 	}

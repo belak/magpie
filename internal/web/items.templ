@@ -23,7 +23,7 @@ templ itemPage(d itemPageData) {
 	<h1>{ d.View.Item.Title }</h1>
 	<p class="meta">
 		{ metaLine(d.View.Item, d.Kind) }
-		if d.member() {
+		if d.canEdit() {
 			{ " · " }
 			<a href={ itemURL(d.View.Item.ID, "/edit") }>Edit</a>
 		}
@@ -198,7 +198,7 @@ templ copiesPanel(d itemPageData) {
 			if !d.hasCopyRows() {
 				<span class="empty">Not owned yet.</span>
 			}
-			if d.member() {
+			if d.canEdit() {
 				@addLink(d, "copy", 0, " a copy")
 			}
 		</header>
@@ -221,7 +221,7 @@ templ copiesPanel(d itemPageData) {
 							if d.tracksRipped() {
 								<th>Ripped</th>
 							}
-							if d.member() {
+							if d.canEdit() {
 								<th></th>
 							}
 						</tr>
@@ -255,7 +255,7 @@ templ unownedRow(d itemPageData, g catalog.Group) {
 	<tr>
 		<td>{ g.Label }</td>
 		<td colspan={ strconv.Itoa(d.unownedSpan()) }>—</td>
-		if d.member() {
+		if d.canEdit() {
 			<td class="actions">
 				@addLink(d, "copy", g.Season, " a copy"+seasonContext(g))
 			</td>
@@ -269,7 +269,7 @@ templ unownedRun(d itemPageData, run copyRun) {
 	<tr>
 		<td>{ run.Label }-{ strconv.Itoa(run.Last) }</td>
 		<td colspan={ strconv.Itoa(d.unownedSpan()) }>—</td>
-		if d.member() {
+		if d.canEdit() {
 			<td class="actions">
 				<a href={ existingURL(d.View.Item.ID) } data-leaves-editor>
 					Add<span class="sr-only">{ " copies for seasons " + run.Label + " to " + strconv.Itoa(run.Last) }</span>
@@ -287,7 +287,7 @@ templ wishlistPanel(d itemPageData) {
 			if len(d.View.Wants) == 0 {
 				<span class="empty">Nothing wishlisted yet.</span>
 			}
-			if d.member() {
+			if d.canEdit() {
 				@addLink(d, "wish", 0, " to wishlist")
 			}
 		</header>
@@ -307,7 +307,7 @@ templ wishlistPanel(d itemPageData) {
 							} else {
 								<th>Note</th>
 							}
-							if d.member() {
+							if d.canEdit() {
 								<th></th>
 							}
 						</tr>
@@ -348,7 +348,7 @@ templ wishRow(d itemPageData, g catalog.Group, w catalog.Want) {
 				{ w.Note }
 			}
 		</td>
-		if d.member() {
+		if d.canEdit() {
 			<td class="actions">
 				@editLink("wish", w.ID, " wishlist entry"+seasonContext(g)+": "+d.wishLabel(w))
 			</td>
@@ -376,7 +376,7 @@ templ CopyRow(d itemPageData, g catalog.Group, c catalog.Copy) {
 				}
 			</td>
 		}
-		if d.member() {
+		if d.canEdit() {
 			<td class="actions">
 				@editLink("copy", c.ID, " copy"+seasonContext(g)+": "+d.copyLabel(c))
 			</td>

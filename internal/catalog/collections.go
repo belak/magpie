@@ -6,24 +6,39 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/belak/magpie/internal/store/db"
 )
 
-// Collection holds items of one kind, which only its members can see and
-// change. Names can repeat, so Label is what to show people.
+// Collection holds items of one kind, which only its members can see. Names
+// can repeat, so Label is what to show people.
 type Collection struct {
-	ID     int64
-	Name   string
-	Label  string // Name, and who else is in it if the user sees another like it
-	Kind   string
-	Member bool // whether the service's user is one
+	ID      int64
+	Name    string
+	Label   string // Name, and who can edit it if the user sees another like it
+	Kind    string
+	CanEdit bool // whether the service's user can change it
 }
 
-// For acts as a user, who sees and changes only collections they're a member
-// of. A Service without For has no limits, for local operators and imports.
-// For(0) is a member of nothing.
+// Role is what a member can do in a collection.
+type Role string
+
+const (
+	Editor Role = "editor" // change anything, including who's in it
+	Viewer Role = "viewer" // only look
+)
+
+// Member is someone in a collection.
+type Member struct {
+	User
+	Role Role
+}
+
+// For acts as a user, who sees only collections they're a member of, and
+// changes only those they're an editor of. A Service without For has no
+// limits, for local operators and imports. For(0) is a member of nothing.
 func (s *Service) For(userID int64) *Service {
 	c := *s
 	c.viewer = &userID
@@ -32,28 +47,34 @@ func (s *Service) For(userID int64) *Service {
 
 // visible is the one place that decides which collections the user can see.
 func (s *Service) visible(ctx context.Context, q *db.Queries) ([]Collection, error) {
-	var rows []db.Collection
-	var err error
 	if s.viewer == nil {
-		rows, err = q.ListCollections(ctx)
-	} else {
-		rows, err = q.ListCollectionsOf(ctx, *s.viewer)
+		rows, err := q.ListCollections(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list collections: %w", err)
+		}
+		out := make([]Collection, len(rows))
+		for i, r := range rows {
+			out[i] = collectionFromRow(r, Editor)
+		}
+		return out, nil
 	}
+	rows, err := q.ListCollectionsOf(ctx, *s.viewer)
 	if err != nil {
 		return nil, fmt.Errorf("list collections: %w", err)
 	}
 	out := make([]Collection, len(rows))
 	for i, r := range rows {
-		out[i] = Collection{ID: r.ID, Name: r.Name, Label: r.Name, Kind: r.Kind, Member: s.viewer != nil}
+		out[i] = collectionFromRow(r.Collection, Role(r.Role))
 	}
-	if s.viewer != nil {
-		err = labelNamesakes(ctx, q, *s.viewer, out)
-	}
-	return out, err
+	return out, labelNamesakes(ctx, q, *s.viewer, out)
 }
 
-// labelNamesakes tells apart collections with the same name by who else is in
-// them, "Movies (Dan)", and then by ID if that's the same too.
+func collectionFromRow(row db.Collection, role Role) Collection {
+	return Collection{ID: row.ID, Name: row.Name, Label: row.Name, Kind: row.Kind, CanEdit: role == Editor}
+}
+
+// labelNamesakes tells apart collections with the same name by who can edit
+// them, "Movies (you, Dan)", and then by ID if that's the same too.
 func labelNamesakes(ctx context.Context, q *db.Queries, userID int64, collections []Collection) error {
 	names, labels := map[string]int{}, map[string]int{}
 	for _, c := range collections {
@@ -62,17 +83,21 @@ func labelNamesakes(ctx context.Context, q *db.Queries, userID int64, collection
 	for i := range collections {
 		c := &collections[i]
 		if names[strings.ToLower(c.Name)] > 1 {
-			members, err := q.ListMembers(ctx, c.ID)
+			members, err := listMembers(ctx, q, c.ID)
 			if err != nil {
-				return fmt.Errorf("list members: %w", err)
+				return err
 			}
-			var others []string
+			var editors []string
 			for _, m := range members {
-				if m.ID != userID {
-					others = append(others, userFromRow(m).DisplayName())
+				switch {
+				case m.Role != Editor:
+				case m.ID == userID:
+					editors = slices.Insert(editors, 0, "you")
+				default:
+					editors = append(editors, m.DisplayName())
 				}
 			}
-			c.Label += " (" + cmp.Or(strings.Join(others, ", "), "only you") + ")"
+			c.Label += " (" + cmp.Or(strings.Join(editors, ", "), "no editors") + ")"
 		}
 		labels[strings.ToLower(c.Label)]++
 	}
@@ -115,7 +140,7 @@ func (s *Service) editable(ctx context.Context, q *db.Queries, collectionID int6
 	if err != nil {
 		return err
 	}
-	if s.viewer != nil && !c.Member {
+	if !c.CanEdit {
 		return ErrNotFound
 	}
 	return nil
@@ -155,7 +180,7 @@ func (s *Service) Collection(ctx context.Context, id int64) (Collection, error) 
 	return s.collection(ctx, db.New(s.db), id)
 }
 
-// CreateCollection adds a collection, with the user as its first member.
+// CreateCollection adds a collection, with the user as its first editor.
 func (s *Service) CreateCollection(ctx context.Context, name, kind string) (Collection, error) {
 	name, err := collectionName(name)
 	if err != nil {
@@ -173,15 +198,11 @@ func (s *Service) CreateCollection(ctx context.Context, name, kind string) (Coll
 		if err != nil {
 			return fmt.Errorf("create collection: %w", err)
 		}
-		out = Collection{ID: row.ID, Name: row.Name, Label: row.Name, Kind: row.Kind}
+		out = collectionFromRow(row, Editor)
 		if s.viewer == nil {
 			return nil
 		}
-		out.Member = true
-		if err := q.AddMember(ctx, db.AddMemberParams{CollectionID: row.ID, UserID: *s.viewer}); err != nil {
-			return fmt.Errorf("add member: %w", err)
-		}
-		return nil
+		return setMember(ctx, q, row.ID, *s.viewer, Editor)
 	})
 	return out, err
 }
@@ -309,29 +330,41 @@ func checkCollection(ctx context.Context, q *db.Queries, id int64) (db.Collectio
 	return row, nil
 }
 
-// Members lists the members of a collection the user can change, by user ID.
-func (s *Service) Members(ctx context.Context, collectionID int64) ([]User, error) {
+// Members lists the members of a collection the user can see, by user ID.
+func (s *Service) Members(ctx context.Context, collectionID int64) ([]Member, error) {
 	q := db.New(s.db)
-	if _, err := s.managedCollection(ctx, q, collectionID); err != nil {
+	if s.viewer != nil {
+		if _, err := s.collection(ctx, q, collectionID); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := checkCollection(ctx, q, collectionID); err != nil {
 		return nil, err
 	}
+	return listMembers(ctx, q, collectionID)
+}
+
+func listMembers(ctx context.Context, q *db.Queries, collectionID int64) ([]Member, error) {
 	rows, err := q.ListMembers(ctx, collectionID)
 	if err != nil {
 		return nil, fmt.Errorf("list members: %w", err)
 	}
-	out := make([]User, len(rows))
+	out := make([]Member, len(rows))
 	for i, row := range rows {
-		out[i] = userFromRow(row)
+		out[i] = Member{User: userFromRow(row.User), Role: Role(row.Role)}
 	}
 	return out, nil
 }
 
-// AddMember lets another user see and change a collection the user can change.
-// Adding a member again does nothing.
-func (s *Service) AddMember(ctx context.Context, collectionID, userID int64) error {
+// SetMember adds someone to a collection the user can change, or changes the
+// role of someone already in it.
+func (s *Service) SetMember(ctx context.Context, collectionID, userID int64, role Role) error {
 	return s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
 		if _, err := s.managedCollection(ctx, q, collectionID); err != nil {
 			return err
+		}
+		if role != Editor && role != Viewer {
+			return &ValidationError{Field: "role", Message: "choose viewer or editor"}
 		}
 		if _, err := q.GetUser(ctx, userID); err != nil {
 			if err := notFound(err, "get user"); !errors.Is(err, ErrNotFound) {
@@ -339,28 +372,36 @@ func (s *Service) AddMember(ctx context.Context, collectionID, userID int64) err
 			}
 			return &ValidationError{Field: "user", Message: "unknown user"}
 		}
-		if err := q.AddMember(ctx, db.AddMemberParams{CollectionID: collectionID, UserID: userID}); err != nil {
-			return fmt.Errorf("add member: %w", err)
+		if role != Editor {
+			if err := s.keepsEditor(ctx, q, collectionID, userID); err != nil {
+				return err
+			}
 		}
-		return nil
+		return setMember(ctx, q, collectionID, userID, role)
 	})
 }
 
-// RemoveMember stops a user from seeing or changing a collection. Only local operators
-// can remove the last member, since nobody left could add another.
+func setMember(ctx context.Context, q *db.Queries, collectionID, userID int64, role Role) error {
+	err := q.SetMember(ctx, db.SetMemberParams{CollectionID: collectionID, UserID: userID, Role: string(role)})
+	if err != nil {
+		return fmt.Errorf("set member: %w", err)
+	}
+	return nil
+}
+
+// RemoveMember takes someone out of a collection the user can change, or the
+// user out of any they're in.
 func (s *Service) RemoveMember(ctx context.Context, collectionID, userID int64) error {
 	return s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
-		if _, err := s.managedCollection(ctx, q, collectionID); err != nil {
+		if s.viewer != nil && *s.viewer == userID {
+			if _, err := s.collection(ctx, q, collectionID); err != nil {
+				return err
+			}
+		} else if _, err := s.managedCollection(ctx, q, collectionID); err != nil {
 			return err
 		}
-		if s.viewer != nil {
-			members, err := q.ListMembers(ctx, collectionID)
-			if err != nil {
-				return fmt.Errorf("list members: %w", err)
-			}
-			if len(members) == 1 && members[0].ID == userID {
-				return &ValidationError{Field: "user", Message: "a collection needs at least one member"}
-			}
+		if err := s.keepsEditor(ctx, q, collectionID, userID); err != nil {
+			return err
 		}
 		n, err := q.RemoveMember(ctx, db.RemoveMemberParams{CollectionID: collectionID, UserID: userID})
 		if err != nil {
@@ -371,6 +412,36 @@ func (s *Service) RemoveMember(ctx context.Context, collectionID, userID int64) 
 		}
 		return nil
 	})
+}
+
+// keepsEditor returns a ValidationError if userID is a collection's only
+// editor, since nobody left could manage it. Local operators still can.
+func (s *Service) keepsEditor(ctx context.Context, q *db.Queries, collectionID, userID int64) error {
+	if s.viewer == nil {
+		return nil
+	}
+	members, err := listMembers(ctx, q, collectionID)
+	if err != nil {
+		return err
+	}
+	if OnlyEditor(members, userID) {
+		return &ValidationError{Field: "user", Message: "a collection needs at least one editor"}
+	}
+	return nil
+}
+
+// OnlyEditor reports whether userID is the one editor among members.
+func OnlyEditor(members []Member, userID int64) bool {
+	only := false
+	for _, m := range members {
+		if m.Role == Editor {
+			if m.ID != userID {
+				return false
+			}
+			only = true
+		}
+	}
+	return only
 }
 
 // MoveItems moves items to another collection of their kind, with their

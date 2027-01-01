@@ -141,3 +141,23 @@ func TestDeleteUnusedTitle(t *testing.T) {
 	noItems(t, svc)
 	assert.Equal(t, http.StatusNotFound, get(srv, path, kaleb).Code)
 }
+
+func TestWishlistListsSharedCollections(t *testing.T) {
+	srv, svc, movies, _, dans := dansServer(t)
+	setMember(t, svc, dans, kaleb, catalog.Viewer)
+	empty := addCollection(t, svc, "Dan's TV", "tv", "sub-dan").ID
+	setMember(t, svc, empty, kaleb, catalog.Viewer)
+	hidden := addCollection(t, svc, "Dan's Secrets", "movie", "sub-dan").ID
+	addItem(t, svc, hidden, "Heat", nil, []catalog.WantInput{{Format: "DVD"}})
+	addItem(t, svc, dans, "Dune", nil, []catalog.WantInput{{Format: "VHS", Note: "Widescreen"}})
+	assertInOrder(t, text(srv, "/wishlist", kaleb), "Nothing on your wishlist.", "Dan's Movies", "Dune", "VHS", "Widescreen")
+
+	addItem(t, svc, movies, "Alien", nil, []catalog.WantInput{{Format: "4K"}})
+	body := text(srv, "/wishlist", kaleb)
+	assertInOrder(t, body, "Looking for", "Alien", "Got it", ">Dan's Movies</span>", "Dune")
+	assert.Equal(t, 1, strings.Count(body, "Got it"))
+	for _, name := range []string{"Dan's TV", "Dan's Secrets", "Heat"} {
+		assert.NotContains(t, body, name)
+	}
+	assert.NotContains(t, text(srv, "/wishlist?collection="+itoa(movies), kaleb), "Dune")
+}

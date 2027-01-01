@@ -66,7 +66,7 @@ func readWishForm(r *http.Request, data *wishFormData) ([]catalog.WantInput, err
 // addWishPage shows the add-to-wishlist form, pre-filling the kind's
 // fields from the query (the season, for TV).
 func (s *server) addWishPage(w http.ResponseWriter, r *http.Request) {
-	d, ok := s.loadMemberItem(w, r)
+	d, ok := s.loadEditableItem(w, r)
 	if !ok {
 		return
 	}
@@ -84,7 +84,7 @@ func (s *server) addWishPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) addWish(w http.ResponseWriter, r *http.Request) {
-	d, ok := s.loadMemberItem(w, r)
+	d, ok := s.loadEditableItem(w, r)
 	if !ok {
 		return
 	}
@@ -115,7 +115,7 @@ func (s *server) loadWish(w http.ResponseWriter, r *http.Request) (catalog.Want,
 		s.fail(w, r, err)
 		return catalog.Want{}, itemPageData{}, false
 	}
-	if !view.Collection.Member {
+	if !view.Collection.CanEdit {
 		http.NotFound(w, r)
 		return catalog.Want{}, itemPageData{}, false
 	}

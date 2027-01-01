@@ -11,7 +11,7 @@ import (
 	"github.com/belak/magpie/internal/catalog"
 )
 
-func TestOnlyMembersSeeOrEdit(t *testing.T) {
+func TestOnlyEditorsEdit(t *testing.T) {
 	srv, svc, _ := newTestServerWithCollections(t, kaleb)
 	saved, err := svc.Save(t.Context(), catalog.SaveInput{
 		Item:   catalog.ItemInput{CollectionID: moviesID, Title: "The Firm"},
@@ -76,7 +76,31 @@ func TestOnlyMembersSeeOrEdit(t *testing.T) {
 		}
 	}
 
-	// A member's requests work. A title in use can't be deleted.
+	// A viewer can look, but only look.
+	setMember(t, svc, moviesID, "sub-vic", catalog.Viewer)
+	for _, body := range []string{get(srv, item, "sub-vic").Body.String(), getHTMX(srv, item, "sub-vic").Body.String()} {
+		assert.Contains(t, body, "<td>VHS </td>")
+		for _, link := range []string{`/edit"`, "/copies/new", "/wishlist/new", `/delete"`, "/items/new/setup"} {
+			assert.NotContains(t, body, link)
+		}
+	}
+	assert.Contains(t, get(srv, item, "sub-vic").Body.String(), `<a href="/?collection=1">Movies</a>`)
+	for _, full := range []bool{true, false} {
+		for _, path := range gets {
+			if path != item {
+				assert.Equal(t, http.StatusNotFound, request("GET", path, "sub-vic", full), "GET %s", path)
+			}
+		}
+		for _, path := range posts {
+			assert.Equal(t, http.StatusNotFound, request("POST", path, "sub-vic", full), "POST %s", path)
+		}
+	}
+	for _, path := range []string{"/rip-needed", "/upgrades", "/duplicates"} {
+		assert.NotContains(t, get(srv, path, "sub-vic").Body.String(), "Heat", path)
+	}
+	assert.Equal(t, before, state())
+
+	// An editor's requests work. A title in use can't be deleted.
 	for _, path := range gets {
 		want := http.StatusOK
 		if path == item+"/delete" {

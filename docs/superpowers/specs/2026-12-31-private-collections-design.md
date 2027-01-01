@@ -2,8 +2,8 @@
 
 Or: You Shall Not Browse
 
-Status: agreed with Kaleb on 2026-12-31. Private collections are built.
-Viewers are next, and the two deploy together.
+Status: agreed with Kaleb on 2026-12-31, and built. Private collections and
+viewers deploy together.
 
 Magpie is a catalog of physical media. Everything in it belongs to a
 collection, and until now everyone who signed in could see every collection,
@@ -43,11 +43,12 @@ reveal a private one. Two collections can now share a name:
 - You can't use the name of another collection you're in. That reveals
   nothing and prevents most mix-ups.
 - Being added to a second "Movies" can still cause one. Each then shows who
-  else is in it: "Movies (Dan)", "Movies (only you)". If that's the same too,
-  the ID follows: "Movies (Dan) #4".
+  can edit it: "Movies (you)", "Movies (Dan)". If that's the same too, the ID
+  follows: "Movies (you, Dan) #4".
 
-Showing an owner instead was turned down because collections don't have one.
-All members are equal.
+Showing everyone in it was turned down because two people who share with each
+other are in both. Collections have no single owner to show, since editors
+are all equal.
 
 ### People aren't private
 
@@ -79,8 +80,8 @@ A collection you can only view isn't one of "yours":
   collection's name and without Got it.
 - Rip Needed, upgrades, missing seasons, duplicates, and adding leave it out.
 
-Pages already leave out their Add, Edit, and Delete links for someone who
-can't edit. That code has no use until viewers exist, and stays for them.
+Someone new is added as a viewer unless the editor picks otherwise, so
+letting them edit is always a choice.
 
 ## The migration
 
@@ -90,17 +91,15 @@ puts them back. Items refer to collections as well, so foreign keys are
 checked when it finishes instead of at each step. IDs don't change, and a
 deleted collection's ID still isn't used again.
 
-Viewers add a `role` column to `collection_members`.
+A second migration adds a `role` column to `collection_members`. Everyone
+already in a collection becomes an editor.
 
 ## Rolling out
-
-Private collections alone would mean letting someone look only by letting
-them edit, so this waits for viewers.
 
 1. Run `magpie admin collections` and `magpie admin users` on the server.
    Anyone who browses a collection without being a member is about to lose it.
 2. Back up the database and deploy.
-3. Add those people as viewers.
+3. Add those people as viewers, on the site or with `magpie admin add-viewer`.
 
 Going back means restoring the backup along with the old version.
 
@@ -108,6 +107,7 @@ Going back means restoring the backup along with the old version.
 
 - Every read is tried by someone who isn't a member, and gives the same
   answer as for something that doesn't exist.
+- Every change is tried by a viewer, including making themselves an editor.
 - The migration runs on a database with members, items, copies, wishes, and
   provider matches, and nothing but the unique rule changes.
 - Two collections with the same name are told apart on every page that lists

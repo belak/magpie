@@ -43,6 +43,9 @@ func (s *server) eachItem(r *http.Request, q catalog.SearchQuery, fn func(catalo
 // collectionFilter is the collection a list is filtered by, or 0. Only the
 // viewer's own are choices.
 func (s *server) collectionFilter(r *http.Request) int64 {
-	c, _ := viewerFrom(r.Context()).member(parseID(r.URL.Query().Get("collection")))
+	c, ok := viewerFrom(r.Context()).editable(parseID(r.URL.Query().Get("collection")))
+	if !ok {
+		return 0
+	}
 	return c.ID
 }

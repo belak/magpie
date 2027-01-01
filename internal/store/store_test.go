@@ -236,6 +236,8 @@ func TestMigrationReusableCollectionNames(t *testing.T) {
 	database, err := store.Open(t.Context(), path)
 	assert.NoError(t, err)
 	t.Cleanup(func() { _ = database.Close() })
+	// Everyone who was a member can still make changes.
+	assert.Equal(t, []string{"editor"}, list(t, database, `SELECT DISTINCT role FROM collection_members`))
 	for _, query := range queries {
 		assert.Equal(t, before[query], list(t, database, query), query)
 	}

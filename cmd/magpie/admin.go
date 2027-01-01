@@ -76,11 +76,15 @@ func newAdminCommand(rootFlags *ff.FlagSet, out io.Writer) *ff.Command {
 					}
 					return svc.UpdateCollection(ctx, id, args[1], "")
 				}),
-			command("add-member", " COLLECTION_ID USER_ID", "let a user see and change a collection", 2, false,
+			command("add-member", " COLLECTION_ID USER_ID", "make a user an editor of a collection", 2, false,
 				func(ctx context.Context, svc *catalog.Service, args []string) error {
-					return changeMember(ctx, args, svc.AddMember)
+					return changeMember(ctx, args, setRole(svc, catalog.Editor))
 				}),
-			command("remove-member", " COLLECTION_ID USER_ID", "stop a user from seeing or changing a collection", 2, false,
+			command("add-viewer", " COLLECTION_ID USER_ID", "make a user a viewer of a collection, who can't change it", 2, false,
+				func(ctx context.Context, svc *catalog.Service, args []string) error {
+					return changeMember(ctx, args, setRole(svc, catalog.Viewer))
+				}),
+			command("remove-member", " COLLECTION_ID USER_ID", "take a user out of a collection", 2, false,
 				func(ctx context.Context, svc *catalog.Service, args []string) error {
 					return changeMember(ctx, args, svc.RemoveMember)
 				}),
@@ -118,20 +122,20 @@ func listCollections(ctx context.Context, svc *catalog.Service, out io.Writer) e
 	if err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintln(out, "COLLECTION_ID\tNAME\tKIND\tMEMBERS"); err != nil {
+	if _, err := fmt.Fprintln(out, "COLLECTION_ID\tNAME\tKIND\tEDITORS\tVIEWERS"); err != nil {
 		return err
 	}
 	for _, c := range collections {
-		users, err := svc.Members(ctx, c.ID)
+		members, err := svc.Members(ctx, c.ID)
 		if err != nil {
 			return err
 		}
-		ids := make([]string, len(users))
-		for i, u := range users {
-			ids[i] = strconv.FormatInt(u.ID, 10)
+		ids := map[catalog.Role][]string{}
+		for _, m := range members {
+			ids[m.Role] = append(ids[m.Role], strconv.FormatInt(m.ID, 10))
 		}
-		members := cmp.Or(strings.Join(ids, ","), "-")
-		if _, err := fmt.Fprintf(out, "%d\t%q\t%s\t%s\n", c.ID, c.Name, c.Kind, members); err != nil {
+		list := func(role catalog.Role) string { return cmp.Or(strings.Join(ids[role], ","), "-") }
+		if _, err := fmt.Fprintf(out, "%d\t%q\t%s\t%s\t%s\n", c.ID, c.Name, c.Kind, list(catalog.Editor), list(catalog.Viewer)); err != nil {
 			return err
 		}
 	}
@@ -144,6 +148,13 @@ func adminID(kind, raw string) (int64, error) {
 		return 0, fmt.Errorf("invalid %s ID %q", kind, raw)
 	}
 	return id, nil
+}
+
+// setRole is SetMember for one role.
+func setRole(svc *catalog.Service, role catalog.Role) func(ctx context.Context, collectionID, userID int64) error {
+	return func(ctx context.Context, collectionID, userID int64) error {
+		return svc.SetMember(ctx, collectionID, userID, role)
+	}
 }
 
 // changeMember adds or removes a collection's member.

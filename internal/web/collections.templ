@@ -5,8 +5,9 @@ import (
 	"github.com/belak/magpie/internal/ui"
 )
 
-// collectionList is the viewer's collections.
-templ collectionList(mine []catalog.Collection, kinds *catalog.Registry) {
+// collectionList is the collections the viewer can change, and then those
+// they can only look at.
+templ collectionList(mine, shared []catalog.Collection, kinds *catalog.Registry) {
 	<h1>Collections</h1>
 	<section class="panel">
 		@panelHeader("Yours", "/collections/new", "New")
@@ -16,21 +17,40 @@ templ collectionList(mine []catalog.Collection, kinds *catalog.Registry) {
 			</div>
 		}
 		for _, c := range mine {
-			<div class="result wish-row">
-				<div>
-					<strong><a href={ collectionURL(c.ID) }>{ c.Label }</a></strong>
-					if kind, ok := kinds.Get(c.Kind); ok {
-						<div class="muted">{ kind.Label() }</div>
-					}
-				</div>
-				<a class="button" href={ templ.SafeURL(collectionPath(c.ID, "/edit")) }>Edit<span class="sr-only">{ ": " + c.Label }</span></a>
-			</div>
+			@collectionRow(c, kinds, "/edit", "Edit")
 		}
 	</section>
+	if len(shared) > 0 {
+		<section class="panel">
+			@panelHeader("View only", "", "")
+			for _, c := range shared {
+				@collectionRow(c, kinds, "/members", "Members")
+			}
+		</section>
+	}
+}
+
+templ collectionRow(c catalog.Collection, kinds *catalog.Registry, suffix, button string) {
+	<div class="result wish-row">
+		<div>
+			<strong><a href={ collectionURL(c.ID) }>{ c.Label }</a></strong>
+			if kind, ok := kinds.Get(c.Kind); ok {
+				<div class="muted">{ kind.Label() }</div>
+			}
+		</div>
+		<a class="button" href={ templ.SafeURL(collectionPath(c.ID, suffix)) }>{ button }<span class="sr-only">{ ": " + c.Label }</span></a>
+	</div>
 }
 
 templ noCollections() {
-	<p>You aren't a member of any collection yet. Create one, or ask a member of one to add you.</p>
+	<p>You can't edit any collections yet. Create one, or ask an editor of one to add you.</p>
+}
+
+// viewOnlyCollection is who's in a collection the viewer can only look at.
+templ viewOnlyCollection(d collectionFormData) {
+	<h1>{ d.Label }</h1>
+	<p class="meta">You can look at this collection, but not change it.</p>
+	@memberPanel(d)
 }
 
 templ collectionPage(d collectionFormData) {
@@ -75,54 +95,79 @@ templ collectionPage(d collectionFormData) {
 	}
 }
 
-// memberPanel lists who can change a collection, and adds someone else.
+// memberPanel lists who's in a collection. Editors can change that.
 templ memberPanel(d collectionFormData) {
 	<section class="panel">
 		@panelHeader("Members", "", "")
-		for _, u := range d.Members {
-			<div class="result wish-row">
-				<div>
-					{ u.DisplayName() }
-					if u.ID == d.Viewer {
-						<span class="muted">(you)</span>
-					}
-					if u.Identifier() != u.DisplayName() {
-						<div class="muted">{ u.Identifier() }</div>
-					}
-				</div>
-				if len(d.Members) > 1 {
-					<a class="button" href={ templ.SafeURL(memberPath(d.ID, u.ID)) }>
-						if u.ID == d.Viewer {
-							Leave
-						} else {
-							Remove<span class="sr-only">{ ": " + u.DisplayName() }</span>
-						}
-					</a>
+		for _, m := range d.Members {
+			@memberRow(d, m)
+		}
+		if d.CanEdit {
+			@addMemberForm(d)
+		}
+	</section>
+}
+
+templ memberRow(d collectionFormData, m catalog.Member) {
+	<div class="result tool-row">
+		<div>
+			{ m.DisplayName() }
+			if m.ID == d.Viewer {
+				<span class="muted">(you)</span>
+			}
+			<div class="summary">
+				{ roleLabel(m.Role) }
+				if m.Identifier() != m.DisplayName() {
+					{ "· " + m.Identifier() }
+				}
+			</div>
+		</div>
+		if d.canRemove(m) {
+			<div class="inline-actions">
+				if m.ID == d.Viewer {
+					<a class="button" href={ templ.SafeURL(memberPath(d.ID, m.ID)) }>Leave</a>
+				} else {
+					{{ role, button := otherRole(m) }}
+					<form method="post" action={ templ.SafeURL(collectionPath(d.ID, "/members")) }>
+						<input type="hidden" name="user" value={ idText(m.ID) }/>
+						<button type="submit" name="role" value={ string(role) }>{ button }<span class="sr-only">{ ": " + m.DisplayName() }</span></button>
+					</form>
+					<a class="button" href={ templ.SafeURL(memberPath(d.ID, m.ID)) }>Remove<span class="sr-only">{ ": " + m.DisplayName() }</span></a>
 				}
 			</div>
 		}
-		<div class="result">
-			if len(d.Others) > 0 {
-				<form method="post" action={ templ.SafeURL(collectionPath(d.ID, "/members")) }>
-					<div class="field">
-						<label for="add-member">Add a member</label>
-						<div class="lookup-row">
-							<select id="add-member" name="user" required>
-								<option value="">Choose someone</option>
-								for _, u := range d.Others {
-									<option value={ idText(u.ID) }>{ personOption(u) }</option>
-								}
-							</select>
-							<button type="submit">Add</button>
-						</div>
-						@ui.FieldError(d.Errors["user"])
+	</div>
+}
+
+// addMemberForm adds someone who has signed in.
+templ addMemberForm(d collectionFormData) {
+	<div class="result">
+		if len(d.Others) > 0 {
+			<form method="post" action={ templ.SafeURL(collectionPath(d.ID, "/members")) }>
+				<div class="field">
+					<label for="add-member">Add a member</label>
+					<div class="lookup-row">
+						<select id="add-member" name="user" required>
+							<option value="">Choose someone</option>
+							for _, u := range d.Others {
+								<option value={ idText(u.ID) }>{ personOption(u) }</option>
+							}
+						</select>
+						<select name="role" aria-label="Role" class="role">
+							<option value={ string(catalog.Viewer) }>Viewer</option>
+							<option value={ string(catalog.Editor) }>Editor</option>
+						</select>
+						<button type="submit">Add</button>
 					</div>
-				</form>
-			} else {
-				@ui.FieldError(d.Errors["user"])
-				<div>There's nobody else to add yet.</div>
-			}
-			<p class="muted hint">Only members can see this collection, and they can change everything in it. Someone new has to sign in once before you can add them.</p>
-		</div>
-	</section>
+					@ui.FieldError(d.Errors["user"])
+					@ui.FieldError(d.Errors["role"])
+				</div>
+			</form>
+		} else {
+			@ui.FieldError(d.Errors["user"])
+			@ui.FieldError(d.Errors["role"])
+			<div>There's nobody else to add yet.</div>
+		}
+		<p class="muted hint">Only members can see this collection. Viewers can look, and editors can change everything, including who's in it. Someone new has to sign in once before you can add them.</p>
+	</div>
 }

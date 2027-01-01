@@ -24,20 +24,37 @@ type viewer struct {
 	Collections []catalog.Collection // every visible one, by name
 }
 
-// mine lists the collections they're a member of.
+// mine lists the collections they can change.
 func (v viewer) mine() []catalog.Collection {
 	var out []catalog.Collection
 	for _, c := range v.Collections {
-		if c.Member {
+		if c.CanEdit {
 			out = append(out, c)
 		}
 	}
 	return out
 }
 
-// member finds one of their own collections.
-func (v viewer) member(id int64) (catalog.Collection, bool) {
-	for _, c := range v.mine() {
+// shared lists the collections they can only look at.
+func (v viewer) shared() []catalog.Collection {
+	var out []catalog.Collection
+	for _, c := range v.Collections {
+		if !c.CanEdit {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// editable finds one of the collections they can change.
+func (v viewer) editable(id int64) (catalog.Collection, bool) {
+	c, ok := v.visible(id)
+	return c, ok && c.CanEdit
+}
+
+// visible finds one of the collections they're in.
+func (v viewer) visible(id int64) (catalog.Collection, bool) {
+	for _, c := range v.Collections {
 		if c.ID == id {
 			return c, true
 		}

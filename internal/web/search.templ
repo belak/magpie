@@ -34,8 +34,17 @@ templ searchPage(form searchForm, res searchResult, saved *receipt, expired bool
 					<span>Collection</span>
 					<select name="collection">
 						<option value="">All collections</option>
-						for _, c := range form.Collections {
-							<option value={ idText(c.ID) } selected?={ idText(c.ID) == form.Collection }>{ c.Label }</option>
+						if len(form.Shared) == 0 {
+							@collectionOptions(form.Mine, form.Collection)
+						} else {
+							if len(form.Mine) > 0 {
+								<optgroup label="Yours">
+									@collectionOptions(form.Mine, form.Collection)
+								</optgroup>
+							}
+							<optgroup label="View only">
+								@collectionOptions(form.Shared, form.Collection)
+							</optgroup>
 						}
 					</select>
 				</label>
@@ -59,6 +68,12 @@ templ searchPage(form searchForm, res searchResult, saved *receipt, expired bool
 	<div id="results">
 		@searchResults(res, false)
 	</div>
+}
+
+templ collectionOptions(collections []catalog.Collection, current string) {
+	for _, c := range collections {
+		<option value={ idText(c.ID) } selected?={ idText(c.ID) == current }>{ c.Label }</option>
+	}
 }
 
 // countRegion is where announceCount puts its text. Screen readers only

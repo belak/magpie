@@ -96,20 +96,22 @@ func TestAdminCollections(t *testing.T) {
 		"1\t\"Alex\"\t\"Alex@example.com\"\t\"sub-Alex\"\n"+
 		"2\t\"Sam\"\t\"Sam@example.com\"\t\"sub-Sam\"\n", mustAdmin(t, "users", path))
 
-	const header = "COLLECTION_ID\tNAME\tKIND\tMEMBERS\n"
+	const header = "COLLECTION_ID\tNAME\tKIND\tEDITORS\tVIEWERS\n"
 	assert.Equal(t, header, mustAdmin(t, "collections", path))
 	assert.Equal(t, "1\t\"Movies\"\n", mustAdmin(t, "create-collection", path, "Movies", "movie"))
 	assert.Equal(t, "2\t\"Gadgets\"\n", mustAdmin(t, "create-collection", path, "Gadgets", "other"))
-	list := func(movies string) string { return header + "2\t\"Gadgets\"\tother\t-\n" + "1\t" + movies + "\n" }
-	assert.Equal(t, list("\"Movies\"\tmovie\t-"), mustAdmin(t, "collections", path))
+	list := func(movies string) string { return header + "2\t\"Gadgets\"\tother\t-\t-\n" + "1\t" + movies + "\n" }
+	assert.Equal(t, list("\"Movies\"\tmovie\t-\t-"), mustAdmin(t, "collections", path))
 
 	assert.Equal(t, "", mustAdmin(t, "rename-collection", path, "1", "Our Movies"))
-	assert.Equal(t, list("\"Our Movies\"\tmovie\t-"), mustAdmin(t, "collections", path))
+	assert.Equal(t, list("\"Our Movies\"\tmovie\t-\t-"), mustAdmin(t, "collections", path))
 	assert.Equal(t, "", mustAdmin(t, "add-member", path, "1", "2"))
 	assert.Equal(t, "", mustAdmin(t, "add-member", path, "1", "1"))
-	assert.Equal(t, list("\"Our Movies\"\tmovie\t1,2"), mustAdmin(t, "collections", path))
+	assert.Equal(t, list("\"Our Movies\"\tmovie\t1,2\t-"), mustAdmin(t, "collections", path))
+	assert.Equal(t, "", mustAdmin(t, "add-viewer", path, "1", "1"))
+	assert.Equal(t, list("\"Our Movies\"\tmovie\t2\t1"), mustAdmin(t, "collections", path))
 	assert.Equal(t, "", mustAdmin(t, "remove-member", path, "1", "1"))
-	final := list("\"Our Movies\"\tmovie\t2")
+	final := list("\"Our Movies\"\tmovie\t2\t-")
 	assert.Equal(t, final, mustAdmin(t, "collections", path))
 
 	assertRefused(t, []badCommand{
@@ -122,6 +124,7 @@ func TestAdminCollections(t *testing.T) {
 		{[]string{"add-member", path, "9", "1"}, "unknown collection"},
 		{[]string{"add-member", path, "1", "alex@example.com"}, "invalid user ID"},
 		{[]string{"add-member", path, "1", "9"}, "unknown user"},
+		{[]string{"add-viewer", path, "1", "9"}, "unknown user"},
 		{[]string{"remove-member", path, "x", "2"}, "invalid collection ID"},
 		{[]string{"remove-member", path, "9", "2"}, "unknown collection"},
 		{[]string{"remove-member", path, "1", "x"}, "invalid user ID"},

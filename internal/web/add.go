@@ -39,10 +39,10 @@ func (d itemFormData) provisional() catalog.Item {
 }
 
 // addForm starts a new title in a collection. ok is false unless the viewer
-// is a member of it.
+// can edit it.
 func (s *server) addForm(r *http.Request, collectionID int64) (itemFormData, bool) {
 	v := viewerFrom(r.Context())
-	collection, ok := v.member(collectionID)
+	collection, ok := v.editable(collectionID)
 	if !ok {
 		return itemFormData{}, false
 	}

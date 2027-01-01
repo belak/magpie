@@ -13,8 +13,9 @@ one identical to an entry you already have changes nothing.
 
 Every item belongs to a **collection**, which holds one kind of thing:
 movies, TV, music, or other. A collection is private: only its members can
-see it, or add, edit, or delete what's in it. The same movie can be in two
-collections, and each has its own details, copies, and wishes.
+see it. **Editors** can add, edit, or delete what's in it, and **viewers**
+can only look. The same movie can be in two collections, and each has its own
+details, copies, and wishes.
 
 Adding a copy, on the site or with `magpie admin import`, takes matching
 wishes for that item off the wishlist: ones for that format or any format,
@@ -125,12 +126,15 @@ magpie serve --db /var/lib/magpie/magpie.db
 ### Collections
 
 **Collections**, under **Tools**, lists the ones you're a member of. Whoever
-creates a collection is its first member, and any member can rename it. An
+creates a collection is its first editor, and any editor can rename it. An
 empty one can also be deleted or changed to another kind.
 
-Any member can add or remove others from a collection's **Edit** page. All
-members are equal, so whoever you add can see it, and change what's in it and
-who its members are. The last member can't leave.
+Editors add and remove people on a collection's **Edit** page, and switch
+them between viewer and editor. Editors are all equal, so another one can
+also remove you. Anyone can leave, except the last editor.
+
+Collections you can only view are on the home page with yours, and their
+wishes are below yours on the **Wishlist** page. The tools leave them out.
 
 Someone has to sign in once before they can be added. Anyone the proxy lets
 in can sign in, create collections, and see the name and email of everyone
@@ -138,7 +142,7 @@ else who has, so limit who can sign in there.
 
 Two collections can have the same name, but you can't give one the name of
 another you're in. If someone adds you to a second "Movies", each shows who
-else is in it, like "Movies (Dan)".
+can edit it: "Movies (you)" and "Movies (Dan)".
 
 Operators can also manage any collection from the command line. Run these
 commands locally on the host with the database, as the same user as the
@@ -158,11 +162,12 @@ people by email or subject, since a name may not be verified. A
 collection's kind is `movie`, `tv`, `music`, or `other`. A collection made
 here starts with no members.
 
-To let user `5` see and change collection `4`, or stop them, even if
-they're the last member:
+To make user `5` an editor of collection `4`, make them a viewer, or take
+them out, even if they're the last editor:
 
 ```sh
 magpie admin add-member /var/lib/magpie/magpie.db 4 5
+magpie admin add-viewer /var/lib/magpie/magpie.db 4 5
 magpie admin remove-member /var/lib/magpie/magpie.db 4 5
 ```
 

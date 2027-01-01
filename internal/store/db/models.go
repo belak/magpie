@@ -18,6 +18,7 @@ type Collection struct {
 type CollectionMember struct {
 	CollectionID int64
 	UserID       int64
+	Role         string
 }
 
 type Copy struct {

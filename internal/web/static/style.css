@@ -597,6 +597,11 @@ td.editor-cell {
   margin-top: 0;
 }
 
+.lookup-row .role {
+  flex: none;
+  width: auto;
+}
+
 label + .lookup-row {
   margin-top: 0.2rem;
 }

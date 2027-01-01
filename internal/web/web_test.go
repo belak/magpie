@@ -71,7 +71,7 @@ func addCollections(t *testing.T, svc *catalog.Service, subject string) map[stri
 	return cols
 }
 
-// addCollection adds a collection with one member.
+// addCollection adds a collection with one editor.
 func addCollection(t *testing.T, svc *catalog.Service, name, kind, subject string) catalog.Collection {
 	t.Helper()
 	c, err := svc.CreateCollection(t.Context(), name, kind)
@@ -82,9 +82,14 @@ func addCollection(t *testing.T, svc *catalog.Service, name, kind, subject strin
 
 func addMember(t *testing.T, svc *catalog.Service, collectionID int64, subject string) {
 	t.Helper()
+	setMember(t, svc, collectionID, subject, catalog.Editor)
+}
+
+func setMember(t *testing.T, svc *catalog.Service, collectionID int64, subject string, role catalog.Role) {
+	t.Helper()
 	u, err := svc.EnsureUser(t.Context(), subject, "", "")
 	assert.NoError(t, err)
-	assert.NoError(t, svc.AddMember(t.Context(), collectionID, u.ID))
+	assert.NoError(t, svc.SetMember(t.Context(), collectionID, u.ID, role))
 }
 
 func do(srv http.Handler, req *http.Request, subject string) *httptest.ResponseRecorder {
