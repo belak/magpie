@@ -2,8 +2,9 @@
 
 Or: Speak, Friend, and Enter Valid JSON
 
-Status: on hold until [collections](2026-12-31-collections-design.md) are in use, then to be
-revised to match. Don't build from this yet.
+Status: shelved on 2026-12-31. The [roadmap](../plans/2026-12-30-api-and-spa-roadmap.md)
+says why. This still describes households, which
+[collections](2026-12-31-collections-design.md) replaced.
 
 This is the JSON API behind magpie's new frontend, described in
 [the frontend design](2026-12-29-api-and-spa-design.md). It has to cover

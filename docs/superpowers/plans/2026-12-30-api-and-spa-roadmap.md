@@ -2,8 +2,19 @@
 
 Or: Previously, on Magpie
 
-Status: on hold until [collections](../specs/2026-12-31-collections-design.md) are in use, then to be
-revised to match. Don't build from this yet.
+Status: shelved on 2026-12-31. Don't build from this.
+
+- Nothing but the browser needs an API yet. A command-line client would, but
+  how it signs in through oauth2-proxy isn't worked out.
+- Collections removed the best example of something htmx would struggle with:
+  searching TMDB and MusicBrainz together. Adding now starts from a
+  collection, which has one kind and so one provider.
+- [Cleaning up the catalog's interface](2026-12-31-catalog-workflows.md) comes
+  first. It's useful either way, and covers most of milestone 1.
+
+Pick this up again when a second client is really wanted. The milestones are
+up to date with [collections](../specs/2026-12-31-collections-design.md), but
+the two designs below aren't.
 
 This is the starting point for anyone, person or agent, picking up the move
 from templ pages to a JSON API and a SvelteKit frontend. It says what's
@@ -15,13 +26,16 @@ Read these first:
    stack, and how it's built and served.
 2. [API v0 design](../specs/2026-12-30-api-v0-design.md): every endpoint and
    shape.
-3. `docs/style.md`: how magpie looks and reads.
+3. [Collections design](../specs/2026-12-31-collections-design.md): who owns
+   what, and who can change it. Where it disagrees with the first two, it's
+   right.
+4. `docs/style.md`: how magpie looks and reads.
 
 ## Status
 
 | # | Milestone | Needs | Status |
 | --- | --- | --- | --- |
-| 0 | [Design review](#0-design-review) | - | On hold for collections |
+| 0 | [Design review](#0-design-review) | - | Shelved |
 | 1 | [Shared rules](#1-shared-rules) | 0 | Not started |
 | 2 | [API](#2-api) | 1 | Not started |
 | 3 | [Frontend foundation](#3-frontend-foundation) | 2 | Not started |
@@ -51,8 +65,9 @@ say what's finished, what isn't, and what to do next.
 
 ### Rules for every milestone
 
-- **Port, don't improve.** Match what magpie does today, including wording.
-  Put ideas under [Later](#later).
+- **Port, don't improve.** Match what magpie does today, collections
+  included, down to the wording. Put ideas under [Later](#later), which is
+  also where the screens that collections left for the new frontend are.
 - **The API design is reviewed.** If it's wrong or missing something, stop
   and ask Kaleb. Once he agrees, change the document and the code together.
 - **`types.ts` and the Go structs change in the same commit.** Nothing
@@ -63,15 +78,44 @@ say what's finished, what isn't, and what to do next.
 
 ## 0. Design review
 
-Kaleb reviews the API design, starting with its "Decisions to review", and
-the frontend design.
+**Decide whether to build the new frontend.** If other clients are real, it
+makes sense for the web app to use the same API. If not, keep the templ pages.
+Work out how a command-line client signs in first, since that affects
+milestones 1 and 2.
 
-**Done when** Kaleb approves both, and both documents say so in their status
-line.
+**Revise the API design for collections.** Errors, lookups, and saves that
+are safe to retry carry over. These don't:
+
+- `Household` becomes a `Collection` with an ID, name, kind, and whether the
+  signed-in user is a member. `GET /households` becomes `GET /collections`,
+  and `GET /me` loses its household.
+- `Item` gains `collection_id`. `Copy` and `Wish` lose `household_id`.
+- `holdings` was a list by household. An item now has one owner, so it
+  becomes one summary of what's owned and wanted.
+- `GET /items` takes a list of collections in place of `kind` and
+  `household`, plus a way to ask for yours or everyone's.
+- A new title names its collection, not its kind. Lookups, the starting
+  format, and the possible duplicate check look in one collection.
+- The wishlist and tools cover the collections you're a member of. The
+  wishlist and Rip Needed filter by collection.
+- Collections can be created, renamed, and deleted. The kind can change while
+  a collection is empty.
+- Changing anything in a collection you're not a member of is a 404. Undo
+  works only for the person who saved.
+
+**Revise the frontend design** to match, if it's going ahead.
+
+**Done when** Kaleb has decided on the frontend and approved the designs that
+are still needed, their status lines say so, and milestones that no longer
+apply are gone from this page.
 
 **Notes:**
 
 ## 1. Shared rules
+
+Most of this is now the
+[catalog workflows plan](2026-12-31-catalog-workflows.md). If that's done,
+only `internal/identity` and rendering notes are left.
 
 Move rules that the API will need out of `internal/web`, so both use one
 copy. The pages don't change.
@@ -81,9 +125,13 @@ copy. The pages don't change.
   the catalog already.
 - Also to `internal/catalog`: turning a format, note, and list of seasons
   into copies or wishes, including one wish for a whole show.
-- To `internal/identity`: reading the proxy headers and finding the user's
-  household.
-- Rendering notes to HTML, to somewhere both can import.
+- To `internal/identity`: reading the proxy headers, and loading the user
+  with the collections they can see and which of those they're in.
+- Rendering notes to HTML (`internal/web/markdown.go`), to somewhere both can
+  import.
+
+Access is already in the right place. `catalog.Service.For(userID)` limits
+what a user sees and changes, so the API needs no checks of its own.
 
 Wording that only pages use stays in `internal/web`. Building a match's
 details relies on form parsers in the kind packages, which the spreadsheet
@@ -107,8 +155,9 @@ beside the templ pages.
 
 **Done when**
 
-- Every endpoint has tests for its exact JSON, its errors, and using another
-  household's copies and wishes.
+- Every endpoint has tests for its exact JSON and its errors.
+- Every write is tried by someone who isn't a member of the collection, and
+  gets a 404.
 - Sending the same save twice, including at the same moment, saves once.
 - Every list is `[]` when empty, checked in tests.
 - `curl` against `just run` works for a search, a save, and an undo.
@@ -201,10 +250,11 @@ preBuild = "cp -r ${frontend}/. web/build/";
 
 ## 4. Port home and items
 
-- `/`: search, filters, results, "Show more", hidden matches, and adding the
-  search text. The notice after saving comes in milestone 5.
-- `/items/{id}`: details, notes, and the copies and wishlist tables with
-  their inline forms.
+- `/`: search, the Collection and Show filters, results, "Show more", hidden
+  matches, and adding the search text to one of your collections. The notice
+  after saving comes in milestone 5.
+- `/items/{id}`: details, notes, its collection, and the copies and wishlist
+  tables with their inline forms.
 - `/items/{id}/edit` and the three pages that confirm a delete.
 
 Watch for these, which are easy to lose:
@@ -216,16 +266,20 @@ Watch for these, which are easy to lose:
 - Focus moves to a form when it opens and back to what opened it. A row
   stays where it was on screen.
 - Result counts are announced to screen readers.
+- Someone who isn't a member sees an item without Add, Edit, or Delete.
+- Someone in no collections starts on everyone's items, not an empty page.
 
 **Done when** each page has been compared with the old one at phone and
-desktop sizes, in light and dark, for a movie, a show, an album, and an
-Other item, and any differences are listed in the notes.
+desktop sizes, in light and dark, for a movie, a show, an album, an Other
+item, and an item in someone else's collection, and any differences are
+listed in the notes.
 
 **Notes:**
 
 ## 5. Port adding and the wishlist
 
-- `/items/new`: matches for one kind at a time, as today.
+- `/items/new`: matches for one collection at a time, and the page that asks
+  which collection when it isn't clear.
 - `/items/new/setup`: format, seasons, and details for new and existing
   titles, saving, and the possible duplicate prompt.
 - The confirmations on the home page and season grid, with undo and "Keep on
@@ -234,6 +288,9 @@ Other item, and any differences are listed in the notes.
 
 Watch for these:
 
+- Adding never guesses a collection. It's the one you were filtering by, your
+  only one, or the one you pick. Someone with none is offered a new one.
+- Switching collection keeps only the title.
 - Season shortcuts: All, Missing, and Range, which takes two taps.
 - A show stays on the season grid after saving. Everything else goes home.
 - Undo returns to the form with everything still filled in, and so does
@@ -249,10 +306,12 @@ connection drops.
 
 ## 6. Port the tools
 
-`/tools`, `/rip-needed`, `/upgrades`, `/missing-seasons`, and `/duplicates`.
+`/tools`, `/rip-needed`, `/upgrades`, `/missing-seasons`, `/duplicates`, and
+`/collections` with its pages to create, edit, and delete one.
 
 A row that was acted on stays in place, with its result and Undo, until you
-leave the page. This can be done at the same time as milestone 5.
+leave the page. A collection with items can't be deleted or change its kind.
+This can be done at the same time as milestone 5.
 
 **Done when** the comparison from milestone 4 is done for these pages,
 including acting on a row, undoing it, and an upgrade that someone else
@@ -285,9 +344,13 @@ documents, and Kaleb has used the new version on his phone.
 
 Not part of the port. Each gets its own design.
 
-- **Combined search.** One box that asks the catalog, TMDB, and MusicBrainz
-  together. Each group loads, fails, and retries on its own. This is the
-  first thing to do after the switch.
+- **Matches under search results.** When one collection is chosen, list its
+  provider's matches below your own titles.
+- **Collections, continued.** The collections design left these for the new
+  frontend, so they aren't built twice: sharing a collection from the site, a
+  first page for new users with one-tap starter collections, showing the same
+  title from several collections as one result, picking several collections
+  in the filter, and collections only their members can see.
 - **Command-line client.** It can import the Go structs in `internal/api`.
   How it signs in through oauth2-proxy is an open question.
 - **Shared CSS and components.** Split `style.css` into variables, base

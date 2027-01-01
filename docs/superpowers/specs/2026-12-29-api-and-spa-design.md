@@ -2,8 +2,9 @@
 
 Or: The Magpie Formerly Known as Server-Rendered
 
-Status: on hold until [collections](2026-12-31-collections-design.md) are in use, then to be
-revised to match. Don't build from this yet.
+Status: shelved on 2026-12-31. The [roadmap](../plans/2026-12-30-api-and-spa-roadmap.md)
+says why. This still describes households, which
+[collections](2026-12-31-collections-design.md) replaced.
 
 This covers why and how magpie moves from server-rendered pages to a JSON
 API and a single-page app. Two documents go with it:
