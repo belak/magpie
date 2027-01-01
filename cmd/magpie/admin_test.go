@@ -2,12 +2,9 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -15,6 +12,7 @@ import (
 
 	"github.com/belak/magpie/internal/catalog"
 	"github.com/belak/magpie/internal/kind/movie"
+	"github.com/belak/magpie/internal/kind/tv"
 	"github.com/belak/magpie/internal/store"
 )
 
@@ -31,135 +29,11 @@ func runAdmin(t *testing.T, args ...string) (string, error) {
 	return out.String(), err
 }
 
-func TestAdminHouseholdMembership(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "magpie.db")
-	ctx := t.Context()
-	database, err := store.Open(ctx, path)
-	assert.NoError(t, err)
-	t.Cleanup(func() { _ = database.Close() })
-	svc := catalog.NewService(database, nil)
-	u, err := svc.EnsureUser(ctx, "sub-alex", "alex@example.com", "Alex")
-	assert.NoError(t, err)
-	uid := strconv.FormatInt(u.ID, 10)
-
-	out, err := runAdmin(t, "users", path)
-	assert.NoError(t, err)
-	assert.Contains(t, out, uid+"\tpending\t\"Alex\"\t\"alex@example.com\"\t\"sub-alex\"")
-	for _, name := range []string{"North Shelf", "South Shelf"} {
-		out, err := runAdmin(t, "create-household", path, name)
-		assert.NoError(t, err)
-		assert.Contains(t, out, fmt.Sprintf("\t%q\n", name))
-	}
-	houses, err := svc.Households(ctx)
-	assert.NoError(t, err)
-	assert.Equal(t, 2, len(houses))
-	north := strconv.FormatInt(houses[0].ID, 10)
-	south := strconv.FormatInt(houses[1].ID, 10)
-
-	out, err = runAdmin(t, "households", path)
-	assert.NoError(t, err)
-	assert.Equal(t, north+"\t\"North Shelf\"\n"+south+"\t\"South Shelf\"\n", out)
-	for _, hid := range []string{north, south} {
-		_, err = runAdmin(t, "assign", path, uid, hid)
-		assert.NoError(t, err)
-		out, err = runAdmin(t, "users", path)
-		assert.NoError(t, err)
-		assert.Contains(t, out, uid+"\t"+hid+"\t")
-	}
-
-	invalid := []struct{ user, household, message string }{
-		{"alex@example.com", north, "invalid user ID"},
-		{"999", north, "unknown user"},
-		{uid, "0", "invalid household ID"},
-		{uid, "999", "unknown household"},
-	}
-	for _, tt := range invalid {
-		t.Run(tt.message, func(t *testing.T) {
-			_, err := runAdmin(t, "assign", path, tt.user, tt.household)
-			assert.Error(t, err)
-			assert.Contains(t, err.Error(), tt.message)
-		})
-	}
-	users, err := svc.Users(ctx)
-	assert.NoError(t, err)
-	assert.Equal(t, 1, len(users))
-	assert.Equal(t, &houses[1].ID, users[0].HouseholdID)
-}
-
-func TestAdminCatalogMaintenance(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "magpie.db")
-	ctx := t.Context()
-	database, err := store.Open(ctx, path)
-	assert.NoError(t, err)
-	t.Cleanup(func() { _ = database.Close() })
-	svc := catalog.NewService(database, catalog.NewRegistry(movie.New()))
-	north, err := svc.CreateHousehold(ctx, "North Shelf")
-	assert.NoError(t, err)
-	south, err := svc.CreateHousehold(ctx, "South Shelf")
-	assert.NoError(t, err)
-	item, err := svc.CreateItem(ctx, catalog.ItemInput{Kind: "movie", Title: "The Firm"},
-		[]catalog.CopyInput{{
-			HouseholdID: north.ID, Format: "DVD", Notes: "Box set",
-			Details: json.RawMessage(`{"ripped":true}`),
-		}}, []catalog.WantInput{{HouseholdID: north.ID}, {HouseholdID: south.ID}})
-	assert.NoError(t, err)
-	before, err := svc.GetItem(ctx, item.ID)
-	assert.NoError(t, err)
-	copy := before.Copies[0]
-	cid := strconv.FormatInt(copy.ID, 10)
-	sid := strconv.FormatInt(south.ID, 10)
-
-	owned := func(household catalog.Household) []catalog.ItemView {
-		t.Helper()
-		items, err := svc.Search(ctx, catalog.SearchQuery{
-			HouseholdID: household.ID, Show: catalog.ShowOwned,
-		})
-		assert.NoError(t, err)
-		return items
-	}
-	assert.Equal(t, 1, len(owned(north)))
-	assert.Equal(t, 0, len(owned(south)))
-	_, err = runAdmin(t, "transfer-copy", path, "999", sid)
-	assert.IsError(t, err, catalog.ErrNotFound)
-	_, err = runAdmin(t, "transfer-copy", path, cid, "999")
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "unknown household")
-	_, err = runAdmin(t, "transfer-copy", path, cid, sid)
-	assert.NoError(t, err)
-
-	copy.HouseholdID = south.ID
-	after, err := svc.GetCopy(ctx, copy.ID)
-	assert.NoError(t, err)
-	assert.Equal(t, copy, after)
-	assert.Equal(t, 0, len(owned(north)))
-	assert.Equal(t, 1, len(owned(south)))
-
-	itemID := strconv.FormatInt(item.ID, 10)
-	for _, confirmation := range [][]string{nil, {"yes"}} {
-		_, err := runAdmin(t, append([]string{"delete-item", path, itemID}, confirmation...)...)
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "DELETE")
-		_, err = svc.GetItem(ctx, item.ID)
-		assert.NoError(t, err)
-	}
-	_, err = runAdmin(t, "delete-item", path, itemID, "DELETE")
-	assert.NoError(t, err)
-	_, err = svc.GetItem(ctx, item.ID)
-	assert.IsError(t, err, catalog.ErrNotFound)
-	_, err = svc.GetCopy(ctx, copy.ID)
-	assert.IsError(t, err, catalog.ErrNotFound)
-	for _, wish := range before.Wants {
-		_, err = svc.GetWant(ctx, wish.ID)
-		assert.IsError(t, err, catalog.ErrNotFound)
-	}
-	assert.Equal(t, 0, len(owned(south)))
-}
-
 func TestAdminRequiresExistingDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "typo.db")
 	for _, args := range [][]string{
 		{"users", path},
-		{"create-household", path, "North Shelf"},
+		{"create-collection", path, "Movies", "movie"},
 	} {
 		_, err := runAdmin(t, args...)
 		assert.Error(t, err)
@@ -179,77 +53,149 @@ func TestAdminRequiresDatabasePath(t *testing.T) {
 	assert.True(t, os.IsNotExist(err))
 }
 
-func TestAdminMergeAndSplitHouseholds(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "magpie.db")
-	ctx := t.Context()
-	database, err := store.Open(ctx, path)
+// adminDB is a database with Alex and Sam, users 1 and 2.
+func adminDB(t *testing.T) (path string, svc *catalog.Service) {
+	t.Helper()
+	path = filepath.Join(t.TempDir(), "magpie.db")
+	database, err := store.Open(t.Context(), path)
 	assert.NoError(t, err)
 	t.Cleanup(func() { _ = database.Close() })
-	svc := catalog.NewService(database, catalog.NewRegistry(movie.New()))
-	var users []catalog.User
-	var ids []string
+	svc = catalog.NewService(database, catalog.NewRegistry(movie.New(), tv.New()))
 	for _, name := range []string{"Alex", "Sam"} {
-		u, err := svc.EnsureUser(ctx, "sub-"+name, "", name)
-		assert.NoError(t, err)
-		h, err := svc.EnsureHousehold(ctx, u.ID)
-		assert.NoError(t, err)
-		users, ids = append(users, u), append(ids, strconv.FormatInt(h.ID, 10))
-		_, err = svc.CreateItem(ctx, catalog.ItemInput{Kind: "movie", Title: name + " movie"},
-			[]catalog.CopyInput{{HouseholdID: h.ID, Format: "DVD"}}, []catalog.WantInput{{HouseholdID: h.ID}})
+		_, err := svc.EnsureUser(t.Context(), "sub-"+name, name+"@example.com", name)
 		assert.NoError(t, err)
 	}
-	alex, sam := ids[0], ids[1]
+	return path, svc
+}
 
-	for _, args := range [][]string{{alex, alex, "MERGE"}, {sam, "999", "MERGE"}, {"999", alex, "MERGE"}, {sam, alex, "yes"}, {sam, alex}} {
-		_, err := runAdmin(t, append([]string{"merge-households", path}, args...)...)
-		assert.Error(t, err)
+// mustAdmin runs a command that should work.
+func mustAdmin(t *testing.T, args ...string) string {
+	t.Helper()
+	out, err := runAdmin(t, args...)
+	assert.NoError(t, err, "%v", args)
+	return out
+}
+
+type badCommand struct {
+	args    []string
+	message string
+}
+
+func assertRefused(t *testing.T, tests []badCommand) {
+	t.Helper()
+	for _, tt := range tests {
+		_, err := runAdmin(t, tt.args...)
+		assert.Error(t, err, "%v", tt.args)
+		assert.Contains(t, err.Error(), tt.message, "%v", tt.args)
 	}
-	houses, err := svc.Households(ctx)
-	assert.NoError(t, err)
-	assert.Equal(t, 2, len(houses))
+}
 
-	_, err = runAdmin(t, "merge-households", path, sam, alex, "MERGE")
+func TestAdminCollections(t *testing.T) {
+	path, _ := adminDB(t)
+	assert.Equal(t, "USER_ID\tNAME\tEMAIL\tSUBJECT\n"+
+		"1\t\"Alex\"\t\"Alex@example.com\"\t\"sub-Alex\"\n"+
+		"2\t\"Sam\"\t\"Sam@example.com\"\t\"sub-Sam\"\n", mustAdmin(t, "users", path))
+
+	const header = "COLLECTION_ID\tNAME\tKIND\tMEMBERS\n"
+	assert.Equal(t, header, mustAdmin(t, "collections", path))
+	assert.Equal(t, "1\t\"Movies\"\n", mustAdmin(t, "create-collection", path, "Movies", "movie"))
+	assert.Equal(t, "2\t\"Gadgets\"\n", mustAdmin(t, "create-collection", path, "Gadgets", "other"))
+	list := func(movies string) string { return header + "2\t\"Gadgets\"\tother\t-\n" + "1\t" + movies + "\n" }
+	assert.Equal(t, list("\"Movies\"\tmovie\t-"), mustAdmin(t, "collections", path))
+
+	assert.Equal(t, "", mustAdmin(t, "rename-collection", path, "1", "Our Movies"))
+	assert.Equal(t, list("\"Our Movies\"\tmovie\t-"), mustAdmin(t, "collections", path))
+	assert.Equal(t, "", mustAdmin(t, "add-member", path, "1", "2"))
+	assert.Equal(t, "", mustAdmin(t, "add-member", path, "1", "1"))
+	assert.Equal(t, list("\"Our Movies\"\tmovie\t1,2"), mustAdmin(t, "collections", path))
+	assert.Equal(t, "", mustAdmin(t, "remove-member", path, "1", "1"))
+	final := list("\"Our Movies\"\tmovie\t2")
+	assert.Equal(t, final, mustAdmin(t, "collections", path))
+
+	assertRefused(t, []badCommand{
+		{[]string{"create-collection", path, "our movies", "movie"}, "taken"},
+		{[]string{"create-collection", path, "Books", "book"}, "kind"},
+		{[]string{"create-collection", path, "Books"}, "usage: magpie admin create-collection"},
+		{[]string{"rename-collection", path, "x", "Films"}, "invalid collection ID"},
+		{[]string{"rename-collection", path, "9", "Films"}, "unknown collection"},
+		{[]string{"rename-collection", path, "1", "gadgets"}, "taken"},
+		{[]string{"add-member", path, "0", "1"}, "invalid collection ID"},
+		{[]string{"add-member", path, "9", "1"}, "unknown collection"},
+		{[]string{"add-member", path, "1", "alex@example.com"}, "invalid user ID"},
+		{[]string{"add-member", path, "1", "9"}, "unknown user"},
+		{[]string{"remove-member", path, "x", "2"}, "invalid collection ID"},
+		{[]string{"remove-member", path, "9", "2"}, "unknown collection"},
+		{[]string{"remove-member", path, "1", "x"}, "invalid user ID"},
+		{[]string{"remove-member", path, "1", "1"}, "isn't a member"},
+		{[]string{"collection", path, "x"}, "invalid collection ID"},
+		{[]string{"collection", path, "9"}, "collection 9"},
+	})
+	assert.Equal(t, final, mustAdmin(t, "collections", path))
+}
+
+func TestAdminMoveItems(t *testing.T) {
+	path, svc := adminDB(t)
+	for _, c := range [][]string{{"Movies", "movie"}, {"VeggieTales", "movie"}, {"TV", "tv"}} {
+		mustAdmin(t, "create-collection", path, c[0], c[1])
+	}
+	for _, title := range []string{"Rack, Shack & Benny", "Dave and the Giant Pickle", "Heat"} {
+		_, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: 1, Title: title},
+			[]catalog.CopyInput{{Format: "VHS"}}, []catalog.WantInput{{Format: "DVD"}})
+		assert.NoError(t, err)
+	}
+	for collection, title := range map[int64]string{3: "Columbo", 1: "Bare"} {
+		_, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: collection, Title: title}, nil, nil)
+		assert.NoError(t, err)
+	}
+	show, err := svc.Search(t.Context(), catalog.SearchQuery{Text: "Columbo"})
 	assert.NoError(t, err)
-	out, err := runAdmin(t, "households", path)
+	showID := strconv.FormatInt(show[0].Item.ID, 10)
+
+	out := mustAdmin(t, "collection", path, "1")
+	assert.Contains(t, out, "ITEM_ID\tTYPE\tID\tTITLE\tFORMAT\tDETAILS\n")
+	assert.Contains(t, out, "3\tcopy\t3\t\"Heat\"\t\"VHS\"\t")
+	assert.Contains(t, out, "3\twish\t3\t\"Heat\"\t\"DVD\"\t")
+	// A title without either is listed too, so it can be moved or deleted.
+	assert.Contains(t, out, "\titem\t-\t\"Bare\"\t")
+	assert.NotContains(t, out, "Columbo")
+
+	assert.Equal(t, "2 items moved\n", mustAdmin(t, "move-items", path, "2", "1", "2"))
+	assert.Contains(t, mustAdmin(t, "collection", path, "2"), "1\tcopy\t1\t\"Rack, Shack & Benny\"")
+	assert.NotContains(t, mustAdmin(t, "collection", path, "1"), "Pickle")
+
+	// One of another kind stops them all.
+	assertRefused(t, []badCommand{
+		{[]string{"move-items", path, "2", "3", showID}, "kind"},
+		{[]string{"move-items", path, "2", "3", "99"}, "item 99"},
+		{[]string{"move-items", path, "2", "3", "x"}, "invalid item ID"},
+		{[]string{"move-items", path, "99", "3"}, "unknown collection"},
+		{[]string{"move-items", path, "x", "3"}, "invalid collection ID"},
+		{[]string{"move-items", path, "2"}, "usage: magpie admin move-items"},
+	})
+	assert.Contains(t, mustAdmin(t, "collection", path, "1"), "Heat")
+}
+
+func TestAdminDeleteItem(t *testing.T) {
+	path, svc := adminDB(t)
+	mustAdmin(t, "create-collection", path, "Movies", "movie")
+	_, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: 1, Title: "The Firm"},
+		[]catalog.CopyInput{{Format: "DVD"}}, []catalog.WantInput{{}})
 	assert.NoError(t, err)
-	assert.Equal(t, alex+"\t\"Alex\"\n", out)
-	members, err := svc.Users(ctx)
+
+	assertRefused(t, []badCommand{
+		{[]string{"delete-item", path, "1"}, "DELETE"},
+		{[]string{"delete-item", path, "1", "yes"}, "DELETE"},
+		{[]string{"delete-item", path, "x", "DELETE"}, "invalid item ID"},
+		{[]string{"delete-item", path, "9", "DELETE"}, "not found"},
+	})
+	_, err = svc.GetItem(t.Context(), 1)
 	assert.NoError(t, err)
-	assert.Equal(t, *members[0].HouseholdID, *members[1].HouseholdID)
-	out, err = runAdmin(t, "collection", path, alex)
-	assert.NoError(t, err)
-	for _, want := range []string{
-		"copy\t1\t\"Alex movie\"\t\"DVD\"", "copy\t2\t\"Sam movie\"\t\"DVD\"",
-		"wish\t1\t\"Alex movie\"", "wish\t2\t\"Sam movie\"",
+	mustAdmin(t, "delete-item", path, "1", "DELETE")
+	for _, get := range []func() error{
+		func() error { _, err := svc.GetItem(t.Context(), 1); return err },
+		func() error { _, err := svc.GetCopy(t.Context(), 1); return err },
+		func() error { _, err := svc.GetWant(t.Context(), 1); return err },
 	} {
-		assert.Contains(t, out, want)
+		assert.IsError(t, get(), catalog.ErrNotFound)
 	}
-
-	// Split Sam back out.
-	_, err = runAdmin(t, "rename-household", path, alex, "The Smiths")
-	assert.NoError(t, err)
-	out, err = runAdmin(t, "create-household", path, "Sam")
-	assert.NoError(t, err)
-	split, _, _ := strings.Cut(out, "\t")
-	for _, args := range [][]string{
-		{"assign", path, strconv.FormatInt(users[1].ID, 10), split},
-		{"transfer-copy", path, "2", split},
-		{"transfer-wish", path, "2", split},
-	} {
-		_, err := runAdmin(t, args...)
-		assert.NoError(t, err)
-	}
-	out, err = runAdmin(t, "collection", path, split)
-	assert.NoError(t, err)
-	assert.Contains(t, out, "copy\t2\t")
-	assert.Contains(t, out, "wish\t2\t")
-	out, err = runAdmin(t, "collection", path, alex)
-	assert.NoError(t, err)
-	assert.NotContains(t, out, "Sam movie")
-
-	_, err = runAdmin(t, "rename-household", path, split, "The Smiths")
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "taken")
-	_, err = runAdmin(t, "transfer-wish", path, "999", split)
-	assert.IsError(t, err, catalog.ErrNotFound)
 }

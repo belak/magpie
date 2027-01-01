@@ -41,15 +41,11 @@ func (f fakeGladiators) Movie(_ context.Context, id int) (tmdb.Movie, error) {
 
 const kaleb = "sub-kaleb"
 
-// movieServer has a movie lookup, and Kaleb in household 1.
+// movieServer has a movie lookup, and Kaleb in every collection.
 func movieServer(t *testing.T, client fakeGladiators) (http.Handler, *catalog.Service) {
 	t.Helper()
 	srv, svc := newTestServerWithLookups(t, map[string]catalog.Lookup{"movie": movie.NewLookup(client)})
-	h, err := svc.CreateHousehold(t.Context(), "Kaleb & Sereina")
-	assert.NoError(t, err)
-	u, err := svc.EnsureUser(t.Context(), kaleb, "", "")
-	assert.NoError(t, err)
-	assert.NoError(t, svc.SetUserHousehold(t.Context(), u.ID, h.ID))
+	addCollections(t, svc, kaleb)
 	return srv, svc
 }
 
@@ -88,24 +84,24 @@ func save(t *testing.T, srv http.Handler, path, button string, edit url.Values) 
 	return rec.Header().Get("Location"), form
 }
 
-const pickSequel = "/items/new/setup?kind=movie&pick=tmdb:movie/558449"
+const pickSequel = "/items/new/setup?collection=1&pick=tmdb:movie/558449"
 
 func TestMatchList(t *testing.T) {
 	srv, svc := movieServer(t, fakeGladiators{})
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
-		Kind: "movie", Title: "Gladiator", External: &catalog.ExternalRef{Provider: "tmdb", ID: "movie/98"},
-	}, []catalog.CopyInput{{HouseholdID: 1, Format: "DVD"}}, nil)
+		CollectionID: moviesID, Title: "Gladiator", External: &catalog.ExternalRef{Provider: "tmdb", ID: "movie/98"},
+	}, []catalog.CopyInput{{Format: "DVD"}}, nil)
 	assert.NoError(t, err)
 
 	// The page doesn't wait for the lookup.
-	page := get(srv, "/items/new?title=gladiator", kaleb).Body.String()
+	page := get(srv, "/items/new?collection=1&title=gladiator", kaleb).Body.String()
 	assert.Contains(t, page, `hx-trigger="load"`)
 	assert.Contains(t, page, `name="lookup" value="gladiator"`)
 	assert.NotContains(t, page, "Gladiator II")
 
 	for _, body := range []string{
-		get(srv, "/items/new?kind=movie&lookup=gladiator", kaleb).Body.String(),
-		getHTMX(srv, "/items/new?kind=movie&lookup=gladiator", kaleb).Body.String(),
+		get(srv, "/items/new?collection=1&lookup=gladiator", kaleb).Body.String(),
+		getHTMX(srv, "/items/new?collection=1&lookup=gladiator", kaleb).Body.String(),
 	} {
 		assert.Contains(t, body, `href="`+itemSetup(item.ID)+`"`)
 		assert.Contains(t, body, "Yours: DVD, not ripped")
@@ -119,9 +115,9 @@ func itemSetup(id int64) string { return "/items/new/setup?item=" + itoa(id) }
 
 func TestMatchListWithoutMatches(t *testing.T) {
 	srv, _ := movieServer(t, fakeGladiators{err: errors.New("boom")})
-	body := getHTMX(srv, "/items/new?kind=movie&lookup=gladiator", kaleb).Body.String()
+	body := getHTMX(srv, "/items/new?collection=1&lookup=gladiator", kaleb).Body.String()
 	assert.Contains(t, body, "TMDB didn&#39;t answer.")
-	assert.Contains(t, body, `href="/items/new/setup?kind=movie&amp;title=gladiator"`)
+	assert.Contains(t, body, `href="/items/new/setup?collection=1&amp;title=gladiator"`)
 
 	// The title survives the provider failing after a match is picked.
 	body = get(srv, pickSequel+"&title=Gladiator+II", kaleb).Body.String()
@@ -129,13 +125,13 @@ func TestMatchListWithoutMatches(t *testing.T) {
 	assert.Equal(t, "Gladiator II", setupValues(t, body).Get("title"))
 
 	// A kind with nothing to look up skips the list.
-	rec := get(srv, "/items/new?kind=other&title=Projector", kaleb)
+	rec := get(srv, "/items/new?collection=4&title=Projector", kaleb)
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
-	assert.Equal(t, "/items/new/setup?kind=other&title=Projector", rec.Header().Get("Location"))
+	assert.Equal(t, "/items/new/setup?collection=4&title=Projector", rec.Header().Get("Location"))
 
 	// A link to one match opens it.
-	rec = get(srv, "/items/new?kind=movie&pick=tmdb:movie/98", kaleb)
-	assert.Equal(t, "/items/new/setup?kind=movie&pick=tmdb%3Amovie%2F98", rec.Header().Get("Location"))
+	rec = get(srv, "/items/new?collection=1&pick=tmdb:movie/98", kaleb)
+	assert.Equal(t, "/items/new/setup?collection=1&pick=tmdb%3Amovie%2F98", rec.Header().Get("Location"))
 }
 
 func TestSetupWishlistsMatch(t *testing.T) {
@@ -148,7 +144,7 @@ func TestSetupWishlistsMatch(t *testing.T) {
 	assert.Equal(t, 1, len(view.Wants))
 	assert.Equal(t, "Blu-ray", view.Wants[0].Format)
 	assert.Equal(t, "Steelbook", view.Wants[0].Note)
-	_, err := svc.ItemByExternalID(t.Context(), "tmdb", "movie/558449")
+	_, err := svc.ItemByExternalID(t.Context(), moviesID, "tmdb", "movie/558449")
 	assert.NoError(t, err)
 
 	body := get(srv, next, kaleb).Body.String()
@@ -158,7 +154,7 @@ func TestSetupWishlistsMatch(t *testing.T) {
 	assert.Contains(t, body, `name="q" value=""`)
 
 	// The next title starts on the format just used.
-	assert.Equal(t, "Blu-ray", setupValues(t, get(srv, "/items/new/setup?kind=movie&pick=tmdb:movie/98", kaleb).Body.String()).Get("format"))
+	assert.Equal(t, "Blu-ray", setupValues(t, get(srv, "/items/new/setup?collection=1&pick=tmdb:movie/98", kaleb).Body.String()).Get("format"))
 }
 
 func TestSetupCopyClearsWish(t *testing.T) {
@@ -201,7 +197,7 @@ func TestSetupUndo(t *testing.T) {
 	next, form := save(t, srv, pickSequel, "copy", url.Values{"format": {"VHS"}, "note": {"Signed"}, "sort_title": {"Gladiator 2"}})
 	id := url.Values{"saved": {strings.TrimPrefix(next, "/?saved=")}}
 
-	// Someone in another household can't see or undo it.
+	// Someone else can't see or undo it.
 	assert.NotContains(t, get(srv, next, "sub-dan").Body.String(), "Undo")
 	assert.Equal(t, "/?expired=1", postForm(srv, "/items/new/undo", "sub-dan", id).Header().Get("Location"))
 	onlyItem(t, svc)
@@ -263,12 +259,12 @@ func TestSetupStalePageReusesItem(t *testing.T) {
 
 func TestMatchListAnnouncesCount(t *testing.T) {
 	srv, _ := movieServer(t, fakeGladiators{})
-	assert.Contains(t, get(srv, "/items/new?kind=movie", kaleb).Body.String(), `<p id="result-count" class="sr-only" role="status"></p>`)
-	assert.Contains(t, getHTMX(srv, "/items/new?kind=movie&lookup=gladiator", kaleb).Body.String(),
+	assert.Contains(t, get(srv, "/items/new?collection=1", kaleb).Body.String(), `<p id="result-count" class="sr-only" role="status"></p>`)
+	assert.Contains(t, getHTMX(srv, "/items/new?collection=1&lookup=gladiator", kaleb).Body.String(),
 		`<div hx-swap-oob="innerHTML:#result-count">2 matches</div>`)
 
 	srv, _ = movieServer(t, fakeGladiators{err: errors.New("boom")})
-	assert.Contains(t, getHTMX(srv, "/items/new?kind=movie&lookup=gladiator", kaleb).Body.String(),
+	assert.Contains(t, getHTMX(srv, "/items/new?collection=1&lookup=gladiator", kaleb).Body.String(),
 		`<div hx-swap-oob="innerHTML:#result-count">TMDB didn&#39;t answer.`)
 }
 
@@ -278,10 +274,10 @@ func TestSetupIgnoresBadMatch(t *testing.T) {
 		{Provider: "tmdb", ID: "<script>"},
 		{Provider: "musicbrainz", ID: "abc"}, // not a movie's provider
 	} {
-		save(t, srv, "/items/new/setup?kind=movie&title=Gladiator+"+ref.Provider, "wish", url.Values{
+		save(t, srv, "/items/new/setup?collection=1&title=Gladiator+"+ref.Provider, "wish", url.Values{
 			"provider": {ref.Provider}, "external_id": {ref.ID},
 		})
-		_, err := svc.ItemByExternalID(t.Context(), ref.Provider, ref.ID)
+		_, err := svc.ItemByExternalID(t.Context(), moviesID, ref.Provider, ref.ID)
 		assert.IsError(t, err, catalog.ErrNotFound)
 	}
 }
@@ -289,10 +285,10 @@ func TestSetupIgnoresBadMatch(t *testing.T) {
 func TestSetupByHand(t *testing.T) {
 	srv, svc := movieServer(t, fakeGladiators{})
 	year := int64(1999)
-	_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "The Matrix", Year: &year}, nil, nil)
+	_, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: moviesID, Title: "The Matrix", Year: &year}, nil, nil)
 	assert.NoError(t, err)
 
-	form := setupValues(t, get(srv, "/items/new/setup?kind=movie&title=the+matrix", kaleb).Body.String())
+	form := setupValues(t, get(srv, "/items/new/setup?collection=1&title=the+matrix", kaleb).Body.String())
 	assert.Equal(t, "the matrix", form.Get("title"))
 	form.Set("save", "wish")
 	form.Set("note", "Any cut")
@@ -318,18 +314,17 @@ func TestSetupByHand(t *testing.T) {
 	assert.Equal(t, 2, len(views))
 
 	// Another year is another movie.
-	save(t, srv, "/items/new/setup?kind=movie&title=The+Matrix", "copy", url.Values{"year": {"2021"}})
+	save(t, srv, "/items/new/setup?collection=1&title=The+Matrix", "copy", url.Values{"year": {"2021"}})
 }
 
 func TestSetupRejects(t *testing.T) {
 	srv, svc := movieServer(t, fakeGladiators{})
 	assert.Equal(t, http.StatusNotFound, get(srv, itemSetup(99), kaleb).Code)
-	assert.Equal(t, http.StatusNotFound, get(srv, "/items/new/setup?kind=nope", kaleb).Code)
 	assert.Equal(t, http.StatusBadRequest, postForm(srv, "/items/new/setup", kaleb, url.Values{
-		"kind": {"movie"}, "title": {"Neither"},
+		"collection": {"1"}, "title": {"Neither"},
 	}).Code)
 	rec := postForm(srv, "/items/new/setup", kaleb, url.Values{
-		"kind": {"movie"}, "title": {"X"}, "format": {"Betamax"}, "save": {"copy"},
+		"collection": {"1"}, "title": {"X"}, "format": {"Betamax"}, "save": {"copy"},
 	})
 	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 	assert.Contains(t, rec.Body.String(), "isn&#39;t a Movie format")

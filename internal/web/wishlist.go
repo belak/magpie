@@ -15,7 +15,6 @@ type wishFormData struct {
 	WishID         int64
 	Item           catalog.Item
 	Form           KindForm
-	Household      catalog.Household
 	Formats        []string
 	Format         string
 	Note           string
@@ -26,11 +25,10 @@ type wishFormData struct {
 
 func newWishForm(d itemPageData) wishFormData {
 	return wishFormData{
-		Action:    itemPath(d.View.Item.ID, "/wishlist"),
-		Item:      d.View.Item,
-		Form:      d.Form,
-		Household: d.Household,
-		Formats:   d.Kind.Formats(),
+		Action:  itemPath(d.View.Item.ID, "/wishlist"),
+		Item:    d.View.Item,
+		Form:    d.Form,
+		Formats: d.Kind.Formats(),
 	}
 }
 
@@ -57,7 +55,7 @@ func readWishForm(r *http.Request, data *wishFormData) ([]catalog.WantInput, err
 	ins := make([]catalog.WantInput, 0, len(parsed))
 	for _, details := range parsed {
 		ins = append(ins, catalog.WantInput{
-			HouseholdID: data.Household.ID, Format: data.Format, Note: data.Note, Details: details,
+			Format: data.Format, Note: data.Note, Details: details,
 		})
 	}
 	return ins, nil
@@ -66,7 +64,7 @@ func readWishForm(r *http.Request, data *wishFormData) ([]catalog.WantInput, err
 // addWishPage shows the add-to-wishlist form, pre-filling the kind's
 // fields from the query (the season, for TV).
 func (s *server) addWishPage(w http.ResponseWriter, r *http.Request) {
-	d, ok := s.loadItem(w, r)
+	d, ok := s.loadMemberItem(w, r)
 	if !ok {
 		return
 	}
@@ -87,7 +85,7 @@ func (s *server) addWishPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) addWish(w http.ResponseWriter, r *http.Request) {
-	d, ok := s.loadItem(w, r)
+	d, ok := s.loadMemberItem(w, r)
 	if !ok {
 		return
 	}
@@ -97,7 +95,7 @@ func (s *server) addWish(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			break
 		}
-		_, err = s.cfg.Catalog.AddWant(r.Context(), d.View.Item.ID, in)
+		_, err = s.catalog(r).AddWant(r.Context(), d.View.Item.ID, in)
 	}
 	if err != nil {
 		s.wishFormError(w, r, d, data, err)
@@ -110,20 +108,20 @@ func (s *server) addWish(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, itemPath(d.View.Item.ID, ""), http.StatusSeeOther)
 }
 
-// loadWish reads the viewer's wishlist entry and its item for edit and delete.
+// loadWish reads a wishlist entry and its item, for changing it.
 func (s *server) loadWish(w http.ResponseWriter, r *http.Request) (catalog.Want, itemPageData, bool) {
-	wish, err := s.cfg.Catalog.GetWant(r.Context(), parseID(r.PathValue("id")))
+	wish, err := s.catalog(r).GetWant(r.Context(), parseID(r.PathValue("id")))
 	if err != nil {
 		s.fail(w, r, err)
 		return catalog.Want{}, itemPageData{}, false
 	}
-	if wish.HouseholdID != viewerFrom(r.Context()).Household.ID {
+	view, err := s.catalog(r).GetItem(r.Context(), wish.ItemID)
+	if err != nil {
+		s.fail(w, r, err)
+		return catalog.Want{}, itemPageData{}, false
+	}
+	if !view.Collection.Member {
 		http.NotFound(w, r)
-		return catalog.Want{}, itemPageData{}, false
-	}
-	view, err := s.cfg.Catalog.GetItem(r.Context(), wish.ItemID)
-	if err != nil {
-		s.fail(w, r, err)
 		return catalog.Want{}, itemPageData{}, false
 	}
 	d, ok := s.itemData(w, r, view)
@@ -165,7 +163,7 @@ func (s *server) updateWish(w http.ResponseWriter, r *http.Request) {
 		err = &catalog.ValidationError{Field: "want_details", Message: "edit one season at a time"}
 	}
 	if err == nil {
-		_, err = s.cfg.Catalog.UpdateWant(r.Context(), wish.ID, d.Household.ID, ins[0])
+		_, err = s.catalog(r).UpdateWant(r.Context(), wish.ID, ins[0])
 	}
 	if err != nil {
 		s.wishFormError(w, r, d, data, err)
@@ -193,7 +191,7 @@ func (s *server) deleteWish(w http.ResponseWriter, r *http.Request) {
 		})))
 		return
 	}
-	if err := s.cfg.Catalog.DeleteWant(r.Context(), wish.ID, d.Household.ID); err != nil {
+	if err := s.catalog(r).DeleteWant(r.Context(), wish.ID); err != nil {
 		s.fail(w, r, err)
 		return
 	}

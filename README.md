@@ -5,74 +5,83 @@ quickly from a phone in a thrift store: do we already have this, in what
 format, and have we ripped it?
 
 Magpie tracks **items** (a movie, a show, an album, anything else) and the
-**copies** each household owns. Copies have a format and a ripped flag, and
+**copies** you own of them. Copies have a format and a ripped flag, and
 each TV copy is one season. Anything filed under Other has only a note.
-Households keep a **wishlist** of items, or
-specific seasons, they're looking for. A wishlist entry can specify a
-format, a note, or neither, and adding one identical to an entry you
-already have changes nothing. The catalog is shared: members can
-add titles, edit their metadata, and see every household's copies and
-wishlist entries. Adding a copy, on the site or with `magpie admin import`,
-takes your household's matching wishes off its wishlist: ones for that
-format or any format, and for TV that season. A wish for a whole show stays
-until you own every season. On item pages and in the tools, members can add, edit,
-or remove only their own household's copies and wishlist entries. The
-catalog filter changes what you see, not where new copies or wishlist
-entries go. **Show → Owned** keeps only items with a copy in the selected
-household, or in any household when **Everyone** is selected. With a
-household selected, **Everything** is what it owns or wants.
+There's also a **wishlist** of items, or specific seasons, you're looking
+for. A wishlist entry can specify a format, a note, or neither, and adding
+one identical to an entry you already have changes nothing.
+
+Every item belongs to a **collection**, which holds one kind of thing:
+movies, TV, music, or other. A collection has members, and only they can
+add, edit, or delete what's in it. Everyone who can sign in can see every
+collection. The same movie can be in two collections, and each has its own
+details, copies, and wishes.
+
+Adding a copy, on the site or with `magpie admin import`, takes matching
+wishes for that item off the wishlist: ones for that format or any format,
+and for TV that season. A wish for a whole show stays until you own every
+season.
+
+The home page lists your collections together. The **Collection** filter
+switches to everyone's, or to a single collection. **Show → Owned** keeps
+only items with a copy.
 
 Search ignores punctuation, accents, and most spacing, so "spiderman" finds
 *Spider-Man*, and a year narrows it down ("arrival 2016"). Exact titles come
-first. Each result says what your household has and hasn't ripped, what
-other households have, and what you want. Titles that match the search but
-not the filters are listed below the results with the reason, and the last
-row adds the search text as a new title.
+first. Each result says what you have and haven't ripped and what you want,
+or names the collection when it's someone else's. Titles that match the
+search but not the filters are listed below the results with the reason,
+and the last row adds the search text as a new title to one of your
+collections.
 
-To add something, pick its match, choose a format, and press **I own
-this** or **Wishlist it**. The format starts on the one you wished for,
-then the one your other copies of that show are in, then the last one you
-used for that kind. A new copy
-isn't ripped; change that on the item's page. The confirmation offers
-**Undo** for an hour, or until Magpie restarts. It reverses the whole save,
-including a title it created and any wishes it took off your wishlist.
+To add something, choose a collection, pick its match, choose a format, and
+press **I own this** or **Wishlist it**. Magpie only asks for a collection
+when you're in several and didn't start from one. The format starts on the
+one you wished for, then the one your other copies of that show are in,
+then the last one used in that collection. A new copy isn't ripped; change
+that on the item's page. The confirmation offers **Undo** for an hour, or
+until Magpie restarts, and only to whoever saved it. It reverses the whole
+save, including a title it created and any wishes it took off the wishlist.
 
 For TV, also pick the seasons. The page stays open after each save, so a
 set in mixed formats takes one save per format. **All**, then **Wishlist
 it**, saves one wish for the whole show. A show without a season count asks
-for it first, and saves it to the shared title.
+for it first, and saves it to the title.
 
-**Wishlist** in the header lists what your household is looking for, with
-a filter by kind. **Got it** opens the page for adding a copy, with the
-wish's format and season filled in.
+**Wishlist** in the header lists what you're looking for in all your
+collections, with a filter by collection. **Got it** opens the page for
+adding a copy, with the wish's format and season filled in.
 
-An item's page lists every household's copies and wishes. On a show, a
-season only another household owns has an **Add** link for your own copy,
-and seasons nobody owns share one row that opens the season grid.
+An item's page lists its copies and wishes. On a show, seasons in a row
+without a copy share one line that opens the season grid.
 
-Under **Tools**, **Rip Needed** lists your household's unripped copies,
-including individual TV seasons, with a filter by kind. **Mark ripped**
-takes one tap, and the copy keeps its place in the list, with **Undo**,
-until you leave the page.
-**Find upgrades** suggests better formats for copies your household owns.
-Review a suggestion inline, change the preselected format if needed, and
-add a note before saving it to your wishlist. Already-wishlisted items
-and seasons are skipped, and nothing is added automatically. **Dismiss**
-hides a suggestion from your household for good; **Undo** is there until
-you leave the page.
-**Missing seasons** lists shows your household owns part of, with the
-seasons it doesn't have, skipping any already on your wishlist. Each opens
-the season grid. It compares against the number of seasons saved on the
-show, so update that when a new one comes out.
-**Duplicate copies** lists items and seasons your household has more than
-one copy of, with repeats of the same format separate from copies in
-different formats. It doesn't look for titles that are in the catalog
-twice.
+**Tools** also cover all your collections. **Rip Needed** lists your
+unripped copies, including individual TV seasons, with a filter by
+collection. **Mark ripped** takes one tap, and the copy keeps its place in
+the list, with **Undo**, until you leave the page.
+
+**Find upgrades** suggests better formats for copies you own. Review a
+suggestion inline, change the preselected format if needed, and add a note
+before saving it to your wishlist. Already-wishlisted items and seasons are
+skipped, and nothing is added automatically. **Dismiss** hides a suggestion
+from the collection's members for good; **Undo** is there until you leave
+the page.
+
+**Missing seasons** lists shows you own part of, with the seasons you don't
+have, skipping any already on your wishlist. Each opens the season grid. It
+compares against the number of seasons saved on the show, so update that
+when a new one comes out.
+
+**Duplicate copies** lists items and seasons you have more than one copy of,
+with repeats of the same format separate from copies in different formats.
+It doesn't look for titles that are in Magpie twice.
 
 The design lives in
 [docs/superpowers/specs/2026-12-09-magpie-design.md](docs/superpowers/specs/2026-12-09-magpie-design.md),
 with the visual design and later changes in
 [docs/superpowers/specs/2026-12-10-design-pass-design.md](docs/superpowers/specs/2026-12-10-design-pass-design.md).
+Collections are described in
+[docs/superpowers/specs/2026-12-31-collections-design.md](docs/superpowers/specs/2026-12-31-collections-design.md).
 How Magpie looks is written down in [docs/style.md](docs/style.md).
 
 ## Development
@@ -110,12 +119,12 @@ magpie serve --db /var/lib/magpie/magpie.db
 | `--log-format`   | `MAGPIE_LOG_FORMAT`    | `json`                           |
 | `--log-level`    | `MAGPIE_LOG_LEVEL`     | `info`                           |
 
-### Households
+### Collections
 
-Each new user gets their own household the first time they sign in, named
-after them, and can start using Magpie right away. Anyone the proxy lets
-in can browse the catalog and edit shared titles, so limit who can sign in
-there. Members can't change households themselves; an operator does it.
+Anyone the proxy lets in can sign in and look at every collection, so limit
+who can sign in there. New users aren't members of anything, so they can't
+add or change items until you add them to a collection with `add-member`.
+Members can't create or share collections on the site; an operator does it.
 
 Run these commands locally on the host with the database, as the same user
 as the server. Each command requires the path of an existing database on
@@ -124,50 +133,39 @@ up the next time a page loads.
 
 ```sh
 magpie admin users /var/lib/magpie/magpie.db
-magpie admin households /var/lib/magpie/magpie.db
-magpie admin rename-household /var/lib/magpie/magpie.db 2 'North Shelf'
+magpie admin collections /var/lib/magpie/magpie.db
+magpie admin create-collection /var/lib/magpie/magpie.db 'North Shelf' movie
+magpie admin rename-collection /var/lib/magpie/magpie.db 4 'South Shelf'
 ```
 
-`users` and `households` list the IDs the other commands take. Identify
-people by email or subject, since a name may not be verified.
+`users` and `collections` list the IDs the other commands take. Identify
+people by email or subject, since a name may not be verified. A
+collection's kind is `movie`, `tv`, `music`, or `other`, and can't be
+changed later.
 
-To put someone and everything they've added into another household, merge
-theirs into it:
+To let user `5` change collection `4`, or stop them:
 
 ```sh
-magpie admin merge-households /var/lib/magpie/magpie.db 3 2 MERGE
+magpie admin add-member /var/lib/magpie/magpie.db 4 5
+magpie admin remove-member /var/lib/magpie/magpie.db 4 5
 ```
 
-This moves household `3`'s members, copies, wishlist entries, and
-dismissed upgrades into household `2`, then deletes household `3`. It
-needs the literal `MERGE`, because Magpie doesn't record who came from
-where.
-
-To move one person and leave the collection behind, use `assign` with
-their user ID and the destination household:
+To split a collection, create another of the same kind and move items to
+it. `collection` lists what's in one, starting with each item's ID:
 
 ```sh
-magpie admin assign /var/lib/magpie/magpie.db 5 2
-```
-
-To split a household, create a new one, assign people to it, and transfer
-what's theirs. `collection` lists a household's copy and wishlist IDs:
-
-```sh
-magpie admin create-household /var/lib/magpie/magpie.db 'South Shelf'
-magpie admin assign /var/lib/magpie/magpie.db 5 4
 magpie admin collection /var/lib/magpie/magpie.db 2
-magpie admin transfer-copy /var/lib/magpie/magpie.db 12 4
-magpie admin transfer-wish /var/lib/magpie/magpie.db 8 4
+magpie admin move-items /var/lib/magpie/magpie.db 4 12 15 31
 ```
 
-Transfers don't change a copy's format, notes, or ripped status, or a
-wishlist entry's details.
+Items keep their details, copies, and wishes when they move. If one can't
+be moved, such as an album into a movie collection, none of them are.
 
 ### Importing a reviewed spreadsheet
 
 `import` adds a CSV of movies, shows, and albums, each with its TMDB or
-MusicBrainz link, to a household. Movies and shows need
+MusicBrainz link, to a collection. Every row has to be the collection's
+kind, so split a mixed sheet first. Movies and shows need
 `MAGPIE_TMDB_TOKEN`. It only previews unless given `--apply`:
 
 ```sh
@@ -177,7 +175,7 @@ magpie admin import --apply /var/lib/magpie/magpie.db 2 review.csv
 
 The CSV needs a header row with these columns; any others are ignored:
 
-- `kind`: `movie`, `tv`, or `music`. Other kinds are skipped.
+- `kind`: `movie`, `tv`, or `music`, matching the collection.
 - `title`: only used in messages. The saved title comes from the link.
 - `link`: the TMDB page, or the MusicBrainz release group or release.
 - `format`: such as `DVD`, `Blu-ray`, `4K`, `CD`, or `Vinyl`.
@@ -189,15 +187,15 @@ The CSV needs a header row with these columns; any others are ignored:
 - `row`, `notes`, and `follow_up` (optional): a row with anything in
   `follow_up` is skipped.
 
-Copies the household already has, by format and season, aren't added
+Copies the collection already has, by format and season, aren't added
 again, so it's safe to rerun after filling in more rows. If any row has a
 problem, nothing is saved. A row whose site doesn't answer is skipped
 instead; run it again to add it. MusicBrainz allows one lookup a second, so
 a few hundred albums take several minutes.
 
-### Deleting a shared title
+### Deleting a title
 
-A title with no copies or wishes from any household has a **Delete this
+A title with no copies or wishes has a **Delete this
 title** link on its edit page. Only a local operator can delete one that's
 in use:
 
@@ -205,21 +203,21 @@ in use:
 magpie admin delete-item /var/lib/magpie/magpie.db 7 DELETE
 ```
 
-It needs the literal `DELETE` and removes item `7` and **every household's
-copies and wishlist entries** for that title. Item IDs appear in their
+It needs the literal `DELETE` and removes item `7` with **all its copies and
+wishlist entries**. Item IDs appear in their
 URLs (`/items/7`).
 
 ## Looking things up
 
 The add page looks titles up: movies and TV on
 [TMDB](https://www.themoviedb.org/), music on
-[MusicBrainz](https://musicbrainz.org/). Search by title, or paste a link
-to the exact movie, show, album, or pressing. Matches already in the
-catalog say who has them. If nothing matches, enter the title by hand;
-Magpie points out an item with the same title and year. The item remembers
-the match, so its page links back to TMDB or MusicBrainz. Adding the same
-match again puts your copies and wishlist entries on the existing item and
-leaves its details as they are.
+[MusicBrainz](https://musicbrainz.org/). Search by title, or paste a link to
+the exact movie, show, album, or pressing. Matches already in the collection
+say so. If nothing matches, enter the title by hand; Magpie points out an
+item in the collection with the same title and year. The item remembers the
+match, so its page links back to TMDB or MusicBrainz. Adding the same match
+to the collection again puts your copies and wishlist entries on the
+existing item and leaves its details as they are.
 
 The edit page shows the link. Paste another to correct a wrong match, or
 clear it to remove the match. Either way the title and other details stay

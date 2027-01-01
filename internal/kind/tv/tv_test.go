@@ -28,13 +28,13 @@ func downton() (catalog.Item, []catalog.Copy, []catalog.Want) {
 
 func TestGroupsTV(t *testing.T) {
 	item := catalog.Item{Details: json.RawMessage(`{"seasons":[1,2,3]}`)}
-	cp := func(season int, household int64) catalog.Copy {
-		return catalog.Copy{HouseholdID: household, Details: json.RawMessage(fmt.Sprintf(`{"season":%d}`, season))}
+	cp := func(season int, id int64) catalog.Copy {
+		return catalog.Copy{ID: id, Details: json.RawMessage(fmt.Sprintf(`{"season":%d}`, season))}
 	}
-	copies := []catalog.Copy{cp(1, 1), cp(1, 2), cp(3, 1)}
+	copies := []catalog.Copy{cp(1, 1), cp(1, 2), cp(3, 3)}
 	wants := []catalog.Want{
-		{HouseholdID: 1, Details: json.RawMessage(`{"season":4}`)},
-		{HouseholdID: 2, Details: json.RawMessage(`{}`)},
+		{ID: 1, Details: json.RawMessage(`{"season":4}`)},
+		{ID: 2, Details: json.RawMessage(`{}`)},
 	}
 	groups := tv.New().Groups(item, copies, wants)
 
@@ -49,7 +49,7 @@ func TestGroupsTV(t *testing.T) {
 	assert.Equal(t, 2, groups[1].Season)
 	assert.Equal(t, 0, len(groups[3].Copies))
 	assert.Equal(t, 1, len(groups[3].Wants))
-	assert.Equal(t, int64(2), groups[4].Wants[0].HouseholdID)
+	assert.Equal(t, int64(2), groups[4].Wants[0].ID)
 	assert.Equal(t, 0, groups[4].Season)
 }
 

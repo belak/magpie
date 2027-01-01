@@ -15,8 +15,8 @@ import (
 )
 
 func TestEditItem(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Harry Potter and the Sorcerer's Stone"}, nil, nil)
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: moviesID, Title: "Harry Potter and the Sorcerer's Stone"}, nil, nil)
 	assert.NoError(t, err)
 
 	path := fmt.Sprintf("/items/%d", item.ID)
@@ -33,9 +33,9 @@ func TestEditItem(t *testing.T) {
 }
 
 func TestEditCopyHTMXReturnsCollectionEditor(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Falling Down"},
-		[]catalog.CopyInput{{HouseholdID: 1, Format: "VHS"}}, nil)
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: moviesID, Title: "Falling Down"},
+		[]catalog.CopyInput{{Format: "VHS"}}, nil)
 	assert.NoError(t, err)
 	view, err := svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
@@ -45,7 +45,7 @@ func TestEditCopyHTMXReturnsCollectionEditor(t *testing.T) {
 	assert.Contains(t, assertCollection(t, rec), `hx-post="`+path+`"`)
 	assert.Contains(t, get(srv, path+"/edit", "sub-kaleb").Body.String(), "<html")
 
-	form := url.Values{"household_id": {"1"}, "format": {"DVD"}, "ripped": {"on"}}
+	form := url.Values{"format": {"DVD"}, "ripped": {"on"}}
 	req := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("HX-Request", "true")
@@ -55,16 +55,16 @@ func TestEditCopyHTMXReturnsCollectionEditor(t *testing.T) {
 	assert.Contains(t, body, `id="copies"`)
 	assert.Contains(t, body, `<td>DVD </td><td><span class="ripped">✓</span></td>`)
 
-	rec = postForm(srv, path, "sub-kaleb", url.Values{"household_id": {"1"}, "format": {"Laserdisc"}})
+	rec = postForm(srv, path, "sub-kaleb", url.Values{"format": {"Laserdisc"}})
 	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 }
 
 func TestAddAndDeleteCopy(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "music", Title: "Romanza"}, nil, nil)
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: musicID, Title: "Romanza"}, nil, nil)
 	assert.NoError(t, err)
 	rec := postForm(srv, fmt.Sprintf("/items/%d/copies", item.ID), "sub-kaleb", url.Values{
-		"household_id": {"1"}, "format": {"CD"},
+		"format": {"CD"},
 	})
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
 	view, err := svc.GetItem(t.Context(), item.ID)
@@ -93,15 +93,15 @@ func fieldBlock(t *testing.T, body, name string) string {
 }
 
 func TestInlineCopySaveReturnsCollection(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
-		Kind: "tv", Title: "Downton Abbey", Details: json.RawMessage(`{"seasons":[1,2]}`),
-	}, []catalog.CopyInput{{HouseholdID: 1, Format: "DVD", Details: json.RawMessage(`{"season":1}`)}}, nil)
+		CollectionID: tvID, Title: "Downton Abbey", Details: json.RawMessage(`{"seasons":[1,2]}`),
+	}, []catalog.CopyInput{{Format: "DVD", Details: json.RawMessage(`{"season":1}`)}}, nil)
 	assert.NoError(t, err)
 	view, err := svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
 
-	form := url.Values{"household_id": {"1"}, "format": {"Blu-ray"}, "season": {"1"}, "ripped": {"on"}}
+	form := url.Values{"format": {"Blu-ray"}, "season": {"1"}, "ripped": {"on"}}
 	req := httptest.NewRequest("POST", fmt.Sprintf("/copies/%d", view.Copies[0].ID), strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("HX-Request", "true")
@@ -111,10 +111,10 @@ func TestInlineCopySaveReturnsCollection(t *testing.T) {
 }
 
 func TestEditWishlistFormatAndNote(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "The Firm"}, nil, nil)
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: moviesID, Title: "The Firm"}, nil, nil)
 	assert.NoError(t, err)
-	wish, err := svc.AddWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: 1, Note: "Blu-ray"})
+	wish, err := svc.AddWant(t.Context(), item.ID, catalog.WantInput{Note: "Blu-ray"})
 	assert.NoError(t, err)
 	path := fmt.Sprintf("/wishlist/%d", wish.ID)
 	body := get(srv, path+"/edit", "sub-kaleb").Body.String()
@@ -123,7 +123,7 @@ func TestEditWishlistFormatAndNote(t *testing.T) {
 	assert.NotContains(t, body, `<option value="Blu-ray" selected>`)
 
 	rec := postForm(srv, path, "sub-kaleb", url.Values{
-		"household_id": {"1"}, "want_format": {"4K"}, "want_note": {"Steelbook"},
+		"want_format": {"4K"}, "want_note": {"Steelbook"},
 	})
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
 	body = get(srv, path+"/edit", "sub-kaleb").Body.String()
@@ -132,22 +132,22 @@ func TestEditWishlistFormatAndNote(t *testing.T) {
 }
 
 func TestDeleteCopyPage(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
-		Kind: "tv", Title: "Downton Abbey", Details: json.RawMessage(`{"seasons":[4]}`),
-	}, []catalog.CopyInput{{HouseholdID: 1, Format: "DVD", Details: json.RawMessage(`{"season":4}`)}}, nil)
+		CollectionID: tvID, Title: "Downton Abbey", Details: json.RawMessage(`{"seasons":[4]}`),
+	}, []catalog.CopyInput{{Format: "DVD", Details: json.RawMessage(`{"season":4}`)}}, nil)
 	assert.NoError(t, err)
 	view, err := svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
 
 	body := get(srv, fmt.Sprintf("/copies/%d/delete", view.Copies[0].ID), "sub-kaleb").Body.String()
-	assert.Contains(t, body, "Season 4, DVD (yours)")
+	assert.Contains(t, body, "Season 4, DVD")
 	assert.Contains(t, body, ">Delete this copy</button>")
 }
 
 func TestEditItemButton(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "The Firm"}, nil, nil)
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: moviesID, Title: "The Firm"}, nil, nil)
 	assert.NoError(t, err)
 	body := get(srv, fmt.Sprintf("/items/%d/edit", item.ID), "sub-kaleb").Body.String()
 	assert.Contains(t, body, ">Save changes</button>")

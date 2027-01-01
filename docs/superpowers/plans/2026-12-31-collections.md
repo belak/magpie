@@ -76,7 +76,7 @@ type SearchFilter struct {
   - `CreateCopy`, `CreateWant`, `UpdateCopy`, `UpdateWant`, `DeleteCopy`, `DeleteWant`, and the dismissed upgrade queries lose `household_id`
   - Gone: every `Move*` and `Transfer*` query, `SetUserHousehold`, and `GetUser` if nothing uses it
 
-- [ ] **Step 1: Write the failing migration tests** in `store_test.go`
+- [x] **Step 1: Write the failing migration tests** in `store_test.go`
 
 Add a helper, `openBefore(t, path, version string) *sql.DB`, that opens a database with only the migrations named before `version`, and use it in the two existing migration tests. Those two also open the finished database with migrations before `"0011"`, since they test older schemas; query with plain SQL there, because sqlc's code expects the new one.
 
@@ -121,18 +121,21 @@ assert.Equal(t, []string{"0"}, list(`SELECT count(*) FROM sqlite_master WHERE na
 
 Delete `TestCollectionMutationsRequireMatchingHousehold`; Task 2 covers membership.
 
-- [ ] **Step 2: Run them to see them fail**
+- [x] **Step 2: Run them to see them fail**
 
 Run: `go test ./internal/store/`
 Expected: FAIL (`no such table: collections`, or a compile error for the new `db` methods)
 
-- [ ] **Step 3: Write the migration.** Use this text as it is. It was tried on a copy of the development database. The order of the `DROP`s matters: dropping `items` while `copies` still refers to it deletes every copy.
+- [x] **Step 3: Write the migration.** Use this text as it is. It was tried on a copy of the development database. The order of the `DROP`s matters: dropping `items` while `copies` still refers to it deletes every copy.
 
 ```sql
 -- Collections replace households. Each holds one kind of item, and copies and
 -- wishes belong to their item. Stops if more than one household has anything,
--- since that would mean splitting shared titles.
-CREATE TABLE migration_check (ok INTEGER NOT NULL CHECK (ok));
+-- since that would mean splitting shared titles. AUTOINCREMENT keeps a deleted
+-- row's ID from being used again, since Undo and open pages refer to rows by ID.
+CREATE TABLE migration_check (
+  ok INTEGER NOT NULL CONSTRAINT more_than_one_household_has_items CHECK (ok)
+);
 INSERT INTO migration_check
 SELECT count(DISTINCT household_id) <= 1 FROM (
   SELECT household_id FROM copies UNION ALL
@@ -141,7 +144,7 @@ SELECT count(DISTINCT household_id) <= 1 FROM (
 DROP TABLE migration_check;
 
 CREATE TABLE collections (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL COLLATE NOCASE UNIQUE,
   kind TEXT NOT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -170,7 +173,7 @@ SELECT c.id, u.id FROM collections c, users u
 WHERE u.household_id IN (SELECT household_id FROM copies UNION SELECT household_id FROM wants);
 
 CREATE TABLE items_new (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   collection_id INTEGER NOT NULL,
   kind TEXT NOT NULL,
   title TEXT NOT NULL,
@@ -187,7 +190,7 @@ INSERT INTO items_new
 SELECT i.id, c.id, i.kind, i.title, i.sort_title, i.year, i.notes, i.details, i.created_at, i.updated_at
 FROM items i JOIN collections c ON c.kind = i.kind;
 CREATE TABLE copies_new (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   item_id INTEGER NOT NULL REFERENCES items_new (id) ON DELETE CASCADE,
   format TEXT,
   notes TEXT NOT NULL DEFAULT '',
@@ -197,7 +200,7 @@ CREATE TABLE copies_new (
 );
 INSERT INTO copies_new SELECT id, item_id, format, notes, details, created_at, updated_at FROM copies;
 CREATE TABLE wants_new (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   item_id INTEGER NOT NULL REFERENCES items_new (id) ON DELETE CASCADE,
   format TEXT NOT NULL DEFAULT '',
   note TEXT NOT NULL DEFAULT '',
@@ -248,16 +251,16 @@ CREATE INDEX item_external_ids_item ON item_external_ids (item_id);
 CREATE INDEX collection_members_user ON collection_members (user_id);
 ```
 
-- [ ] **Step 4: Write the queries and `SearchItemIDs`**, matching the interfaces above, then run `just generate`.
+- [x] **Step 4: Write the queries and `SearchItemIDs`**, matching the interfaces above, then run `just generate`.
 
 `SearchItemIDs` passes `Visible` and `In` as JSON arrays (a nil list as `[]`). A row matches when `collection_id` is in `Visible` and `Hidden <> (collection_id is in In AND the Show case)`. With `Show` empty that case is always true. The Show cases lose their household conditions.
 
-- [ ] **Step 5: Update `search_test.go`**: replace household cases with collection ones, and add `TestSearchVisible`: an item outside `Visible` is never returned, with `Hidden` or without it, and nil lists return nothing.
+- [x] **Step 5: Update `search_test.go`**: replace household cases with collection ones, and add `TestSearchVisible`: an item outside `Visible` is never returned, with `Hidden` or without it, and nil lists return nothing.
 
-- [ ] **Step 6: Run** `go test ./internal/store/...`
+- [x] **Step 6: Run** `go test ./internal/store/...`
 Expected: PASS
 
-- [ ] **Step 7: Commit** `store: add collections`
+- [x] **Step 7: Commit** `store: add collections`
 
 ---
 
@@ -322,9 +325,9 @@ func (s *Service) RestoreUpgrade(ctx context.Context, itemID int64, season int) 
 - `Item` gains `CollectionID`. `ItemView` gains `Collection Collection`. `ItemInput.Kind` becomes `CollectionID`, used only on create; the kind comes from the collection.
 - `Copy`, `Want`, `CopyInput`, `WantInput`, and `User` lose `HouseholdID`. `Household`, every `*Household*` method, `TransferCopy`, and `TransferWant` go.
 
-- [ ] **Step 1: Convert the test fixtures.** `newService(t)` returns `(*catalog.Service, map[string]catalog.Collection)`, unrestricted, with collections Movies, TV, Music, and Other keyed by kind. `addMovie` adds to Movies. Adjust existing tests to it. Delete the household, `EnsureHousehold`, transfer, and merge tests, and `TestUpdateItemRejectsKindChange`.
+- [x] **Step 1: Convert the test fixtures.** `newService(t)` returns `(*catalog.Service, map[string]catalog.Collection)`, unrestricted, with collections Movies, TV, Music, and Other keyed by kind. `addMovie` adds to Movies. Adjust existing tests to it. Delete the household, `EnsureHousehold`, transfer, and merge tests, and `TestUpdateItemRejectsKindChange`.
 
-- [ ] **Step 2: Write the failing tests** in `collections_test.go`
+- [x] **Step 2: Write the failing tests** in `collections_test.go`
 
 `TestOnlyMembersChangeACollection`: Alex is a member of Movies and Dan isn't. Movies has an item with a copy and a wish. Each of these through `svc.For(dan.ID)` returns `catalog.ErrNotFound`, and `GetItem` is the same before and after: `Save` of a new title, `Save` to the item, `AddCopy`, `AddWant`, `UpdateItem`, `DeleteUnusedItem` (on a second, empty item), `UpdateCopy`, `SetRipped`, `DeleteCopy`, `UpdateWant`, `DeleteWant`, `DismissUpgrade`, `RestoreUpgrade`, `Undo`. The same table through `svc.For(alex.ID)` succeeds, each on a fresh fixture. `svc.For(0)` fails like Dan.
 
@@ -365,12 +368,12 @@ Then, with a wish on each, adding a copy to the first clears only the first's.
 
 `TestCollectionNames`: an empty name, "movies" when "Movies" exists, and an unknown kind are `ValidationError`s on `name`, `name`, and `kind`, for create and (names) rename.
 
-- [ ] **Step 3: Run them to see them fail**
+- [x] **Step 3: Run them to see them fail**
 
 Run: `go test ./internal/catalog/`
 Expected: FAIL to compile (`svc.For undefined`)
 
-- [ ] **Step 4: Implement**, with access in two unexported methods that everything else uses:
+- [x] **Step 4: Implement**, with access in two unexported methods that everything else uses:
 
 ```go
 // visible is the one place that decides which collections the user can see.
@@ -382,10 +385,10 @@ func (s *Service) editable(ctx context.Context, q *db.Queries, collectionID int6
 
 `Service` holds the user as `viewer *int64`: nil has no limits, so a zero ID can't be mistaken for an operator. `WithTx` keeps it. `Collection`, `views`, `Search`, `GetCopy`, `GetWant`, and the external ID lookups leave out what `visible` does. Writes call `editable` inside their transaction, so `UpdateCopy`, `UpdateWant`, and the deletes now need one. `MoveItems` runs in one transaction.
 
-- [ ] **Step 5: Run** `go test ./internal/catalog/ ./internal/kind/...`
+- [x] **Step 5: Run** `go test ./internal/catalog/ ./internal/kind/...`
 Expected: PASS
 
-- [ ] **Step 6: Commit** `catalog: replace households with collections`
+- [x] **Step 6: Commit** `catalog: replace households with collections`
 
 ---
 
@@ -399,7 +402,7 @@ Expected: PASS
 - Consumes: `catalog.Service.Collection`, `ItemInput.CollectionID`, `ItemByExternalID(ctx, collectionID, provider, id)`, `SearchQuery.CollectionID`
 - Produces: `func (s *Sheet) Import(ctx context.Context, collectionID int64, rows []SheetRow, apply bool) (SheetResult, error)`
 
-- [ ] **Step 1: Write the failing tests.** The fixture has a collection per kind, and `run` imports into the one named by a new `kind` argument. Add:
+- [x] **Step 1: Write the failing tests.** The fixture has a collection per kind, and `run` imports into the one named by a new `kind` argument. Add:
 
 `TestSheetRefusesOtherKinds`: a sheet with a movie and a TV row, into Movies.
 
@@ -411,15 +414,15 @@ assert.Equal(t, 0, len(f.items(t)))
 
 `TestSheetIgnoresOtherCollections`: the title is already in VeggieTales; importing into Movies creates a new one there.
 
-- [ ] **Step 2: Run** `go test ./internal/importer/`
+- [x] **Step 2: Run** `go test ./internal/importer/`
 Expected: FAIL to compile
 
-- [ ] **Step 3: Implement.** Check kinds first, listing the others sorted and without repeats. `titleIndex` and `findItem` look only in the collection.
+- [x] **Step 3: Implement.** Check kinds first, listing the others sorted and without repeats. `titleIndex` and `findItem` look only in the collection.
 
-- [ ] **Step 4: Run** `go test ./internal/importer/`
+- [x] **Step 4: Run** `go test ./internal/importer/`
 Expected: PASS
 
-- [ ] **Step 5: Commit** `import: add to a collection`
+- [x] **Step 5: Commit** `import: add to a collection`
 
 ---
 
@@ -456,7 +459,7 @@ func (s *server) addForm(r *http.Request, collectionID int64) (itemFormData, boo
 
 This task makes the package compile, so home, adding, and tools get their smallest working version here: home lists `Mine`, tools use `SearchQuery{Mine: true}`, and `/items/new` needs `?collection=`. Tasks 5 and 6 finish them.
 
-- [ ] **Step 1: Convert the test helpers and write the failing tests**
+- [x] **Step 1: Convert the test helpers and write the failing tests**
 
 `TestOnlyMembersEdit` replaces `TestHouseholdsManageOnlyTheirOwnCollection`. Movies has an item with a copy and a wish, and a second item with neither. For someone who isn't a member:
 
@@ -470,10 +473,10 @@ The same requests from a member work as they did.
 
 `TestFooterNamesUser`: the footer has the user's name in place of the household's.
 
-- [ ] **Step 2: Run** `go test ./internal/web/`
+- [x] **Step 2: Run** `go test ./internal/web/`
 Expected: FAIL to compile
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 - `identity` loads the user, then `Collections` through `For(user.ID)`.
 - Only `identity.go` uses `s.cfg.Catalog`. Every handler goes through `s.catalog(r)`.
@@ -483,15 +486,15 @@ Expected: FAIL to compile
 - The delete page's lines lose "(yours)".
 - A title in use says "This title has a copy or a wish, so it can't be deleted."
 
-- [ ] **Step 4: Check nothing skips access control**
+- [x] **Step 4: Check nothing skips access control**
 
 Run: `rg -n 'cfg\.Catalog' internal/web --glob '!*_test.go'`
 Expected: matches only in `identity.go`
 
-- [ ] **Step 5: Run** `go test ./internal/web/`
+- [x] **Step 5: Run** `go test ./internal/web/`
 Expected: failures only in `setup_test.go`, `seasons_test.go`, `lookup_test.go`, and tests of home and the tools, which Tasks 5 and 6 convert. List them in the commit body if working in separate sessions.
 
-- [ ] **Step 6: Commit** `web: check collection membership`
+- [x] **Step 6: Commit** `web: check collection membership`
 
 ---
 
@@ -505,7 +508,7 @@ Expected: failures only in `setup_test.go`, `seasons_test.go`, `lookup_test.go`,
 - Consumes: `addForm`, `viewer.mine`, `viewer.member`, `s.catalog(r)`
 - Produces: `newItemURL(collectionID int64, title string) templ.SafeURL`, leaving out a zero ID; `/items/new?collection=&title=` and `/items/new/setup?collection=&title=&pick=`; hidden form field `collection`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `TestAddAsksForCollection`:
 
@@ -526,10 +529,10 @@ Expected: failures only in `setup_test.go`, `seasons_test.go`, `lookup_test.go`,
 
 Convert the rest of these files from `kind=` to `collection=`.
 
-- [ ] **Step 2: Run** `go test ./internal/web/ -run 'Add|Setup|Season|Undo|Lookup|Match|Show'`
+- [x] **Step 2: Run** `go test ./internal/web/ -run 'Add|Setup|Season|Undo|Lookup|Match|Show'`
 Expected: the new tests FAIL
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 - One helper decides for `matchPage` and `setupPage`: the `collection` given, else the only one, else the page that asks. That page is a panel headed "Add to" with a link row per collection, keeping `title` or the lookup text.
 - `kindSwitch` becomes `collectionSwitch`, with a segment per collection of yours. Give `.segmented` `flex-wrap: wrap`, since there can now be many.
@@ -537,10 +540,10 @@ Expected: the new tests FAIL
 - `namesake` searches `SearchQuery{Text, CollectionID}`, and its panel says the title "is in <collection>."
 - The line under a new title says "Adding to <collection>".
 
-- [ ] **Step 4: Run** the command from Step 2
+- [x] **Step 4: Run** the command from Step 2
 Expected: PASS
 
-- [ ] **Step 5: Commit** `web: add items to a collection`
+- [x] **Step 5: Commit** `web: add items to a collection`
 
 ---
 
@@ -554,7 +557,7 @@ Expected: PASS
 - Consumes: `SearchQuery.{CollectionID,Mine}`, `viewer`, `newItemURL`
 - Produces: `func (s *server) collectionFilter(r *http.Request) int64`, one of the viewer's own or 0; `collectionLinks(path string, collections []catalog.Collection, current int64)` in place of `kindLinks`; `newResultRow(view catalog.ItemView, kind catalog.Kind) resultRow`
 
-- [ ] **Step 1: Write the failing tests.** Kaleb is in Movies and TV. "Dan's Movies" is someone else's.
+- [x] **Step 1: Write the failing tests.** Kaleb is in Movies and TV. "Dan's Movies" is someone else's.
 
 `TestHomeCollectionFilter`:
 
@@ -581,10 +584,10 @@ The options are "My collections" (no value), "Everyone's" (`all`), then groups l
 
 `TestToolsCoverYourCollections`: Rip Needed, Find upgrades, Missing seasons, Duplicate copies, and Wishlist list both of your collections and never Dan's. They're empty for someone in none. Wishlist and Rip Needed filter with `?collection=`; Rip Needed doesn't offer Other, and someone else's ID is no filter.
 
-- [ ] **Step 2: Run** `go test ./internal/web/`
+- [x] **Step 2: Run** `go test ./internal/web/`
 Expected: the new tests FAIL
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 - `searchForm` has `Collection string` (as given), `Mine`, and `Collections`, in place of `Kind`, `Kinds`, `HouseholdID`, and `Households`. "Show more" keeps `collection`.
 - The hidden search runs for any text search that isn't `all` with no Show. `Filtered`, and so "Clear filters", means a collection or Show was chosen.
@@ -592,10 +595,10 @@ Expected: the new tests FAIL
 - Tool functions lose their household argument and use the item's own copies and wishes. `ripURL` and `ripListURL` carry `collection` instead of `kind`.
 - "for your household" and "your household" in the tools' text become "you" or go: "No copies to rip.", "No upgrade suggestions.", "No missing seasons.", "See which copies you still need to rip.", "See what you have more than one copy of."
 
-- [ ] **Step 4: Run** `go test ./internal/web/`
+- [x] **Step 4: Run** `go test ./internal/web/`
 Expected: PASS, the whole package
 
-- [ ] **Step 5: Commit** `web: filter by collection`
+- [x] **Step 5: Commit** `web: filter by collection`
 
 ---
 
@@ -622,17 +625,17 @@ Expected: PASS, the whole package
 | `delete-item DB_PATH ITEM_ID DELETE` | as today |
 | `import [--apply] DB_PATH COLLECTION_ID CSV_PATH` | as today |
 
-- [ ] **Step 1: Write the failing tests**: `TestAdminCollections` (create, rename, add and remove a member, and list after each), `TestAdminMoveItems` (two items, then an item of another kind, which moves nothing and names `kind`), and invalid or unknown IDs for each command. Convert `TestAdminImport`. Delete the household and transfer tests.
+- [x] **Step 1: Write the failing tests**: `TestAdminCollections` (create, rename, add and remove a member, and list after each), `TestAdminMoveItems` (two items, then an item of another kind, which moves nothing and names `kind`), and invalid or unknown IDs for each command. Convert `TestAdminImport`. Delete the household and transfer tests.
 
-- [ ] **Step 2: Run** `go test ./cmd/magpie/`
+- [x] **Step 2: Run** `go test ./cmd/magpie/`
 Expected: FAIL
 
-- [ ] **Step 3: Implement.** `command` takes a minimum number of arguments and whether more are allowed, for `move-items`. The registry it builds needs the real kinds, since `create-collection` checks the kind.
+- [x] **Step 3: Implement.** `command` takes a minimum number of arguments and whether more are allowed, for `move-items`. The registry it builds needs the real kinds, since `create-collection` checks the kind.
 
-- [ ] **Step 4: Run** `just test && just lint`
+- [x] **Step 4: Run** `just test && just lint`
 Expected: PASS for every package
 
-- [ ] **Step 5: Commit** `admin: manage collections`
+- [x] **Step 5: Commit** `admin: manage collections`
 
 ---
 
@@ -641,16 +644,16 @@ Expected: PASS for every package
 **Files:**
 - Modify: `README.md`, `docs/style.md`
 
-- [ ] **Step 1: Update the README**: the introduction, the paragraphs on searching, adding, undo, wishlist, and tools, and "Households", which becomes "Collections" with Task 7's commands. Say that a new user can look around but needs `add-member` to add anything.
+- [x] **Step 1: Update the README**: the introduction, the paragraphs on searching, adding, undo, wishlist, and tools, and "Households", which becomes "Collections" with Task 7's commands. Say that a new user can look around but needs `add-member` to add anything.
 
-- [ ] **Step 2: Update `docs/style.md`**: the footer, tables without owner columns, result lines, the Collection filter and "In other collections", the add rows, the collection switch, and the rules on naming households.
+- [x] **Step 2: Update `docs/style.md`**: the footer, tables without owner columns, result lines, the Collection filter and "In other collections", the add rows, the collection switch, and the rules on naming households.
 
-- [ ] **Step 3: Check for leftovers**
+- [x] **Step 3: Check for leftovers**
 
 Run: `rg -in household --glob '!docs/superpowers/**' --glob '!internal/store/migrations/**' --glob '!import/**'`
 Expected: matches only in `store_test.go`'s migration tests
 
-- [ ] **Step 4: Migrate a copy of the development database and compare it.** Copy `dev/magpie.db` twice into a temporary directory, as `before.db` and `after.db`, then run `go run ./cmd/magpie admin collections <dir>/after.db`. Save this as `compare.sql` there and run `sqlite3 :memory: < compare.sql` from that directory:
+- [x] **Step 4: Migrate a copy of the development database and compare it.** Copy `dev/magpie.db` twice into a temporary directory, as `before.db` and `after.db`, then run `go run ./cmd/magpie admin collections <dir>/after.db`. Save this as `compare.sql` there and run `sqlite3 :memory: < compare.sql` from that directory:
 
 ```sql
 ATTACH 'before.db' AS b;
@@ -684,9 +687,9 @@ PRAGMA a.foreign_key_check;
 
 Expected: every `missing_or_changed` is 0, each pair of counts matches, and `foreign_key_check` prints nothing.
 
-- [ ] **Step 5: Use it in a browser** against `after.db`, at phone and desktop widths, in light and dark: search with each filter, add a movie, a season, an album, and an Other item, undo one, mark one ripped, and open the add page with no collection chosen. Sign in as a second dev user and check there's nothing to edit.
+- [x] **Step 5: Use it in a browser** against `after.db`, at phone and desktop widths, in light and dark: search with each filter, add a movie, a season, an album, and an Other item, undo one, mark one ripped, and open the add page with no collection chosen. Sign in as a second dev user and check there's nothing to edit.
 
-- [ ] **Step 6: Run** `just test && just lint`, then commit `docs: describe collections`
+- [x] **Step 6: Run** `just test && just lint`, then commit `docs: describe collections`
 
 ---
 

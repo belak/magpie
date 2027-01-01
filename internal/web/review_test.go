@@ -15,9 +15,9 @@ import (
 )
 
 func TestInlineCopyEditCanDelete(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "The Firm"},
-		[]catalog.CopyInput{{HouseholdID: 1, Format: "DVD"}}, nil)
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: moviesID, Title: "The Firm"},
+		[]catalog.CopyInput{{Format: "DVD"}}, nil)
 	assert.NoError(t, err)
 	view, err := svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
@@ -26,26 +26,26 @@ func TestInlineCopyEditCanDelete(t *testing.T) {
 	assert.Contains(t, body, fmt.Sprintf(`href="/copies/%d/delete"`, view.Copies[0].ID))
 }
 
-// addMovies adds "Movie 000" and on, with a copy of each for household 1.
+// addMovies adds "Movie 000" and on, with a copy of each in Movies.
 func addMovies(t *testing.T, svc *catalog.Service, n int) {
 	t.Helper()
 	for i := range n {
-		_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: fmt.Sprintf("Movie %03d", i)},
-			[]catalog.CopyInput{{HouseholdID: 1}}, nil)
+		_, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: moviesID, Title: fmt.Sprintf("Movie %03d", i)},
+			[]catalog.CopyInput{{}}, nil)
 		assert.NoError(t, err)
 	}
 }
 
 func TestListShowsMore(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
 	addMovies(t, svc, 120)
 
-	body := get(srv, "/?household=1&kind=movie", "sub-kaleb").Body.String()
+	body := get(srv, "/?collection=1", "sub-kaleb").Body.String()
 	assert.Contains(t, body, "<span>50 of 120 items</span>")
 	assert.Contains(t, body, "Movie 049")
 	assert.NotContains(t, body, "Movie 050")
 	// The filters stay, and a page without scripts opens at the new rows.
-	next := "/?household=1&amp;kind=movie&amp;limit=100"
+	next := "/?collection=1&amp;limit=100"
 	assert.Contains(t, body, `href="`+next+`#more"`)
 	assert.Contains(t, body, `hx-get="`+next+`"`)
 
@@ -67,7 +67,7 @@ func TestListShowsMore(t *testing.T) {
 }
 
 func TestListIgnoresBadLimit(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
 	addMovies(t, svc, 60)
 	for _, limit := range []string{"0", "-5", "7", "x"} {
 		assert.Contains(t, get(srv, "/?limit="+limit, "sub-kaleb").Body.String(), "50 of 60 items", limit)
@@ -75,7 +75,7 @@ func TestListIgnoresBadLimit(t *testing.T) {
 }
 
 func TestTextSearchIsCapped(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
 	addMovies(t, svc, 55)
 	body := get(srv, "/?q=movie", "sub-kaleb").Body.String()
 	assert.Contains(t, body, "Showing the first 50")
@@ -84,20 +84,20 @@ func TestTextSearchIsCapped(t *testing.T) {
 }
 
 func TestSearchAnnouncesCount(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
 	addMovies(t, svc, 55)
-	_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Gladiator"}, nil, nil)
+	_, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: moviesID, Title: "Gladiator"}, nil, nil)
 	assert.NoError(t, err)
 
 	// The live region is on the page before anything is put in it.
 	assert.Contains(t, get(srv, "/", "sub-kaleb").Body.String(), `<p id="result-count" class="sr-only" role="status"></p>`)
 	for path, want := range map[string]string{
-		"/":                         "50 of 56 items",
-		"/?q=movie":                 "First 50 items",
-		"/?q=gladiator":             "1 item",
-		"/?q=gladiator&household=1": "Nothing matches these filters. 1 hidden by your filters.",
-		"/?q=zebra":                 "Nothing matches.",
-		"/?kind=music":              "Nothing matches these filters.",
+		"/":                        "50 of 56 items",
+		"/?q=movie":                "First 50 items",
+		"/?q=gladiator":            "1 item",
+		"/?q=gladiator&show=owned": "Nothing matches these filters. 1 hidden by your filters.",
+		"/?q=zebra":                "Nothing matches.",
+		"/?collection=3":           "Nothing matches these filters.",
 	} {
 		assert.Contains(t, getHTMX(srv, path, "sub-kaleb").Body.String(),
 			`<div hx-swap-oob="innerHTML:#result-count">`+want+`</div>`, path)
@@ -105,7 +105,7 @@ func TestSearchAnnouncesCount(t *testing.T) {
 }
 
 func TestTextSearchSortsBySortTitle(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
 	titles := []string{
 		"Austin Powers: International Man of Mystery",
 		"Austin Powers: The Spy Who Shagged Me",
@@ -113,7 +113,7 @@ func TestTextSearchSortsBySortTitle(t *testing.T) {
 	}
 	for i, title := range titles {
 		_, err := svc.CreateItem(t.Context(), catalog.ItemInput{
-			Kind: "movie", Title: title, SortTitle: fmt.Sprintf("Austin Powers %d", i+1),
+			CollectionID: moviesID, Title: title, SortTitle: fmt.Sprintf("Austin Powers %d", i+1),
 		}, nil, nil)
 		assert.NoError(t, err)
 	}
@@ -128,9 +128,9 @@ func TestTextSearchSortsBySortTitle(t *testing.T) {
 }
 
 func TestTextSearchSortsNumbersByValue(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
 	for _, title := range []string{"Volume 10", "Volume 9"} {
-		_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: title}, nil, nil)
+		_, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: moviesID, Title: title}, nil, nil)
 		assert.NoError(t, err)
 	}
 	body := get(srv, "/?q=volume", "sub-kaleb").Body.String()
@@ -138,14 +138,14 @@ func TestTextSearchSortsNumbersByValue(t *testing.T) {
 }
 
 func TestSearchDoesNotPushHistory(t *testing.T) {
-	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	srv, _, _ := newTestServerWithCollections(t, "sub-kaleb")
 	body := get(srv, "/", "sub-kaleb").Body.String()
 	assert.Contains(t, body, `hx-replace-url="true"`)
 	assert.NotContains(t, body, "hx-push-url")
 }
 
 func TestHistoryRestoreGetsFullPage(t *testing.T) {
-	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	srv, _, _ := newTestServerWithCollections(t, "sub-kaleb")
 	req := httptest.NewRequest("GET", "/?q=x", nil)
 	req.Header.Set("HX-Request", "true")
 	req.Header.Set("HX-History-Restore-Request", "true")
@@ -155,15 +155,15 @@ func TestHistoryRestoreGetsFullPage(t *testing.T) {
 }
 
 func TestInlineCopySaveRefreshesTable(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
-		Kind: "tv", Title: "Downton Abbey", Details: json.RawMessage(`{"seasons":[1,2,3]}`),
-	}, []catalog.CopyInput{{HouseholdID: 1, Format: "DVD", Details: json.RawMessage(`{"season":1}`)}}, nil)
+		CollectionID: tvID, Title: "Downton Abbey", Details: json.RawMessage(`{"seasons":[1,2,3]}`),
+	}, []catalog.CopyInput{{Format: "DVD", Details: json.RawMessage(`{"season":1}`)}}, nil)
 	assert.NoError(t, err)
 	view, err := svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
 
-	form := url.Values{"household_id": {"1"}, "format": {"DVD"}, "season": {"3"}}
+	form := url.Values{"format": {"DVD"}, "season": {"3"}}
 	req := httptest.NewRequest("POST", fmt.Sprintf("/copies/%d", view.Copies[0].ID), strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("HX-Request", "true")
@@ -174,14 +174,14 @@ func TestInlineCopySaveRefreshesTable(t *testing.T) {
 }
 
 func TestInlineCopySaveErrorKeepsEditorOpen(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "The Firm"},
-		[]catalog.CopyInput{{HouseholdID: 1, Format: "DVD"}}, nil)
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: moviesID, Title: "The Firm"},
+		[]catalog.CopyInput{{Format: "DVD"}}, nil)
 	assert.NoError(t, err)
 	view, err := svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
 
-	form := url.Values{"household_id": {"1"}, "format": {"Laserdisc"}}
+	form := url.Values{"format": {"Laserdisc"}}
 	req := httptest.NewRequest("POST", fmt.Sprintf("/copies/%d", view.Copies[0].ID), strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("HX-Request", "true")
@@ -192,26 +192,26 @@ func TestInlineCopySaveErrorKeepsEditorOpen(t *testing.T) {
 }
 
 func TestDeleteWishShowsSeason(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "tv", Title: "Downton Abbey"}, nil,
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: tvID, Title: "Downton Abbey"}, nil,
 		[]catalog.WantInput{
-			{HouseholdID: 1, Note: "Blu-ray", Details: json.RawMessage(`{"season":7}`)},
-			{HouseholdID: 1, Details: json.RawMessage(`{}`)},
+			{Note: "Blu-ray", Details: json.RawMessage(`{"season":7}`)},
+			{Details: json.RawMessage(`{}`)},
 		})
 	assert.NoError(t, err)
 	view, err := svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
 
 	body := get(srv, fmt.Sprintf("/wishlist/%d/delete", view.Wants[0].ID), "sub-kaleb").Body.String()
-	assert.Contains(t, body, "Season 7, Any format, Blu-ray (yours)")
+	assert.Contains(t, body, "Season 7, Any format, Blu-ray")
 	body = get(srv, fmt.Sprintf("/wishlist/%d/delete", view.Wants[1].ID), "sub-kaleb").Body.String()
-	assert.Contains(t, body, "All seasons, Any format (yours)")
+	assert.Contains(t, body, "All seasons, Any format")
 }
 
 func TestTVNothingOwnedNoSeasons(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "tv", Title: "The Rockford Files"}, nil,
-		[]catalog.WantInput{{HouseholdID: 1, Details: json.RawMessage(`{}`)}})
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: tvID, Title: "The Rockford Files"}, nil,
+		[]catalog.WantInput{{Details: json.RawMessage(`{}`)}})
 	assert.NoError(t, err)
 	body := get(srv, fmt.Sprintf("/items/%d", item.ID), "sub-kaleb").Body.String()
 	assert.Contains(t, body, "Not owned yet.")

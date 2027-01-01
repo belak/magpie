@@ -21,7 +21,7 @@ type toolRow struct {
 
 // eachItem calls fn with every item matching q and its kind.
 func (s *server) eachItem(r *http.Request, q catalog.SearchQuery, fn func(catalog.ItemView, catalog.Kind)) error {
-	views, err := s.cfg.Catalog.Search(r.Context(), q)
+	views, err := s.catalog(r).Search(r.Context(), q)
 	if err != nil {
 		return err
 	}
@@ -43,12 +43,11 @@ func (s *server) respondRow(w http.ResponseWriter, r *http.Request, row templ.Co
 	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
-// kindFilter is the kind a list is filtered by. An unknown one is no filter.
-func (s *server) kindFilter(r *http.Request) string {
-	if kind, ok := s.cfg.Kinds.Get(r.URL.Query().Get("kind")); ok {
-		return kind.Name()
-	}
-	return ""
+// collectionFilter is the collection a list is filtered by, or 0. Only the
+// viewer's own are choices.
+func (s *server) collectionFilter(r *http.Request) int64 {
+	c, _ := viewerFrom(r.Context()).member(parseID(r.URL.Query().Get("collection")))
+	return c.ID
 }
 
 // isFragment reports whether htmx wants part of a page, not a full one.

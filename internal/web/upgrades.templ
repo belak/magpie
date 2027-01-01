@@ -5,7 +5,7 @@ templ upgradeList(candidates []upgradeCandidate, notice string) {
 	if notice != "" {
 		<p class="notice" role="status">{ notice }</p>
 	}
-	@toolPanel("Suggestions", "No upgrade suggestions for your household.", len(candidates)) {
+	@toolPanel("Suggestions", "No upgrade suggestions.", len(candidates)) {
 		for _, c := range candidates {
 			@upgradeRow(c)
 		}

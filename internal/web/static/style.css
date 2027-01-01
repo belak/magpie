@@ -538,6 +538,7 @@ td.editor-cell {
 
 .segmented {
   display: flex;
+  flex-wrap: wrap;
   margin: 0 0 var(--space);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
@@ -720,11 +721,24 @@ form[role="search"] ::placeholder {
 
 .search-filters {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: var(--space);
 }
 
-/* A result: its title, then a line per household. */
+/* A link for each collection the search text can be added to. */
+.add-row {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space);
+  padding-block: 0;
+}
+
+.add-row > * {
+  padding-block: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+/* A result: its title, then its copies and wishes. */
 .row-main {
   overflow-wrap: anywhere;
 }
@@ -993,7 +1007,7 @@ html:has(.save-bar) {
   scroll-padding-bottom: 12rem;
 }
 
-/* What households have, above the setup form. */
+/* What's already there, above the setup form. */
 .holdings {
   margin: 0 0 var(--space);
 }

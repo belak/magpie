@@ -1,151 +1,103 @@
 package web_test
 
 import (
-	"fmt"
 	"net/http"
 	"net/url"
-	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
+
+	"github.com/belak/magpie/internal/catalog"
 )
 
-func TestHouseholdsManageOnlyTheirOwnCollection(t *testing.T) {
-	srv, svc := newTestServer(t)
-	ctx := t.Context()
-	members := []struct {
-		subject string
-		name    string
-		id      int64
-	}{
-		{subject: "sub-north", name: "North Shelf"},
-		{subject: "sub-south", name: "South Shelf"},
-	}
-	for i := range members {
-		m := &members[i]
-		h, err := svc.CreateHousehold(ctx, m.name)
-		assert.NoError(t, err)
-		m.id = h.ID
-		u, err := svc.EnsureUser(ctx, m.subject, "", "")
-		assert.NoError(t, err)
-		assert.NoError(t, svc.SetUserHousehold(ctx, u.ID, h.ID))
-	}
-
-	// A new title and its copy can be added even with stale owner fields.
-	southID := strconv.FormatInt(members[1].id, 10)
-	rec := postForm(srv, "/items/new/setup?household="+southID, members[0].subject, url.Values{
-		"kind": {"movie"}, "title": {"The Firm"}, "household_id": {southID}, "format": {"DVD"}, "save": {"copy"},
+func TestOnlyMembersEdit(t *testing.T) {
+	srv, svc, _ := newTestServerWithCollections(t, kaleb)
+	saved, err := svc.Save(t.Context(), catalog.SaveInput{
+		Item:   catalog.ItemInput{CollectionID: moviesID, Title: "The Firm"},
+		Copies: []catalog.CopyInput{{Format: "VHS"}},
+		Wants:  []catalog.WantInput{{Format: "4K"}},
 	})
-	assert.Equal(t, http.StatusSeeOther, rec.Code)
-	view := onlyItem(t, svc)
-	assert.Equal(t, 1, len(view.Copies))
-	assert.Equal(t, members[0].id, view.Copies[0].HouseholdID)
-	assert.NoError(t, svc.DeleteCopy(ctx, view.Copies[0].ID, members[0].id))
-	itemID := view.Item.ID
-	itemPath := fmt.Sprintf("/items/%d", itemID)
-
-	// Shared metadata can be edited by a member of either household.
-	rec = postForm(srv, itemPath, members[1].subject, url.Values{
-		"title": {"The Firm"}, "notes": {"Shared notes"},
-	})
-	assert.Equal(t, http.StatusSeeOther, rec.Code)
-	assert.Contains(t, get(srv, itemPath, members[0].subject).Body.String(), "Shared notes")
-
-	for i, m := range members {
-		otherID := strconv.FormatInt(members[1-i].id, 10)
-		filter := "?household=" + otherID
-		browse := get(srv, "/"+filter+"&show=owned", m.subject)
-		assert.Equal(t, http.StatusOK, browse.Code)
-		if i == 1 {
-			assert.Contains(t, browse.Body.String(), "The Firm")
-		}
-		for _, route := range []struct{ path, label string }{
-			{"/copies", ">Add copy</button>"},
-			{"/wishlist", ">Add to wishlist</button>"},
-		} {
-			for _, form := range []string{
-				get(srv, itemPath+route.path+"/new"+filter, m.subject).Body.String(),
-				getHTMX(srv, itemPath+route.path+"/new"+filter, m.subject).Body.String(),
-			} {
-				assert.Contains(t, form, route.label)
-				assert.NotContains(t, form, `name="household_id"`)
-			}
-			rec := postForm(srv, itemPath+route.path+filter, m.subject, url.Values{
-				"household_id": {otherID}, "format": {"DVD"}, "want_note": {m.name + " wish"},
-			})
-			assert.Equal(t, http.StatusSeeOther, rec.Code)
-			assert.Equal(t, itemPath, rec.Header().Get("Location"))
-		}
-	}
-
-	before, err := svc.GetItem(ctx, itemID)
 	assert.NoError(t, err)
-	assert.Equal(t, 2, len(before.Copies))
-	assert.Equal(t, 2, len(before.Wants))
-	for i, m := range members {
-		assert.Equal(t, m.id, before.Copies[i].HouseholdID)
-		assert.Equal(t, m.id, before.Wants[i].HouseholdID)
-	}
-	for i, m := range members {
-		other := members[1-i]
-		ownCopy := fmt.Sprintf("/copies/%d", before.Copies[i].ID)
-		ownWish := fmt.Sprintf("/wishlist/%d", before.Wants[i].ID)
-		foreignCopy := fmt.Sprintf("/copies/%d", before.Copies[1-i].ID)
-		foreignWish := fmt.Sprintf("/wishlist/%d", before.Wants[1-i].ID)
-		for _, body := range []string{
-			get(srv, itemPath, m.subject).Body.String(),
-			getHTMX(srv, itemPath, m.subject).Body.String(),
-			getHTMX(srv, ownCopy+"/edit", m.subject).Body.String(),
-		} {
-			assert.Contains(t, body, "<td>"+other.name+"</td>")
-			assert.Contains(t, body, other.name+" wish")
-			// Its Edit link, or its form when open.
-			assert.Contains(t, body, `="`+ownCopy)
-			assert.Contains(t, body, `href="`+ownWish+`/edit"`)
-			assert.NotContains(t, body, foreignCopy+"/")
-			assert.NotContains(t, body, foreignWish+"/")
-		}
-		for _, path := range []string{foreignCopy, foreignWish} {
-			assert.Equal(t, http.StatusNotFound, get(srv, path+"/edit", m.subject).Code)
-			assert.Equal(t, http.StatusNotFound, getHTMX(srv, path+"/edit", m.subject).Code)
-			assert.Equal(t, http.StatusNotFound, get(srv, path+"/delete", m.subject).Code)
-			rec := postForm(srv, path, m.subject, url.Values{
-				"household_id": {strconv.FormatInt(m.id, 10)}, "format": {"4K"}, "want_note": {"Overwritten"},
-			})
-			assert.Equal(t, http.StatusNotFound, rec.Code)
-			rec = postForm(srv, path+"/delete", m.subject, url.Values{"confirm": {"yes"}})
-			assert.Equal(t, http.StatusNotFound, rec.Code)
-		}
-		rec := postForm(srv, itemPath+"/delete", m.subject, url.Values{"confirm": {"yes"}})
-		assert.Equal(t, http.StatusConflict, rec.Code)
-	}
-	after, err := svc.GetItem(ctx, itemID)
+	empty, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: moviesID, Title: "Dune"}, nil, nil)
 	assert.NoError(t, err)
-	assert.Equal(t, before, after)
+	tape, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: moviesID, Title: "Heat"},
+		[]catalog.CopyInput{{Format: "VHS"}}, nil)
+	assert.NoError(t, err)
+	show := addShow(t, svc, 3, nil, nil)
+	item := "/items/" + itoa(saved.Item.ID)
+	copyPath, wishPath := "/copies/"+itoa(saved.Copies[0].ID), "/wishlist/"+itoa(saved.Wants[0].ID)
+	rip, upgrade := "/rip-needed/"+itoa(saved.Copies[0].ID), "/upgrades/"+itoa(tape.ID)
 
-	for i, m := range members {
-		copyID, wishID := before.Copies[i].ID, before.Wants[i].ID
-		copyPath, wishPath := fmt.Sprintf("/copies/%d", copyID), fmt.Sprintf("/wishlist/%d", wishID)
-		form := url.Values{
-			"household_id": {strconv.FormatInt(members[1-i].id, 10)}, "format": {"Blu-ray"}, "want_note": {"Revised"},
+	// Anyone can look.
+	for _, body := range []string{
+		get(srv, item, "sub-dan").Body.String(),
+		getHTMX(srv, item, "sub-dan").Body.String(),
+		get(srv, "/items/"+itoa(show.ID), "sub-dan").Body.String(),
+	} {
+		for _, link := range []string{`/edit"`, "/copies/new", "/wishlist/new", `/delete"`, "/items/new/setup"} {
+			assert.NotContains(t, body, link)
 		}
-		assert.Equal(t, http.StatusSeeOther, postForm(srv, copyPath, m.subject, form).Code)
-		assert.Equal(t, http.StatusSeeOther, postForm(srv, wishPath, m.subject, form).Code)
-		c, err := svc.GetCopy(ctx, copyID)
+	}
+	page := get(srv, item, "sub-dan")
+	assert.Equal(t, http.StatusOK, page.Code)
+	assert.Contains(t, page.Body.String(), "<td>VHS </td>")
+	assert.Contains(t, page.Body.String(), `<a href="/?collection=1">Movies</a>`)
+	assert.Contains(t, getHTMX(srv, item, "sub-dan").Body.String(), "<td>VHS </td>")
+
+	state := func() []catalog.ItemView {
+		t.Helper()
+		views, err := svc.Search(t.Context(), catalog.SearchQuery{})
 		assert.NoError(t, err)
-		assert.Equal(t, m.id, c.HouseholdID)
-		assert.Equal(t, "Blu-ray", c.Format)
-		w, err := svc.GetWant(ctx, wishID)
-		assert.NoError(t, err)
-		assert.Equal(t, m.id, w.HouseholdID)
-		assert.Equal(t, "Revised", w.Note)
-
-		confirm := url.Values{"confirm": {"yes"}}
-		assert.Equal(t, http.StatusSeeOther, postForm(srv, copyPath+"/delete", m.subject, confirm).Code)
-		assert.Equal(t, http.StatusSeeOther, postForm(srv, wishPath+"/delete", m.subject, confirm).Code)
+		return views
 	}
-	view, err = svc.GetItem(ctx, itemID)
-	assert.NoError(t, err)
-	assert.Equal(t, 0, len(view.Copies))
-	assert.Equal(t, 0, len(view.Wants))
+	before := state()
+	form := url.Values{
+		"title": {"Changed"}, "format": {"DVD"}, "want_format": {"DVD"}, "confirm": {"yes"},
+		"ripped": {"on"}, "dismissed": {"on"},
+	}
+	gets := []string{
+		item + "/edit", item + "/delete", item + "/copies/new", item + "/wishlist/new",
+		"/items/" + itoa(empty.ID) + "/edit", "/items/" + itoa(empty.ID) + "/delete",
+		copyPath + "/edit", copyPath + "/delete", wishPath + "/edit", wishPath + "/delete", rip, upgrade,
+	}
+	posts := []string{
+		item, item + "/delete", item + "/copies", item + "/wishlist", "/items/" + itoa(empty.ID) + "/delete",
+		copyPath, copyPath + "/delete", wishPath, wishPath + "/delete",
+		rip, rip + "/ripped", upgrade, upgrade + "/dismiss",
+	}
+	request := func(method, path, subject string, full bool) int {
+		req, err := http.NewRequestWithContext(t.Context(), method, path, strings.NewReader(form.Encode()))
+		assert.NoError(t, err)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if !full {
+			req.Header.Set("HX-Request", "true")
+		}
+		return do(srv, req, subject).Code
+	}
+	for _, full := range []bool{true, false} {
+		for _, path := range gets {
+			assert.Equal(t, http.StatusNotFound, request("GET", path, "sub-dan", full), "GET %s", path)
+		}
+		for _, path := range posts {
+			assert.Equal(t, http.StatusNotFound, request("POST", path, "sub-dan", full), "POST %s", path)
+		}
+	}
+	assert.Equal(t, before, state())
+
+	// A member's requests work. A title in use can't be deleted.
+	for _, path := range gets {
+		want := http.StatusOK
+		if path == item+"/delete" {
+			want = http.StatusConflict
+		}
+		assert.Equal(t, want, request("GET", path, kaleb, true), "GET %s", path)
+	}
+	for _, path := range []string{
+		item, item + "/copies", item + "/wishlist", upgrade + "/dismiss", rip + "/ripped", copyPath, wishPath,
+		copyPath + "/delete", wishPath + "/delete", "/items/" + itoa(empty.ID) + "/delete",
+	} {
+		assert.Equal(t, http.StatusSeeOther, request("POST", path, kaleb, true), "POST %s", path)
+	}
+	assert.Equal(t, 3, len(state()))
 }

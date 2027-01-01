@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -10,13 +11,19 @@ import (
 	"github.com/peterbourgon/ff/v4"
 
 	"github.com/belak/magpie/internal/catalog"
+	"github.com/belak/magpie/internal/kind/movie"
+	"github.com/belak/magpie/internal/kind/music"
+	"github.com/belak/magpie/internal/kind/other"
+	"github.com/belak/magpie/internal/kind/tv"
 	"github.com/belak/magpie/internal/store"
 )
 
 func newAdminCommand(rootFlags *ff.FlagSet, out io.Writer) *ff.Command {
 	flags := ff.NewFlagSet("admin").SetParent(rootFlags)
 	type action func(context.Context, *catalog.Service, []string) error
-	command := func(name, params, help string, argc int, exec action) *ff.Command {
+	// command takes argc arguments after DB_PATH, or that many and up when
+	// more is set.
+	command := func(name, params, help string, argc int, more bool, exec action) *ff.Command {
 		usage := "magpie admin " + name + " DB_PATH" + params
 		return &ff.Command{
 			Name:      name,
@@ -24,7 +31,7 @@ func newAdminCommand(rootFlags *ff.FlagSet, out io.Writer) *ff.Command {
 			ShortHelp: help,
 			Flags:     ff.NewFlagSet(name).SetParent(flags),
 			Exec: func(ctx context.Context, args []string) error {
-				if len(args) != argc+1 || strings.TrimSpace(args[0]) == "" {
+				if len(args) < argc+1 || (len(args) > argc+1 && !more) || strings.TrimSpace(args[0]) == "" {
 					return fmt.Errorf("usage: %s", usage)
 				}
 				database, err := store.OpenExisting(ctx, args[0])
@@ -32,7 +39,7 @@ func newAdminCommand(rootFlags *ff.FlagSet, out io.Writer) *ff.Command {
 					return err
 				}
 				defer database.Close()
-				return exec(ctx, catalog.NewService(database, catalog.NewRegistry()), args[1:])
+				return exec(ctx, catalog.NewService(database, catalog.NewRegistry(movie.New(), tv.New(), music.New(), other.New())), args[1:])
 			},
 		}
 	}
@@ -40,64 +47,52 @@ func newAdminCommand(rootFlags *ff.FlagSet, out io.Writer) *ff.Command {
 	return &ff.Command{
 		Name:      "admin",
 		Usage:     "magpie admin <SUBCOMMAND> DB_PATH ...",
-		ShortHelp: "manage households and shared catalog records locally",
+		ShortHelp: "manage collections and their members locally",
 		Flags:     flags,
 		Subcommands: []*ff.Command{
 			newImportCommand(flags, out),
-			command("users", "", "list local users and their assignments", 0,
+			command("users", "", "list everyone who has signed in", 0, false,
 				func(ctx context.Context, svc *catalog.Service, _ []string) error {
 					return listUsers(ctx, svc, out)
 				}),
-			command("households", "", "list households", 0,
+			command("collections", "", "list collections with their kinds and members", 0, false,
 				func(ctx context.Context, svc *catalog.Service, _ []string) error {
-					houses, err := svc.Households(ctx)
-					if err != nil {
-						return err
-					}
-					for _, h := range houses {
-						if _, err := fmt.Fprintf(out, "%d\t%q\n", h.ID, h.Name); err != nil {
-							return err
-						}
-					}
-					return nil
+					return listCollections(ctx, svc, out)
 				}),
-			command("create-household", " NAME", "create a household", 1,
+			command("create-collection", " NAME KIND", "create a collection of movie, tv, music, or other items", 2, false,
 				func(ctx context.Context, svc *catalog.Service, args []string) error {
-					h, err := svc.CreateHousehold(ctx, args[0])
+					c, err := svc.CreateCollection(ctx, args[0], args[1])
 					if err != nil {
 						return err
 					}
-					_, err = fmt.Fprintf(out, "%d\t%q\n", h.ID, h.Name)
+					_, err = fmt.Fprintf(out, "%d\t%q\n", c.ID, c.Name)
 					return err
 				}),
-			command("assign", " USER_ID HOUSEHOLD_ID", "assign or reassign a local user", 2,
+			command("rename-collection", " COLLECTION_ID NAME", "rename a collection", 2, false,
 				func(ctx context.Context, svc *catalog.Service, args []string) error {
-					uid, err := adminID("user", args[0])
+					id, err := adminID("collection", args[0])
 					if err != nil {
 						return err
 					}
-					hid, err := adminID("household", args[1])
-					if err != nil {
-						return err
-					}
-					return svc.SetUserHousehold(ctx, uid, hid)
+					return svc.RenameCollection(ctx, id, args[1])
 				}),
-			command("rename-household", " HOUSEHOLD_ID NAME", "rename a household", 2,
+			command("add-member", " COLLECTION_ID USER_ID", "let a user change a collection", 2, false,
 				func(ctx context.Context, svc *catalog.Service, args []string) error {
-					id, err := adminID("household", args[0])
-					if err != nil {
-						return err
-					}
-					return svc.RenameHousehold(ctx, id, args[1])
+					return changeMember(ctx, args, svc.AddMember)
 				}),
-			command("merge-households", " FROM_ID INTO_ID MERGE", "move everything into another household and delete the first", 3, mergeHouseholds),
-			command("collection", " HOUSEHOLD_ID", "list a household's copies and wishlist entries with their IDs", 1,
+			command("remove-member", " COLLECTION_ID USER_ID", "stop a user from changing a collection", 2, false,
+				func(ctx context.Context, svc *catalog.Service, args []string) error {
+					return changeMember(ctx, args, svc.RemoveMember)
+				}),
+			command("collection", " COLLECTION_ID", "list a collection's copies and wishlist entries with their IDs", 1, false,
 				func(ctx context.Context, svc *catalog.Service, args []string) error {
 					return listCollection(ctx, svc, out, args[0])
 				}),
-			command("transfer-wish", " WISH_ID HOUSEHOLD_ID", "move a wishlist entry to another household", 2, transferWish),
-			command("transfer-copy", " COPY_ID HOUSEHOLD_ID", "move a copy to another household", 2, transferCopy),
-			command("delete-item", " ITEM_ID DELETE", "delete a shared title and all its copies and wishlist entries", 2, deleteItem),
+			command("move-items", " COLLECTION_ID ITEM_ID...", "move titles to another collection of the same kind", 2, true,
+				func(ctx context.Context, svc *catalog.Service, args []string) error {
+					return moveItems(ctx, svc, out, args)
+				}),
+			command("delete-item", " ITEM_ID DELETE", "delete a title and all its copies and wishlist entries", 2, false, deleteItem),
 		},
 	}
 }
@@ -107,17 +102,36 @@ func listUsers(ctx context.Context, svc *catalog.Service, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintln(out, "USER_ID\tHOUSEHOLD_ID\tNAME\tEMAIL\tSUBJECT"); err != nil {
+	if _, err := fmt.Fprintln(out, "USER_ID\tNAME\tEMAIL\tSUBJECT"); err != nil {
 		return err
 	}
 	for _, u := range users {
-		assignment := "pending"
-		if u.HouseholdID != nil {
-			assignment = strconv.FormatInt(*u.HouseholdID, 10)
+		if _, err := fmt.Fprintf(out, "%d\t%q\t%q\t%q\n", u.ID, u.Name, u.Email, u.Subject); err != nil {
+			return err
 		}
-		_, err := fmt.Fprintf(out, "%d\t%s\t%q\t%q\t%q\n",
-			u.ID, assignment, u.Name, u.Email, u.Subject)
+	}
+	return nil
+}
+
+func listCollections(ctx context.Context, svc *catalog.Service, out io.Writer) error {
+	collections, err := svc.Collections(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintln(out, "COLLECTION_ID\tNAME\tKIND\tMEMBERS"); err != nil {
+		return err
+	}
+	for _, c := range collections {
+		users, err := svc.Members(ctx, c.ID)
 		if err != nil {
+			return err
+		}
+		ids := make([]string, len(users))
+		for i, u := range users {
+			ids[i] = strconv.FormatInt(u.ID, 10)
+		}
+		members := cmp.Or(strings.Join(ids, ","), "-")
+		if _, err := fmt.Fprintf(out, "%d\t%q\t%s\t%s\n", c.ID, c.Name, c.Kind, members); err != nil {
 			return err
 		}
 	}
@@ -132,78 +146,75 @@ func adminID(kind, raw string) (int64, error) {
 	return id, nil
 }
 
-func transferCopy(ctx context.Context, svc *catalog.Service, args []string) error {
-	id, err := adminID("copy", args[0])
+// changeMember adds or removes a collection's member.
+func changeMember(ctx context.Context, args []string, change func(ctx context.Context, collectionID, userID int64) error) error {
+	collectionID, err := adminID("collection", args[0])
 	if err != nil {
 		return err
 	}
-	hid, err := adminID("household", args[1])
+	userID, err := adminID("user", args[1])
 	if err != nil {
 		return err
 	}
-	return svc.TransferCopy(ctx, id, hid)
+	return change(ctx, collectionID, userID)
 }
 
-func transferWish(ctx context.Context, svc *catalog.Service, args []string) error {
-	id, err := adminID("wish", args[0])
+func moveItems(ctx context.Context, svc *catalog.Service, out io.Writer, args []string) error {
+	collectionID, err := adminID("collection", args[0])
 	if err != nil {
 		return err
 	}
-	hid, err := adminID("household", args[1])
-	if err != nil {
+	ids := make([]int64, len(args)-1)
+	for i, arg := range args[1:] {
+		if ids[i], err = adminID("item", arg); err != nil {
+			return err
+		}
+	}
+	if err := svc.MoveItems(ctx, collectionID, ids); err != nil {
 		return err
 	}
-	return svc.TransferWant(ctx, id, hid)
+	items := "items"
+	if len(ids) == 1 {
+		items = "item"
+	}
+	_, err = fmt.Fprintf(out, "%d %s moved\n", len(ids), items)
+	return err
 }
 
-func mergeHouseholds(ctx context.Context, svc *catalog.Service, args []string) error {
-	if args[2] != "MERGE" {
-		return fmt.Errorf("pass MERGE to confirm moving everything and deleting the first household")
-	}
-	from, err := adminID("household", args[0])
-	if err != nil {
-		return err
-	}
-	to, err := adminID("household", args[1])
-	if err != nil {
-		return err
-	}
-	return svc.MergeHouseholds(ctx, from, to)
-}
-
+// listCollection lists what a collection holds. A title without copies or
+// wishes gets a row of its own, since move-items and delete-item need its ID.
 func listCollection(ctx context.Context, svc *catalog.Service, out io.Writer, rawID string) error {
-	id, err := adminID("household", rawID)
+	id, err := adminID("collection", rawID)
 	if err != nil {
 		return err
 	}
-	if _, err := svc.Household(ctx, id); err != nil {
-		return err
+	if _, err := svc.Collection(ctx, id); err != nil {
+		return fmt.Errorf("collection %d: %w", id, err)
 	}
-	views, err := svc.Search(ctx, catalog.SearchQuery{})
+	views, err := svc.Search(ctx, catalog.SearchQuery{CollectionID: id})
 	if err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintln(out, "TYPE\tID\tTITLE\tFORMAT\tDETAILS"); err != nil {
+	if _, err := fmt.Fprintln(out, "ITEM_ID\tTYPE\tID\tTITLE\tFORMAT\tDETAILS"); err != nil {
 		return err
 	}
-	row := func(kind string, id int64, title, format string, details []byte) error {
-		_, err := fmt.Fprintf(out, "%s\t%d\t%q\t%q\t%s\n", kind, id, title, format, details)
+	row := func(item catalog.Item, kind, id, format string, details []byte) error {
+		_, err := fmt.Fprintf(out, "%d\t%s\t%s\t%q\t%q\t%s\n", item.ID, kind, id, item.Title, format, details)
 		return err
 	}
 	for _, v := range views {
-		for _, c := range v.Copies {
-			if c.HouseholdID != id {
-				continue
+		if len(v.Copies)+len(v.Wants) == 0 {
+			if err := row(v.Item, "item", "-", "", v.Item.Details); err != nil {
+				return err
 			}
-			if err := row("copy", c.ID, v.Item.Title, c.Format, c.Details); err != nil {
+		}
+		for _, c := range v.Copies {
+			if err := row(v.Item, "copy", strconv.FormatInt(c.ID, 10), c.Format, c.Details); err != nil {
 				return err
 			}
 		}
 		for _, w := range v.Wants {
-			if w.HouseholdID != id {
-				continue
-			}
-			if err := row("wish", w.ID, v.Item.Title, w.Format, w.Details); err != nil {
+			if err := row(v.Item, "wish", strconv.FormatInt(w.ID, 10), w.Format, w.Details); err != nil {
 				return err
 			}
 		}

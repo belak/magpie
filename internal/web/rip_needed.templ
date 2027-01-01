@@ -2,9 +2,9 @@ package web
 
 import "github.com/belak/magpie/internal/catalog"
 
-templ ripList(candidates []ripCandidate, kinds []catalog.Kind, filter string) {
+templ ripList(candidates []ripCandidate, collections []catalog.Collection, filter int64) {
 	<h1>{ ripNeededTitle }</h1>
-	@kindLinks(ripNeededPath, kinds, filter)
+	@collectionLinks(ripNeededPath, collections, filter)
 	@toolPanel("Copies to rip", ripEmptyText(filter), len(candidates)) {
 		for _, c := range candidates {
 			@ripRow(c)
@@ -12,11 +12,11 @@ templ ripList(candidates []ripCandidate, kinds []catalog.Kind, filter string) {
 	}
 }
 
-func ripEmptyText(filter string) string {
-	if filter != "" {
+func ripEmptyText(filter int64) string {
+	if filter != 0 {
 		return "Nothing matches."
 	}
-	return "No copies to rip for your household."
+	return "No copies to rip."
 }
 
 templ ripRow(c ripCandidate) {

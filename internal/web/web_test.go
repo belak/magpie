@@ -45,17 +45,47 @@ func newTestServerWithLookups(t *testing.T, lookups map[string]catalog.Lookup) (
 	return srv, svc
 }
 
-// newTestServerWithHousehold also creates a household and puts subject in
-// it.
-func newTestServerWithHousehold(t *testing.T, subject, household string) (http.Handler, *catalog.Service) {
+// The collections newTestServerWithCollections makes.
+const (
+	moviesID int64 = iota + 1
+	tvID
+	musicID
+	otherID
+)
+
+// newTestServerWithCollections has a collection of each kind, by kind, with
+// subject a member of them all.
+func newTestServerWithCollections(t *testing.T, subject string) (http.Handler, *catalog.Service, map[string]catalog.Collection) {
 	t.Helper()
 	srv, svc := newTestServer(t)
-	h, err := svc.CreateHousehold(t.Context(), household)
+	return srv, svc, addCollections(t, svc, subject)
+}
+
+func addCollections(t *testing.T, svc *catalog.Service, subject string) map[string]catalog.Collection {
+	t.Helper()
+	cols := map[string]catalog.Collection{}
+	for _, c := range []struct{ name, kind string }{
+		{"Movies", "movie"}, {"TV", "tv"}, {"Music", "music"}, {"Other", "other"},
+	} {
+		cols[c.kind] = addCollection(t, svc, c.name, c.kind, subject)
+	}
+	return cols
+}
+
+// addCollection adds a collection with one member.
+func addCollection(t *testing.T, svc *catalog.Service, name, kind, subject string) catalog.Collection {
+	t.Helper()
+	c, err := svc.CreateCollection(t.Context(), name, kind)
 	assert.NoError(t, err)
+	addMember(t, svc, c.ID, subject)
+	return c
+}
+
+func addMember(t *testing.T, svc *catalog.Service, collectionID int64, subject string) {
+	t.Helper()
 	u, err := svc.EnsureUser(t.Context(), subject, "", "")
 	assert.NoError(t, err)
-	assert.NoError(t, svc.SetUserHousehold(t.Context(), u.ID, h.ID))
-	return srv, svc
+	assert.NoError(t, svc.AddMember(t.Context(), collectionID, u.ID))
 }
 
 func do(srv http.Handler, req *http.Request, subject string) *httptest.ResponseRecorder {
@@ -95,74 +125,60 @@ func TestStaticNeedsNoIdentity(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "--modus-bg-main")
 }
 
-func TestNewUserGetsTheirOwnHousehold(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "North Shelf")
-	ctx := t.Context()
-	const subject = "sub-new"
-
-	// The first request can be a write, and a submitted owner is ignored.
-	rec := postForm(srv, "/items/new/setup", subject, url.Values{
-		"kind": {"movie"}, "title": {"The Firm"}, "household_id": {"1"}, "format": {"DVD"}, "save": {"copy"},
-	})
-	assert.Equal(t, http.StatusSeeOther, rec.Code)
-	users, err := svc.Users(ctx)
+func TestNewUserHasNoCollections(t *testing.T) {
+	srv, svc, _ := newTestServerWithCollections(t, kaleb)
+	assert.Equal(t, http.StatusOK, get(srv, "/", "sub-new").Code)
+	users, err := svc.Users(t.Context())
 	assert.NoError(t, err)
 	assert.Equal(t, 2, len(users))
-	assert.Equal(t, subject, users[1].Subject)
-	own := *users[1].HouseholdID
-	assert.NotEqual(t, int64(1), own)
-	assert.Equal(t, own, onlyItem(t, svc).Copies[0].HouseholdID)
-
-	// Later requests keep it.
-	rec = get(srv, "/", subject)
-	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), "<span>Household</span>")
-	households, err := svc.Households(ctx)
+	assert.Equal(t, "sub-new", users[1].Subject)
+	collections, err := svc.For(users[1].ID).Collections(t.Context())
 	assert.NoError(t, err)
-	assert.Equal(t, 2, len(households))
-
-	// An operator's move takes effect on the next request.
-	assert.NoError(t, svc.SetUserHousehold(ctx, users[1].ID, 1))
-	assert.Contains(t, get(srv, "/", subject).Body.String(), "<span>North Shelf</span>")
+	assert.Equal(t, 4, len(collections))
+	for _, c := range collections {
+		assert.False(t, c.Member, c.Name)
+	}
 }
 
-func TestExistingMemberCannotSwitchHouseholds(t *testing.T) {
-	const subject = "sub-member"
-	srv, svc := newTestServerWithHousehold(t, subject, "North Shelf")
-	other, err := svc.CreateHousehold(t.Context(), "South Shelf")
-	assert.NoError(t, err)
-	rec := get(srv, "/", subject)
-	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), "<span>North Shelf</span>")
-
-	rec = postForm(srv, "/household", subject, url.Values{
-		"household_id": {strconv.FormatInt(other.ID, 10)},
+func TestFooterNamesUser(t *testing.T) {
+	kinds := catalog.NewRegistry(movie.New())
+	srv, err := web.New(web.Config{
+		Catalog:  catalog.NewService(storetest.Open(t), kinds),
+		Kinds:    kinds,
+		Identity: web.IdentityConfig{UserHeader: userHeader, EmailHeader: "X-Email", NameHeader: "X-Name"},
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
-	assert.Equal(t, http.StatusNotFound, rec.Code)
-	rec = get(srv, "/", subject)
-	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), "<span>North Shelf</span>")
+	assert.NoError(t, err)
+	for _, tt := range []struct{ name, email, want string }{
+		{"Alex Smith", "alex@example.com", "Alex Smith"},
+		{" ", "alex@example.com", "alex"},
+		{"", "", "Signed in"},
+	} {
+		req := httptest.NewRequest("GET", "/", nil)
+		req.Header.Set("X-Name", tt.name)
+		req.Header.Set("X-Email", tt.email)
+		assert.Contains(t, do(srv, req, "sub-alex").Body.String(), "<span>"+tt.want+"</span>")
+	}
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 func TestCrossOriginPostRejected(t *testing.T) {
-	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "North Shelf")
-	req := httptest.NewRequest("POST", "/items/new/setup", strings.NewReader("kind=movie&title=The+Firm&save=copy"))
+	srv, _, _ := newTestServerWithCollections(t, "sub-kaleb")
+	req := httptest.NewRequest("POST", "/items/new/setup", strings.NewReader("collection=1&title=The+Firm&save=copy"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
 	assert.Equal(t, http.StatusForbidden, do(srv, req, "sub-kaleb").Code)
 }
 
 func TestLayoutLinks(t *testing.T) {
-	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	srv, _, _ := newTestServerWithCollections(t, "sub-kaleb")
 	body := get(srv, "/", "sub-kaleb").Body.String()
 	assert.Contains(t, body, `<a href="/items/new">Add item</a>`)
 	assert.Contains(t, body, `aria-label="Magpie catalog" aria-current="page"`)
-	bodyAdd := get(srv, "/items/new/setup?kind=movie", "sub-kaleb").Body.String()
+	bodyAdd := get(srv, "/items/new/setup?collection=1", "sub-kaleb").Body.String()
 	assert.Contains(t, bodyAdd, `<a href="/items/new" aria-current="page">Add item</a>`)
-	assert.Contains(t, body, `<span>Kaleb &amp; Sereina</span>`)
-	assert.NotContains(t, body, `href="/household"`)
+	assert.Contains(t, body, `<span>Signed in</span>`)
 	assert.Contains(t, body, "magpie test")
 	assert.Contains(t, body, `href="/static/style.css"`)
 	assert.Contains(t, body, `<header class="site">`)

@@ -11,23 +11,21 @@ import (
 )
 
 const createCopy = `-- name: CreateCopy :one
-INSERT INTO copies (item_id, household_id, format, notes, details)
-VALUES (?, ?, ?, ?, ?)
-RETURNING id, item_id, household_id, format, notes, details, created_at, updated_at
+INSERT INTO copies (item_id, format, notes, details)
+VALUES (?, ?, ?, ?)
+RETURNING id, item_id, format, notes, details, created_at, updated_at
 `
 
 type CreateCopyParams struct {
-	ItemID      int64
-	HouseholdID int64
-	Format      *string
-	Notes       string
-	Details     string
+	ItemID  int64
+	Format  *string
+	Notes   string
+	Details string
 }
 
 func (q *Queries) CreateCopy(ctx context.Context, arg CreateCopyParams) (Copy, error) {
 	row := q.db.QueryRowContext(ctx, createCopy,
 		arg.ItemID,
-		arg.HouseholdID,
 		arg.Format,
 		arg.Notes,
 		arg.Details,
@@ -36,7 +34,6 @@ func (q *Queries) CreateCopy(ctx context.Context, arg CreateCopyParams) (Copy, e
 	err := row.Scan(
 		&i.ID,
 		&i.ItemID,
-		&i.HouseholdID,
 		&i.Format,
 		&i.Notes,
 		&i.Details,
@@ -47,16 +44,11 @@ func (q *Queries) CreateCopy(ctx context.Context, arg CreateCopyParams) (Copy, e
 }
 
 const deleteCopy = `-- name: DeleteCopy :execrows
-DELETE FROM copies WHERE id = ? AND household_id = ?
+DELETE FROM copies WHERE id = ?
 `
 
-type DeleteCopyParams struct {
-	ID          int64
-	HouseholdID int64
-}
-
-func (q *Queries) DeleteCopy(ctx context.Context, arg DeleteCopyParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteCopy, arg.ID, arg.HouseholdID)
+func (q *Queries) DeleteCopy(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteCopy, id)
 	if err != nil {
 		return 0, err
 	}
@@ -64,7 +56,7 @@ func (q *Queries) DeleteCopy(ctx context.Context, arg DeleteCopyParams) (int64, 
 }
 
 const getCopy = `-- name: GetCopy :one
-SELECT id, item_id, household_id, format, notes, details, created_at, updated_at FROM copies WHERE id = ?
+SELECT id, item_id, format, notes, details, created_at, updated_at FROM copies WHERE id = ?
 `
 
 func (q *Queries) GetCopy(ctx context.Context, id int64) (Copy, error) {
@@ -73,7 +65,6 @@ func (q *Queries) GetCopy(ctx context.Context, id int64) (Copy, error) {
 	err := row.Scan(
 		&i.ID,
 		&i.ItemID,
-		&i.HouseholdID,
 		&i.Format,
 		&i.Notes,
 		&i.Details,
@@ -87,32 +78,27 @@ const lastFormat = `-- name: LastFormat :one
 SELECT CAST(format AS TEXT) AS format FROM (
   SELECT coalesce(c.format, '') AS format, c.created_at, 1 AS is_copy, c.id
   FROM copies c JOIN items i ON i.id = c.item_id
-  WHERE c.household_id = ?1 AND i.kind = ?2
+  WHERE i.collection_id = ?1
   UNION ALL
   SELECT w.format, w.created_at, 0 AS is_copy, w.id
   FROM wants w JOIN items i ON i.id = w.item_id
-  WHERE w.household_id = ?1 AND i.kind = ?2
+  WHERE i.collection_id = ?1
 )
 ORDER BY created_at DESC, is_copy DESC, id DESC
 LIMIT 1
 `
 
-type LastFormatParams struct {
-	HouseholdID int64
-	Kind        string
-}
-
-// The format of the newest copy or wish a household has of a kind, which is
-// blank when it doesn't name one.
-func (q *Queries) LastFormat(ctx context.Context, arg LastFormatParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, lastFormat, arg.HouseholdID, arg.Kind)
+// The format of the newest copy or wish in a collection, which is blank when
+// it doesn't name one.
+func (q *Queries) LastFormat(ctx context.Context, collectionID int64) (string, error) {
+	row := q.db.QueryRowContext(ctx, lastFormat, collectionID)
 	var format string
 	err := row.Scan(&format)
 	return format, err
 }
 
 const listCopiesForItem = `-- name: ListCopiesForItem :many
-SELECT id, item_id, household_id, format, notes, details, created_at, updated_at FROM copies WHERE item_id = ? ORDER BY id
+SELECT id, item_id, format, notes, details, created_at, updated_at FROM copies WHERE item_id = ? ORDER BY id
 `
 
 func (q *Queries) ListCopiesForItem(ctx context.Context, itemID int64) ([]Copy, error) {
@@ -127,7 +113,6 @@ func (q *Queries) ListCopiesForItem(ctx context.Context, itemID int64) ([]Copy, 
 		if err := rows.Scan(
 			&i.ID,
 			&i.ItemID,
-			&i.HouseholdID,
 			&i.Format,
 			&i.Notes,
 			&i.Details,
@@ -148,7 +133,7 @@ func (q *Queries) ListCopiesForItem(ctx context.Context, itemID int64) ([]Copy, 
 }
 
 const listCopiesForItems = `-- name: ListCopiesForItems :many
-SELECT id, item_id, household_id, format, notes, details, created_at, updated_at FROM copies WHERE item_id IN (/*SLICE:item_ids*/?) ORDER BY id
+SELECT id, item_id, format, notes, details, created_at, updated_at FROM copies WHERE item_id IN (/*SLICE:item_ids*/?) ORDER BY id
 `
 
 func (q *Queries) ListCopiesForItems(ctx context.Context, itemIds []int64) ([]Copy, error) {
@@ -173,7 +158,6 @@ func (q *Queries) ListCopiesForItems(ctx context.Context, itemIds []int64) ([]Co
 		if err := rows.Scan(
 			&i.ID,
 			&i.ItemID,
-			&i.HouseholdID,
 			&i.Format,
 			&i.Notes,
 			&i.Details,
@@ -193,50 +177,18 @@ func (q *Queries) ListCopiesForItems(ctx context.Context, itemIds []int64) ([]Co
 	return items, nil
 }
 
-const moveCopies = `-- name: MoveCopies :exec
-UPDATE copies SET household_id = ?1 WHERE household_id = ?2
-`
-
-type MoveCopiesParams struct {
-	ToID   int64
-	FromID int64
-}
-
-func (q *Queries) MoveCopies(ctx context.Context, arg MoveCopiesParams) error {
-	_, err := q.db.ExecContext(ctx, moveCopies, arg.ToID, arg.FromID)
-	return err
-}
-
-const transferCopy = `-- name: TransferCopy :execrows
-UPDATE copies SET household_id = ? WHERE id = ?
-`
-
-type TransferCopyParams struct {
-	HouseholdID int64
-	ID          int64
-}
-
-func (q *Queries) TransferCopy(ctx context.Context, arg TransferCopyParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, transferCopy, arg.HouseholdID, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const updateCopy = `-- name: UpdateCopy :one
 UPDATE copies
 SET format = ?, notes = ?, details = ?, updated_at = CURRENT_TIMESTAMP
-WHERE id = ? AND household_id = ?
-RETURNING id, item_id, household_id, format, notes, details, created_at, updated_at
+WHERE id = ?
+RETURNING id, item_id, format, notes, details, created_at, updated_at
 `
 
 type UpdateCopyParams struct {
-	Format      *string
-	Notes       string
-	Details     string
-	ID          int64
-	HouseholdID int64
+	Format  *string
+	Notes   string
+	Details string
+	ID      int64
 }
 
 func (q *Queries) UpdateCopy(ctx context.Context, arg UpdateCopyParams) (Copy, error) {
@@ -245,13 +197,11 @@ func (q *Queries) UpdateCopy(ctx context.Context, arg UpdateCopyParams) (Copy, e
 		arg.Notes,
 		arg.Details,
 		arg.ID,
-		arg.HouseholdID,
 	)
 	var i Copy
 	err := row.Scan(
 		&i.ID,
 		&i.ItemID,
-		&i.HouseholdID,
 		&i.Format,
 		&i.Notes,
 		&i.Details,

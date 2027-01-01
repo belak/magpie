@@ -22,7 +22,7 @@ import (
 
 // newImportCommand adds a reviewed spreadsheet of titles.
 func newImportCommand(adminFlags *ff.FlagSet, out io.Writer) *ff.Command {
-	const usage = "magpie admin import [--apply] DB_PATH HOUSEHOLD_ID CSV_PATH"
+	const usage = "magpie admin import [--apply] DB_PATH COLLECTION_ID CSV_PATH"
 	flags := ff.NewFlagSet("import").SetParent(adminFlags)
 	var (
 		apply     = flags.BoolLong("apply", "save the import rather than previewing it")
@@ -31,13 +31,13 @@ func newImportCommand(adminFlags *ff.FlagSet, out io.Writer) *ff.Command {
 	return &ff.Command{
 		Name:      "import",
 		Usage:     usage,
-		ShortHelp: "add a spreadsheet of movies, shows, and albums with links to a household",
+		ShortHelp: "add a spreadsheet of movies, shows, and albums with links to a collection",
 		Flags:     flags,
 		Exec: func(ctx context.Context, args []string) error {
 			if len(args) != 3 {
 				return fmt.Errorf("usage: %s", usage)
 			}
-			householdID, err := adminID("household", args[1])
+			collectionID, err := adminID("collection", args[1])
 			if err != nil {
 				return err
 			}
@@ -66,7 +66,7 @@ func newImportCommand(adminFlags *ff.FlagSet, out io.Writer) *ff.Command {
 					mu.Name(): music.NewLookup(musicbrainz.New(userAgent())),
 				},
 			}
-			res, err := sheet.Import(ctx, householdID, rows, *apply)
+			res, err := sheet.Import(ctx, collectionID, rows, *apply)
 			if err != nil {
 				return err
 			}

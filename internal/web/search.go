@@ -13,8 +13,8 @@ import (
 	"github.com/belak/magpie/internal/natsort"
 )
 
-// resultRow is one item in the results: who has it and who wants it, or
-// why the filters hid it.
+// resultRow is one item in the results: its copies and wishes, or why the
+// filters hid it.
 type resultRow struct {
 	Item   catalog.Item
 	Meta   string
@@ -22,7 +22,7 @@ type resultRow struct {
 	Reason string
 }
 
-// resultLine is one household's copies or wishes: "Yours: DVD, not ripped".
+// resultLine is an item's copies or wishes: "Yours: DVD, not ripped".
 type resultLine struct {
 	Text string
 	Kind resultLineKind
@@ -31,45 +31,53 @@ type resultLine struct {
 type resultLineKind int
 
 const (
-	lineOther resultLineKind = iota // another household's, or nobody's
+	lineOther resultLineKind = iota // someone else's, or nobody's
 	lineYours                       // the viewer's copies
 	lineWish                        // the viewer's wishes
 )
 
-// newResultRow describes who has view, with the viewer's household first.
-// Another household's wishes are listed only when form asks for them.
-func newResultRow(view catalog.ItemView, kind catalog.Kind, form searchForm, viewerID int64) resultRow {
+// newResultRow describes view's copies and wishes, naming the collection
+// when it isn't one of the viewer's.
+func newResultRow(view catalog.ItemView, kind catalog.Kind) resultRow {
 	row := resultRow{Item: view.Item, Meta: metaLine(view.Item, kind)}
-	var others, wishes []resultLine
-	for _, h := range form.Households {
-		copies, wants := householdHoldings(view, h.ID)
-		mine := h.ID == viewerID
-		if text := summaryText(kind.Summary(view.Item, copies, nil), mine); text != "" {
-			if mine {
-				row.Lines = append(row.Lines, resultLine{"Yours: " + text, lineYours})
-			} else {
-				others = append(others, resultLine{h.Name + ": " + text, lineOther})
-			}
-		}
-		text := summaryText(kind.Summary(view.Item, nil, wants), false)
-		yours, theirs := "You want: "+text, h.Name+" wants: "+text
-		if !hasFormats(kind) {
-			yours, theirs = "On your wishlist", "On "+h.Name+"'s wishlist"
-		}
-		switch {
-		case text == "":
-		case mine:
-			wishes = append([]resultLine{{yours, lineWish}}, wishes...)
-		case form.HouseholdID == h.ID, form.HouseholdID == 0 && form.Show == catalog.ShowWishlist:
-			wishes = append(wishes, resultLine{theirs, lineOther})
-		}
-	}
-	row.Lines = append(row.Lines, others...)
-	if len(view.Copies) == 0 {
+	name, mine := view.Collection.Name, view.Collection.Member
+	switch text := summaryText(kind.Summary(view.Item, view.Copies, nil), mine); {
+	case text == "":
 		row.Lines = append(row.Lines, resultLine{"Not owned", lineOther})
+	case mine:
+		row.Lines = append(row.Lines, resultLine{"Yours: " + text, lineYours})
+	default:
+		row.Lines = append(row.Lines, resultLine{name + ": " + text, lineOther})
 	}
-	row.Lines = append(row.Lines, wishes...)
+	wishes := summaryText(kind.Summary(view.Item, nil, view.Wants), false)
+	yours, theirs := "You want: "+wishes, name+" wants: "+wishes
+	if !hasFormats(kind) {
+		yours, theirs = "On your wishlist", "On the wishlist in "+name
+	}
+	switch {
+	case wishes == "":
+	case mine:
+		row.Lines = append(row.Lines, resultLine{yours, lineWish})
+	default:
+		row.Lines = append(row.Lines, resultLine{theirs, lineOther})
+	}
 	return row
+}
+
+// hiddenReason says which of form's filters left view out. It's "" when the
+// row's lines already say it isn't owned.
+func hiddenReason(view catalog.ItemView, form searchForm) string {
+	c := view.Collection
+	if !form.everyone() && form.Collection != idText(c.ID) && (form.Collection != "" || !c.Member) {
+		return "In " + c.Name
+	}
+	switch form.Show {
+	case catalog.ShowWishlist:
+		return "Not on the wishlist"
+	case catalog.ShowUnowned:
+		return "Owned"
+	}
+	return ""
 }
 
 // summaryText joins a summary, with what isn't ripped if ripping is set.
@@ -84,84 +92,18 @@ func summaryText(parts []catalog.SummaryPart, ripping bool) string {
 	return strings.Join(texts, " · ")
 }
 
-// hiddenReason says which of form's filters left view out.
-func hiddenReason(view catalog.ItemView, kind catalog.Kind, form searchForm, viewerID int64) string {
-	if form.Kind != "" && form.Kind != view.Item.Kind {
-		return "Filed under " + kind.Label()
-	}
-
-	var selected string
-	var owners []string // everyone with a copy but the selected household
-	youOwn := false
-	for _, h := range form.Households {
-		copies, _ := householdHoldings(view, h.ID)
-		switch {
-		case h.ID == form.HouseholdID:
-			selected = h.Name
-		case len(copies) == 0:
-		case h.ID == viewerID:
-			youOwn = true
-		default:
-			owners = append(owners, h.Name)
-		}
-	}
-	mine := form.HouseholdID == viewerID
-
-	switch form.Show {
-	case catalog.ShowWishlist:
-		switch {
-		case form.HouseholdID == 0:
-			return "Not on anyone's wishlist"
-		case mine:
-			return "Not on your wishlist"
-		}
-		return "Not on " + selected + "'s wishlist"
-	case catalog.ShowUnowned:
-		switch {
-		case form.HouseholdID == 0:
-			return ownsText(youOwn, owners)
-		case mine:
-			return ownsText(true, nil)
-		}
-		return ownsText(false, []string{selected})
-	}
-	// Otherwise the selected household has no copy.
-	if !youOwn && len(owners) == 0 {
-		return "Nobody owns this"
-	}
-	if mine {
-		return ownsText(false, owners) + "; you don't"
-	}
-	return ownsText(youOwn, owners) + "; " + selected + " doesn't"
-}
-
-// ownsText is "You and Cedar own this".
-func ownsText(you bool, names []string) string {
-	if you {
-		names = append([]string{"You"}, names...)
-	}
-	verb := " own this"
-	if !you && len(names) == 1 {
-		verb = " owns this"
-	}
-	if last := len(names) - 1; last > 0 {
-		return strings.Join(names[:last], ", ") + " and " + names[last] + verb
-	}
-	return strings.Join(names, "") + verb
-}
-
 // searchResult is what the results list shows.
 type searchResult struct {
 	Rows       []resultRow
-	New        int         // the first row that Show more added, or 0
-	Total      int         // how many there are to list, without search text
-	MoreURL    string      // lists more of them; "" when that's all
-	Truncated  bool        // more matched the text than Rows holds
-	Hidden     []resultRow // text matches the filters left out
-	MoreHidden bool        // more were left out than Hidden holds
-	Text       string      // the search text, offered as a title to add
-	Kind       string
-	Filtered   bool
+	New        int                  // the first row that Show more added, or 0
+	Total      int                  // how many there are to list, without search text
+	MoreURL    string               // lists more of them; "" when that's all
+	Truncated  bool                 // more matched the text than Rows holds
+	Hidden     []resultRow          // text matches the filters left out
+	MoreHidden bool                 // more were left out than Hidden holds
+	Text       string               // the search text, offered as a title to add
+	AddTo      []catalog.Collection // where the title could go
+	Filtered   bool                 // a collection or Show was chosen
 }
 
 func (r searchResult) clearFiltersURL() templ.SafeURL {
@@ -169,6 +111,11 @@ func (r searchResult) clearFiltersURL() templ.SafeURL {
 		return "/"
 	}
 	return templ.SafeURL("/?" + url.Values{"q": {r.Text}}.Encode())
+}
+
+// everyoneURL is the same search in every collection.
+func (r searchResult) everyoneURL() templ.SafeURL {
+	return templ.SafeURL("/?" + url.Values{"collection": {everyones}, "q": {r.Text}}.Encode())
 }
 
 // countText says how many rows are listed, and of how many.
@@ -195,7 +142,11 @@ func (r searchResult) announcement() string {
 	if r.MoreHidden {
 		hidden = "More than " + hidden
 	}
-	return strings.TrimSuffix(text, ".") + ". " + hidden + " hidden by your filters."
+	where := " in other collections."
+	if r.Filtered {
+		where = " hidden by your filters."
+	}
+	return strings.TrimSuffix(text, ".") + ". " + hidden + where
 }
 
 // emptyText is why there are no rows.
@@ -224,27 +175,60 @@ const pageSize = 50
 // shown by sort title.
 const textSearchLimit = 50
 
-// hiddenLimit caps the matches listed as hidden by the filters.
+// hiddenLimit caps the matches listed that the filters left out.
 const hiddenLimit = 10
+
+// everyones is the collection filter's value for every collection.
+const everyones = "all"
 
 type searchForm struct {
 	Text        string
-	Kind        string
-	HouseholdID int64
+	Collection  string // an ID, everyones, or "" when none was chosen
 	Show        string
 	Limit       int // items to list when there's no text
-	Kinds       []catalog.Kind
-	Households  []catalog.Household
+	Collections []catalog.Collection
+	Mine        []catalog.Collection // the viewer's
+}
+
+// everyone reports whether the form covers every collection. It does without
+// a choice for someone who isn't in any.
+func (f searchForm) everyone() bool {
+	return f.Collection == everyones || (f.Collection == "" && len(f.Mine) == 0)
+}
+
+// others lists the collections that aren't the viewer's.
+func (f searchForm) others() []catalog.Collection {
+	return slices.DeleteFunc(slices.Clone(f.Collections), func(c catalog.Collection) bool { return c.Member })
+}
+
+// parseCollection keeps a collection filter only if it's one of the choices.
+func (f searchForm) parseCollection(v string) string {
+	if v == everyones && len(f.Mine) > 0 {
+		return v
+	}
+	id := parseID(v)
+	if slices.ContainsFunc(f.Collections, func(c catalog.Collection) bool { return c.ID == id }) {
+		return idText(id)
+	}
+	return ""
+}
+
+// addTo lists where the search text can be added as a title: the chosen
+// collection if it's the viewer's, or else any of theirs.
+func (f searchForm) addTo() []catalog.Collection {
+	for _, c := range f.Mine {
+		if idText(c.ID) == f.Collection {
+			return []catalog.Collection{c}
+		}
+	}
+	return f.Mine
 }
 
 // moreURL lists another page of items.
 func (f searchForm) moreURL() string {
 	q := url.Values{"limit": {strconv.Itoa(f.Limit + pageSize)}}
-	if f.Kind != "" {
-		q.Set("kind", f.Kind)
-	}
-	if f.HouseholdID != 0 {
-		q.Set("household", strconv.FormatInt(f.HouseholdID, 10))
+	if f.Collection != "" {
+		q.Set("collection", f.Collection)
 	}
 	if f.Show != "" {
 		q.Set("show", f.Show)
@@ -277,26 +261,15 @@ func parseShow(v string) string {
 }
 
 func (s *server) home(w http.ResponseWriter, r *http.Request) {
-	households, err := s.cfg.Catalog.Households(r.Context())
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-
+	v := viewerFrom(r.Context())
 	form := searchForm{
-		Text:       strings.TrimSpace(r.URL.Query().Get("q")),
-		Kind:       r.URL.Query().Get("kind"),
-		Show:       parseShow(r.URL.Query().Get("show")),
-		Limit:      max(int(parseID(r.URL.Query().Get("limit"))), pageSize),
-		Kinds:      s.cfg.Kinds.All(),
-		Households: households,
+		Text:        strings.TrimSpace(r.URL.Query().Get("q")),
+		Show:        parseShow(r.URL.Query().Get("show")),
+		Limit:       max(int(parseID(r.URL.Query().Get("limit"))), pageSize),
+		Collections: v.Collections,
+		Mine:        v.mine(),
 	}
-	// An unknown household is no filter, which is what the form shows.
-	id := parseID(r.URL.Query().Get("household"))
-	if slices.ContainsFunc(households, func(h catalog.Household) bool { return h.ID == id }) {
-		form.HouseholdID = id
-	}
-
+	form.Collection = form.parseCollection(r.URL.Query().Get("collection"))
 	res, err := s.search(r, form)
 	if err != nil {
 		s.fail(w, r, err)
@@ -310,21 +283,22 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var saved *receipt
-	if rec, ok := s.receipts.find(r.URL.Query().Get("saved"), viewerFrom(r.Context()).Household.ID); ok && !rec.Undone {
+	if rec, ok := s.receipts.find(r.URL.Query().Get("saved"), viewerFrom(r.Context()).User.ID); ok && !rec.Undone {
 		saved = &rec
 	}
 	s.render(w, r, http.StatusOK, s.page(r, "Magpie", searchPage(form, res, saved, r.URL.Query().Has("expired"))))
 }
 
 func (s *server) search(r *http.Request, form searchForm) (searchResult, error) {
-	viewerID := viewerFrom(r.Context()).Household.ID
 	res := searchResult{
 		Text:     form.Text,
-		Kind:     form.Kind,
-		Filtered: form.Kind != "" || form.HouseholdID != 0 || form.Show != "",
+		AddTo:    form.addTo(),
+		Filtered: form.Collection != "" || form.Show != "",
 	}
 
-	q := catalog.SearchQuery{Text: form.Text, Kind: form.Kind, HouseholdID: form.HouseholdID, Show: form.Show}
+	q := catalog.SearchQuery{
+		Text: form.Text, CollectionID: parseID(form.Collection), Mine: form.Collection == "" && !form.everyone(), Show: form.Show,
+	}
 	limit := 0
 	if form.Text != "" {
 		limit = textSearchLimit
@@ -342,23 +316,24 @@ func (s *server) search(r *http.Request, form searchForm) (searchResult, error) 
 	}
 	for _, v := range views {
 		if kind, ok := s.cfg.Kinds.Get(v.Item.Kind); ok {
-			res.Rows = append(res.Rows, newResultRow(v, kind, form, viewerID))
+			res.Rows = append(res.Rows, newResultRow(v, kind))
 		}
 	}
-	if form.Text == "" || !res.Filtered {
+	if form.Text == "" || (form.everyone() && form.Show == "") {
 		return res, nil
 	}
 
 	q.Hidden = true
-	views, res.MoreHidden, err = s.searchViews(r, q, hiddenLimit)
+	hidden, more, err := s.searchViews(r, q, hiddenLimit)
 	if err != nil {
 		return searchResult{}, err
 	}
-	for _, v := range views {
+	res.MoreHidden = more
+	for _, v := range hidden {
 		if kind, ok := s.cfg.Kinds.Get(v.Item.Kind); ok {
-			res.Hidden = append(res.Hidden, resultRow{
-				Item: v.Item, Meta: metaLine(v.Item, kind), Reason: hiddenReason(v, kind, form, viewerID),
-			})
+			row := newResultRow(v, kind)
+			row.Reason = hiddenReason(v, form)
+			res.Hidden = append(res.Hidden, row)
 		}
 	}
 	return res, nil
@@ -371,7 +346,7 @@ func (s *server) searchViews(r *http.Request, q catalog.SearchQuery, limit int) 
 	if limit > 0 {
 		q.Limit = limit + 1
 	}
-	views, err = s.cfg.Catalog.Search(r.Context(), q)
+	views, err = s.catalog(r).Search(r.Context(), q)
 	if err != nil {
 		return nil, false, err
 	}
@@ -409,21 +384,6 @@ func metaLine(item catalog.Item, kind catalog.Kind) string {
 		parts = append(parts, kind.Label())
 	}
 	return strings.Join(parts, " · ")
-}
-
-// newItemURL links to the add page, carrying kind and title.
-func newItemURL(kind, title string) templ.SafeURL {
-	q := url.Values{}
-	if kind != "" {
-		q.Set("kind", kind)
-	}
-	if title != "" {
-		q.Set("title", title)
-	}
-	if len(q) == 0 {
-		return "/items/new"
-	}
-	return templ.SafeURL("/items/new?" + q.Encode())
 }
 
 // addURL links to an item's add-copy or add-to-wishlist page, carrying the

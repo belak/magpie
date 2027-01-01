@@ -11,7 +11,7 @@ import (
 	"github.com/belak/magpie/internal/catalog"
 )
 
-// upgradeCandidate is an item or season your household only has in formats
+// upgradeCandidate is an item or season you only have in formats
 // worth upgrading. It's suggested unless it's wanted or dismissed.
 type upgradeCandidate struct {
 	Item      catalog.Item
@@ -90,7 +90,7 @@ func betterUpgradeFormat(kind catalog.Kind, format string) bool {
 
 // upgradeCandidates includes the wanted and dismissed ones, which lists leave
 // out.
-func upgradeCandidates(view catalog.ItemView, kind catalog.Kind, householdID int64, dismissed map[catalog.Upgrade]bool) []upgradeCandidate {
+func upgradeCandidates(view catalog.ItemView, kind catalog.Kind, dismissed map[catalog.Upgrade]bool) []upgradeCandidate {
 	formats := kind.Formats()
 	index := slices.IndexFunc(formats, func(f string) bool {
 		return betterUpgradeFormat(kind, f)
@@ -98,7 +98,7 @@ func upgradeCandidates(view catalog.ItemView, kind catalog.Kind, householdID int
 	if index < 0 {
 		return nil
 	}
-	groups := householdGroups(view, kind, householdID)
+	groups := kind.Groups(view.Item, view.Copies, view.Wants)
 	all := wishesForAll(groups)
 	var out []upgradeCandidate
 	for _, g := range groups {
@@ -135,17 +135,16 @@ type upgradeDraft struct {
 
 func (s *server) upgradesPage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	householdID := viewerFrom(r.Context()).Household.ID
-	dismissed, err := s.cfg.Catalog.DismissedUpgrades(r.Context(), householdID)
+	dismissed, err := s.catalog(r).DismissedUpgrades(r.Context())
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	done := catalog.Upgrade{ItemID: parseID(q.Get("done")), Season: int(parseID(q.Get("season")))}
 	var candidates []upgradeCandidate
-	err = s.eachItem(r, catalog.SearchQuery{HouseholdID: householdID, Show: catalog.ShowUpgrade},
+	err = s.eachItem(r, catalog.SearchQuery{Mine: true, Show: catalog.ShowUpgrade},
 		func(view catalog.ItemView, kind catalog.Kind) {
-			for _, c := range upgradeCandidates(view, kind, householdID, dismissed) {
+			for _, c := range upgradeCandidates(view, kind, dismissed) {
 				if c.open() || c.upgrade() == done {
 					candidates = append(candidates, c)
 				}
@@ -166,7 +165,7 @@ func (s *server) upgradesPage(w http.ResponseWriter, r *http.Request) {
 // responding itself if there isn't one.
 func (s *server) loadUpgrade(w http.ResponseWriter, r *http.Request) (itemPageData, upgradeCandidate, bool) {
 	w.Header().Set("Vary", "HX-Request, HX-History-Restore-Request")
-	d, ok := s.loadItem(w, r)
+	d, ok := s.loadMemberItem(w, r)
 	if !ok {
 		return itemPageData{}, upgradeCandidate{}, false
 	}
@@ -179,12 +178,12 @@ func (s *server) loadUpgrade(w http.ResponseWriter, r *http.Request) (itemPageDa
 			return itemPageData{}, upgradeCandidate{}, false
 		}
 	}
-	dismissed, err := s.cfg.Catalog.DismissedUpgrades(r.Context(), d.Household.ID)
+	dismissed, err := s.catalog(r).DismissedUpgrades(r.Context())
 	if err != nil {
 		s.fail(w, r, err)
 		return itemPageData{}, upgradeCandidate{}, false
 	}
-	candidates := upgradeCandidates(d.View, d.Kind, d.Household.ID, dismissed)
+	candidates := upgradeCandidates(d.View, d.Kind, dismissed)
 	i := slices.IndexFunc(candidates, func(c upgradeCandidate) bool { return c.Season == season })
 	if i < 0 {
 		gone := upgradeCandidate{Item: d.View.Item, Meta: metaLine(d.View.Item, d.Kind), Season: season}
@@ -234,8 +233,8 @@ func (s *server) reviewUpgrade(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	draft := upgradeDraft{Format: r.PostFormValue("want_format"), Note: r.PostFormValue("want_note")}
-	if _, err := s.cfg.Catalog.AddWant(r.Context(), d.View.Item.ID, catalog.WantInput{
-		HouseholdID: d.Household.ID, Format: draft.Format, Note: draft.Note, Details: details[0],
+	if _, err := s.catalog(r).AddWant(r.Context(), d.View.Item.ID, catalog.WantInput{
+		Format: draft.Format, Note: draft.Note, Details: details[0],
 	}); err != nil {
 		if errs, ok := formErrorsFor(err); ok {
 			draft.Errors = errs
@@ -251,16 +250,16 @@ func (s *server) reviewUpgrade(w http.ResponseWriter, r *http.Request) {
 
 // dismissUpgrade stops suggesting an upgrade, or suggests it again for Undo.
 func (s *server) dismissUpgrade(w http.ResponseWriter, r *http.Request) {
-	d, candidate, ok := s.loadUpgrade(w, r)
+	_, candidate, ok := s.loadUpgrade(w, r)
 	if !ok {
 		return
 	}
 	candidate.Dismissed = r.PostFormValue("dismissed") != ""
-	change := s.cfg.Catalog.RestoreUpgrade
+	change := s.catalog(r).RestoreUpgrade
 	if candidate.Dismissed {
-		change = s.cfg.Catalog.DismissUpgrade
+		change = s.catalog(r).DismissUpgrade
 	}
-	if err := change(r.Context(), d.Household.ID, candidate.Item.ID, candidate.Season); err != nil {
+	if err := change(r.Context(), candidate.Item.ID, candidate.Season); err != nil {
 		s.fail(w, r, err)
 		return
 	}

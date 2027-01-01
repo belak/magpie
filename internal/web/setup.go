@@ -81,16 +81,16 @@ func (d setupData) keepURL(itemID int64, seasons []int) templ.SafeURL {
 
 func (s *server) setupPage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	householdID := viewerFrom(r.Context()).Household.ID
+	userID := viewerFrom(r.Context()).User.ID
 	if id := q.Get("undone"); id != "" {
-		saved, ok := s.receipts.find(id, householdID)
+		saved, ok := s.receipts.find(id, userID)
 		if !ok {
 			http.Redirect(w, r, "/items/new", http.StatusSeeOther)
 			return
 		}
 		form := saved.Form
 		// Undo leaves the item if anything else was added to it.
-		switch _, err := s.cfg.Catalog.GetItem(r.Context(), saved.Saved.Item.ID); {
+		switch _, err := s.catalog(r).GetItem(r.Context(), saved.Saved.Item.ID); {
 		case err == nil:
 			form = withItem(form, saved.Saved.Item.ID)
 		case !errors.Is(err, catalog.ErrNotFound):
@@ -109,15 +109,14 @@ func (s *server) setupPage(w http.ResponseWriter, r *http.Request) {
 		s.setupExisting(w, r, parseID(id))
 		return
 	}
-	form, ok := s.addForm(r, q.Get("kind"))
+	form, ok := s.chooseCollection(w, r)
 	if !ok {
-		http.NotFound(w, r)
 		return
 	}
 	data := setupData{itemFormData: form}
 	data.Title = strings.TrimSpace(q.Get("title"))
 	if pick := q.Get("pick"); pick != "" {
-		found := s.lookup(r, form.Kind, url.Values{"pick": {pick}})
+		found := s.lookup(r, form.Kind, form.Collection.ID, url.Values{"pick": {pick}})
 		if found.Existing != nil {
 			s.setupExisting(w, r, found.Existing.ID)
 			return
@@ -138,7 +137,7 @@ func (s *server) setupExisting(w http.ResponseWriter, r *http.Request, id int64)
 	if !ok {
 		return
 	}
-	if rec, ok := s.receipts.find(r.URL.Query().Get("saved"), data.Household.ID); ok && !rec.Undone && rec.Saved.Item.ID == id {
+	if rec, ok := s.receipts.find(r.URL.Query().Get("saved"), viewerFrom(r.Context()).User.ID); ok && !rec.Undone && rec.Saved.Item.ID == id {
 		data.Saved = &rec
 	}
 	s.startSetup(w, r, data, id)
@@ -147,26 +146,21 @@ func (s *server) setupExisting(w http.ResponseWriter, r *http.Request, id int64)
 // existingSetup loads the item a setup page adds to, or responds with an
 // error.
 func (s *server) existingSetup(w http.ResponseWriter, r *http.Request, id int64) (setupData, bool) {
-	view, err := s.cfg.Catalog.GetItem(r.Context(), id)
+	view, err := s.catalog(r).GetItem(r.Context(), id)
 	if err != nil {
 		s.fail(w, r, err)
 		return setupData{}, false
 	}
-	form, ok := s.addForm(r, view.Item.Kind)
+	form, ok := s.addForm(r, view.Collection.ID)
 	if !ok {
 		http.NotFound(w, r)
 		return setupData{}, false
 	}
-	households, err := s.cfg.Catalog.Households(r.Context())
-	if err != nil {
-		s.fail(w, r, err)
-		return setupData{}, false
-	}
-	row := newResultRow(view, form.Kind, searchForm{Households: households}, form.Household.ID)
+	row := newResultRow(view, form.Kind)
 	form.Title, form.Details = view.Item.Title, view.Item.Details
 	data := setupData{itemFormData: form, Existing: &row}
 	if form.Kind.Seasonal() {
-		data.Seasons = seasonTiles(view, form.Kind, form.Household.ID)
+		data.Seasons = seasonTiles(view, form.Kind)
 	}
 	return data, true
 }
@@ -181,7 +175,7 @@ func (s *server) startSetup(w http.ResponseWriter, r *http.Request, data setupDa
 		data.Format = q.Get("format")
 	} else {
 		var err error
-		data.Format, data.Source, err = s.cfg.Catalog.StartFormat(r.Context(), data.Household.ID, data.Kind.Name(), itemID)
+		data.Format, data.Source, err = s.catalog(r).StartFormat(r.Context(), data.Collection.ID, itemID)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -217,8 +211,12 @@ func (s *server) readSetup(w http.ResponseWriter, r *http.Request, form url.Valu
 		}
 		data.SubmittedDetails, data.Errors = form, formErrors{}
 	} else {
-		if data.itemFormData, ok = s.addForm(r, form.Get("kind")); !ok {
-			http.Error(w, "Unknown kind.", http.StatusBadRequest)
+		if form.Get("collection") == "" {
+			http.Error(w, "Choose a collection to add to.", http.StatusBadRequest)
+			return setupData{}, catalog.SaveInput{}, false
+		}
+		if data.itemFormData, ok = s.addForm(r, parseID(form.Get("collection"))); !ok {
+			http.NotFound(w, r)
 			return setupData{}, catalog.SaveInput{}, false
 		}
 		in.Item, data.Errors = readItemForm(form, &data.itemFormData)
@@ -228,7 +226,7 @@ func (s *server) readSetup(w http.ResponseWriter, r *http.Request, form url.Valu
 			data.Match, data.MatchLookup = &catalog.Match{Provider: provider, ID: id}, l
 			in.Item.External = data.External
 			// Someone may have added it since the page was opened.
-			item, err := s.cfg.Catalog.ItemByExternalID(r.Context(), provider, id)
+			item, err := s.catalog(r).ItemByExternalID(r.Context(), data.Collection.ID, provider, id)
 			if err == nil {
 				return s.readSetup(w, r, withItem(form, item.ID))
 			}
@@ -261,7 +259,7 @@ func (s *server) saveSetup(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	householdID := data.Household.ID
+	userID := viewerFrom(r.Context()).User.ID
 	var err error
 	switch data.Pressed {
 	case showSeasons:
@@ -284,8 +282,8 @@ func (s *server) saveSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id := receiptID(householdID, r.PostForm)
-	err = s.receipts.save(id, householdID, func() (receipt, error) {
+	id := receiptID(userID, r.PostForm)
+	err = s.receipts.save(id, userID, func() (receipt, error) {
 		if data.byHand() {
 			namesake, err := s.namesake(r, data, in.Item.Year)
 			if err != nil {
@@ -296,7 +294,7 @@ func (s *server) saveSetup(w http.ResponseWriter, r *http.Request) {
 				return receipt{}, errNamesake
 			}
 		}
-		saved, err := s.cfg.Catalog.Save(r.Context(), in)
+		saved, err := s.catalog(r).Save(r.Context(), in)
 		return receipt{
 			Kind: data.Kind.Name(), Copy: data.Pressed == saveCopy, Format: data.Format, HasFormats: hasFormats(data.Kind),
 			Saved: saved, Form: r.PostForm,
@@ -314,7 +312,7 @@ func (s *server) saveSetup(w http.ResponseWriter, r *http.Request) {
 		s.renderSetup(w, r, http.StatusUnprocessableEntity, data)
 		return
 	}
-	rec, _ := s.receipts.find(id, householdID)
+	rec, _ := s.receipts.find(id, userID)
 	http.Redirect(w, r, s.savedURL(rec), http.StatusSeeOther)
 }
 
@@ -331,20 +329,20 @@ func (s *server) savedURL(rec receipt) string {
 
 // receiptID is the same for a repeated submit of the same page, and
 // different for any other.
-func receiptID(householdID int64, form url.Values) string {
+func receiptID(userID int64, form url.Values) string {
 	if form.Get("nonce") == "" {
 		return rand.Text()
 	}
-	sum := sha256.Sum256([]byte(strconv.FormatInt(householdID, 10) + "|" + form.Encode()))
+	sum := sha256.Sum256([]byte(strconv.FormatInt(userID, 10) + "|" + form.Encode()))
 	return hex.EncodeToString(sum[:16])
 }
 
-var errNamesake = errors.New("title is already in the catalog")
+var errNamesake = errors.New("title is already in the collection")
 
 // namesake finds an item that a title entered by hand probably is: the same
-// title and kind, with nothing to tell them apart.
+// title in the collection, with nothing to tell them apart.
 func (s *server) namesake(r *http.Request, data setupData, year *int64) (*catalog.Item, error) {
-	views, err := s.cfg.Catalog.Search(r.Context(), catalog.SearchQuery{Text: data.Title, Kind: data.Kind.Name()})
+	views, err := s.catalog(r).Search(r.Context(), catalog.SearchQuery{Text: data.Title, CollectionID: data.Collection.ID})
 	if err != nil {
 		return nil, err
 	}
@@ -363,10 +361,10 @@ func (s *server) namesake(r *http.Request, data setupData, year *int64) (*catalo
 
 // undoSave reverses a save and goes back to its setup page.
 func (s *server) undoSave(w http.ResponseWriter, r *http.Request) {
-	id, householdID := r.PostFormValue("saved"), viewerFrom(r.Context()).Household.ID
-	ok, err := s.receipts.update(id, householdID, func(rec *receipt) error {
+	id, userID := r.PostFormValue("saved"), viewerFrom(r.Context()).User.ID
+	ok, err := s.receipts.update(id, userID, func(rec *receipt) error {
 		rec.Undone = true
-		return s.cfg.Catalog.Undo(r.Context(), householdID, rec.Saved)
+		return s.catalog(r).Undo(r.Context(), rec.Saved)
 	})
 	switch {
 	case !ok || errors.Is(err, catalog.ErrNotFound):
@@ -380,9 +378,9 @@ func (s *server) undoSave(w http.ResponseWriter, r *http.Request) {
 
 // keepWishes puts back the wishes a save cleared.
 func (s *server) keepWishes(w http.ResponseWriter, r *http.Request) {
-	id, householdID := r.PostFormValue("saved"), viewerFrom(r.Context()).Household.ID
+	id, userID := r.PostFormValue("saved"), viewerFrom(r.Context()).User.ID
 	var next string
-	ok, err := s.receipts.update(id, householdID, func(rec *receipt) error {
+	ok, err := s.receipts.update(id, userID, func(rec *receipt) error {
 		next = s.savedURL(*rec)
 		if len(rec.Saved.Cleared) == 0 {
 			return nil
@@ -391,7 +389,7 @@ func (s *server) keepWishes(w http.ResponseWriter, r *http.Request) {
 		for _, w := range rec.Saved.Cleared {
 			in.Wants = append(in.Wants, w.Input())
 		}
-		if _, err := s.cfg.Catalog.Save(r.Context(), in); err != nil {
+		if _, err := s.catalog(r).Save(r.Context(), in); err != nil {
 			return err
 		}
 		rec.Saved.Cleared, rec.Kept = nil, true

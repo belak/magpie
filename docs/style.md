@@ -12,11 +12,12 @@ here. The CSS lives in `internal/web/static/style.css`.
   Wider screens get the same column, not a second layout.
 - The header links the app name to the catalog, with Wishlist, Add item,
   and Tools on the right. Give links a full-height hit area. Underline
-  the active one, but not the app name. The footer shows the household name
-  and the version. It sticks to the bottom on short pages.
+  the active one, but not the app name. The footer shows the signed-in
+  person's name and the version. It sticks to the bottom on short pages.
 - Pages are a stack of panels with consistent vertical spacing. Page titles
   are `h1`; a dim line under the title carries kind, year, and actions like
-  "Edit". Item Notes sit above Copies, below the title and metadata.
+  "Edit". An item's ends with its collection, linked to the filtered home
+  page. Item Notes sit above Copies, below the title and metadata.
 - Item Notes render as Markdown, keeping single line breaks and leaving out
   raw HTML. Headings in them are body size, so they stay below the page
   title. Links and images must be http, https, or relative; any other kind
@@ -79,11 +80,12 @@ uppercase with a little letter spacing.
 - Row actions sit in the last column, right aligned. Keep visible labels
   short ("Edit", "Add"), name the copy or season for screen readers, and
   give the link a padded hit area.
-- A missing row (a TV season nobody owns) shows "—" in place of its values.
+- Copies and wishes have no owner column, since an item's are all its
+  collection's. Someone who isn't a member sees the same tables without the
+  actions column or any Add, Edit, or Delete.
+- A missing row (a TV season without a copy) shows "—" in place of its values.
   On the item page, two or more in a row fold into one, labeled "3-9", whose
   Add opens the season grid.
-- A season only other households own has Add on its last row, for your own
-  copy. The form opens under that row.
 - A form opens where it was asked for: in place of the row, or under the
   header for a header's Add. Nothing above it moves. Its fields follow the
   table's column order, with the note last.
@@ -108,13 +110,12 @@ The item list on the home page is a panel of rows. Each row is one link:
 
 - Under the title, a dim line has the artist and year for music, or the
   year and kind for other items.
-- Then a line for each household with a copy, yours first: "Yours: DVD
-  S1-2, not ripped: S2", "Cedar: Blu-ray". Yours is in the text color and
-  the rest are dim, so another household's copy doesn't look like yours.
-  Only yours says what isn't ripped. Show Not owned when nobody has one.
-- Last, what you want, in magenta: "You want: Blu-ray". Another
-  household's wishes show only when it's selected, or when Show is
-  Wishlisted for Everyone. Leave notes to the item page.
+- Then the copies. Yours are in the text color: "Yours: DVD S1-2, not
+  ripped: S2". Someone else's are dim and start with the collection's name:
+  "Dan's Movies: Blu-ray". Only yours say what isn't ripped. Show "Not
+  owned" when there are none.
+- Last, the wishes. Yours are magenta: "You want: Blu-ray". Someone else's
+  are dim: "Dan's Movies wants: 4K". Leave notes to the item page.
 - These lines don't change with the filters, which only pick the rows.
 
 Without search text, the list starts with 50 items under "50 of 699 items".
@@ -124,21 +125,28 @@ one. A text search lists only the 50 best matches and says to narrow it.
 Screen readers hear the count, or that nothing matched, whenever a search
 updates the list. The match list on the add page does the same.
 
-The filters above the list are Kind, Household, and Show. Owned matches
-items with at least one copy in the selected household, or in any when
-it's Everyone. Everything includes the selected household's wishes. When
-filters leave no results, Clear filters is the main action and keeps the
-search text.
+The filters above the list are Collection and Show. Collection starts on
+My collections, then has Everyone's, then each collection by name, grouped
+as Mine and Others. Someone in no collections starts on Everyone's. Owned
+matches items with at least one copy. When filters leave no results, Clear
+filters is the main action and keeps the search text.
 
-Matches the filters left out go in a second panel, "Hidden by your
-filters", with the reason in place of the household lines: "Cedar owns
-this; you don't". It lists at most 10. With search text, the last row is
-always Add “<search text>”, which keeps the selected kind.
+Matches the filters left out go in a second panel, each with the reason:
+"In Dan's Movies", "Not on the wishlist". The panel is "In other
+collections" when no filter was chosen, and "Hidden by your filters" when
+one was. It lists at most 10, and then links to the rest.
 
-The Wishlist page is a dashed panel with a row for each of your household's
-wishes: the title and its meta line, then the season and format, then the
-note. Got it is a plain button on the right. The kind filter above it is a
-segmented control of links, starting with All.
+With search text, the last row is always Add “<search text>” to, with a
+link for each of your collections. When there's only one it can go to,
+because that one is selected or is your only one, the whole row is the
+link: Add “<search text>” to Movies. Someone in no collections doesn't get
+the row.
+
+The Wishlist page is a dashed panel with a row for each of your wishes: the
+title and its meta line, then the season and format, then the note. Got it
+is a plain button on the right. The collection filter above it is a
+segmented control of links, starting with All. It wraps when there are many,
+and isn't there when you have only one collection.
 
 Rip Needed and Find upgrades, under Tools, list copies or suggestions with
 their actions:
@@ -150,7 +158,8 @@ their actions:
   nothing moves under the next tap. It's gone the next time the page loads.
 - A form opens in place of its row, or on a full page without scripts.
   Several can be open at once.
-- Rip Needed has the same kind filter as the wishlist. Its Edit opens the
+- Rip Needed has the same collection filter as the wishlist, without the
+  ones that don't track ripping. Its Edit opens the
   copy form. Review, on Find upgrades, opens a wishlist form with the
   suggested format selected, and only confirming it adds the entry.
 
@@ -170,11 +179,16 @@ alternate background. No motion.
 ## Adding
 
 Adding is two pages: a list of matches, then one page to set up the copy
-or wish.
+or wish. Without a collection to add to, a page before them asks for one.
 
+- That page is an "Add to" panel with a row for each of your collections.
+  It never guesses, unless you have only one.
+- A segmented control above the matches, or the form when entering by hand,
+  switches between your collections. It keeps only the title.
+- Under a new title, a dim line says where it's going: "Adding to Movies".
 - Each match is one link row, with the provider's page linked on the right.
-  One already in the catalog says so, with the same household lines as the
-  results list. The last row is always for entering the title by hand.
+  One already in the collection says so, with the same lines as the results
+  list. The last row is always for entering the title by hand.
 - Format is a panel showing the choice, which opens in place into a list of
   radio buttons and closes on a tap. A dim hint says why it was chosen
   ("last used"). "Any or not sure" is last.
@@ -202,7 +216,7 @@ A show's setup page adds a grid of seasons under Format:
   selection, or what was just saved with Undo. They're disabled while
   nothing is selected.
 - Saving stays on the page. Done, beside the title, goes to the home page.
-  It's Cancel until the show is in the catalog.
+  It's Cancel until the show is saved.
 - A show without a season count asks for it, with Show seasons as the only
   main button.
 
@@ -213,13 +227,13 @@ A show's setup page adds a grid of seasons under Format:
 - Selects are full width with the arrow at the right edge. Checkboxes get
   their own row with the label to the right.
 - Wishlist entries have a format and a separate optional note. Use Any
-  format when the household doesn't have a preference.
+  format when there's no preference.
 - Other has no formats or ripping, only a note. Its forms leave those fields
   out, its tables have a Note column instead, and its results say "Yours:
   2 copies" and "On your wishlist".
 - A kind with a lookup has a "TMDB link" or "MusicBrainz link" field at the
   end of its edit page, empty when there's no match.
-- The edit page of a title nobody has or wants ends with a red "Delete this
+- The edit page of a title without copies or wishes ends with a red "Delete this
   title" link, which opens the delete page.
 - Errors appear in red directly under the field they belong to, and the
   field's border turns red. Errors for fields the form doesn't show go at
@@ -227,16 +241,14 @@ A show's setup page adds a grid of seasons under Format:
 - A form ends with full-width buttons stacked below its last panel, with
   the main action on top. On Add, Cancel is a plain link below the save
   actions. Inline editors put Save and Cancel side by side.
-- Changing kind on Add keeps only the title.
 - Forms work without JavaScript. htmx improves a form; it never replaces one.
 
 ## Copy
 
 - Plain and direct. No jokes, mascots, exclamation marks, or reassurance.
 - Buttons say what they do: "Add to collection", "Add to wishlist",
-  "Delete Rocky IV", never just "Submit" or "OK". Don't name the viewer's
-  household on them.
+  "Delete Rocky IV", never just "Submit" or "OK".
 - The wanted list is the **wishlist** everywhere a person can see it.
-- Name the viewer's household "Yours" in copies and wishlist tables;
-  other households go by name.
+- What's in the viewer's collections is "yours" and "you". Anyone else's
+  goes by the collection's name, not a person's.
 - Empty states are one short sentence in the dim color: "Nothing matches."

@@ -1,0 +1,295 @@
+package catalog_test
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/alecthomas/assert/v2"
+
+	"github.com/belak/magpie/internal/catalog"
+)
+
+func addUser(t *testing.T, svc *catalog.Service, subject string, collections ...catalog.Collection) catalog.User {
+	t.Helper()
+	u, err := svc.EnsureUser(t.Context(), subject, "", subject)
+	assert.NoError(t, err)
+	for _, c := range collections {
+		assert.NoError(t, svc.AddMember(t.Context(), c.ID, u.ID))
+	}
+	return u
+}
+
+func saveMatch(t *testing.T, svc *catalog.Service, collectionID int64, ref string) catalog.Saved {
+	t.Helper()
+	saved, err := svc.Save(t.Context(), catalog.SaveInput{Item: catalog.ItemInput{
+		CollectionID: collectionID, Title: "Jonah", External: &catalog.ExternalRef{Provider: "tmdb", ID: ref},
+	}})
+	assert.NoError(t, err)
+	return saved
+}
+
+// access is a Movies collection that Alex is a member of and Dan isn't.
+type access struct {
+	svc       *catalog.Service
+	movies    catalog.Collection
+	alex, dan catalog.User
+	saved     catalog.Saved // an item with a copy and a wish
+	empty     catalog.Item
+}
+
+func newAccess(t *testing.T) access {
+	t.Helper()
+	svc, cols := newService(t)
+	a := access{
+		svc: svc, movies: cols["movie"],
+		alex: addUser(t, svc, "alex", cols["movie"]), dan: addUser(t, svc, "dan", cols["tv"]),
+		empty: addMovie(t, svc, "Empty"),
+	}
+	var err error
+	a.saved, err = svc.Save(t.Context(), catalog.SaveInput{
+		Item:   catalog.ItemInput{CollectionID: cols["movie"].ID, Title: "Gladiator"},
+		Copies: []catalog.CopyInput{{Format: "DVD"}},
+		Wants:  []catalog.WantInput{{Format: "4K"}},
+	})
+	assert.NoError(t, err)
+	assert.NoError(t, svc.DismissUpgrade(t.Context(), a.saved.Item.ID, 1))
+	return a
+}
+
+// state is everything in the catalog, for checking that nothing changed.
+func (a access) state(t *testing.T) string {
+	t.Helper()
+	views, err := a.svc.Search(t.Context(), catalog.SearchQuery{})
+	assert.NoError(t, err)
+	dismissed, err := a.svc.DismissedUpgrades(t.Context())
+	assert.NoError(t, err)
+	return fmt.Sprintf("%+v %+v", views, dismissed)
+}
+
+func TestOnlyMembersChangeACollection(t *testing.T) {
+	writes := []struct {
+		name string
+		do   func(t *testing.T, a access, svc *catalog.Service) error
+	}{
+		{"save a new title", func(t *testing.T, a access, svc *catalog.Service) error {
+			_, err := svc.Save(t.Context(), catalog.SaveInput{Item: catalog.ItemInput{CollectionID: a.movies.ID, Title: "New"}})
+			return err
+		}},
+		{"save to the item", func(t *testing.T, a access, svc *catalog.Service) error {
+			_, err := svc.Save(t.Context(), catalog.SaveInput{ItemID: a.saved.Item.ID, Copies: []catalog.CopyInput{{}}})
+			return err
+		}},
+		{"add a copy", func(t *testing.T, a access, svc *catalog.Service) error {
+			_, err := svc.AddCopy(t.Context(), a.saved.Item.ID, catalog.CopyInput{})
+			return err
+		}},
+		{"add a wish", func(t *testing.T, a access, svc *catalog.Service) error {
+			_, err := svc.AddWant(t.Context(), a.saved.Item.ID, catalog.WantInput{})
+			return err
+		}},
+		{"update the item", func(t *testing.T, a access, svc *catalog.Service) error {
+			_, err := svc.UpdateItem(t.Context(), a.saved.Item.ID, catalog.ItemInput{Title: "Renamed"})
+			return err
+		}},
+		{"delete an unused item", func(t *testing.T, a access, svc *catalog.Service) error {
+			return svc.DeleteUnusedItem(t.Context(), a.empty.ID)
+		}},
+		{"update a copy", func(t *testing.T, a access, svc *catalog.Service) error {
+			_, err := svc.UpdateCopy(t.Context(), a.saved.Copies[0].ID, catalog.CopyInput{Notes: "Changed"})
+			return err
+		}},
+		{"set ripped", func(t *testing.T, a access, svc *catalog.Service) error {
+			return svc.SetRipped(t.Context(), a.saved.Copies[0].ID, true)
+		}},
+		{"delete a copy", func(t *testing.T, a access, svc *catalog.Service) error {
+			return svc.DeleteCopy(t.Context(), a.saved.Copies[0].ID)
+		}},
+		{"update a wish", func(t *testing.T, a access, svc *catalog.Service) error {
+			_, err := svc.UpdateWant(t.Context(), a.saved.Wants[0].ID, catalog.WantInput{Note: "Changed"})
+			return err
+		}},
+		{"delete a wish", func(t *testing.T, a access, svc *catalog.Service) error {
+			return svc.DeleteWant(t.Context(), a.saved.Wants[0].ID)
+		}},
+		{"dismiss an upgrade", func(t *testing.T, a access, svc *catalog.Service) error {
+			return svc.DismissUpgrade(t.Context(), a.saved.Item.ID, 0)
+		}},
+		{"restore an upgrade", func(t *testing.T, a access, svc *catalog.Service) error {
+			return svc.RestoreUpgrade(t.Context(), a.saved.Item.ID, 1)
+		}},
+		{"undo", func(t *testing.T, a access, svc *catalog.Service) error {
+			return svc.Undo(t.Context(), a.saved)
+		}},
+	}
+	for _, w := range writes {
+		t.Run(w.name, func(t *testing.T) {
+			a := newAccess(t)
+			before := a.state(t)
+			for _, id := range []int64{a.dan.ID, 0} {
+				assert.IsError(t, w.do(t, a, a.svc.For(id)), catalog.ErrNotFound)
+				assert.Equal(t, before, a.state(t))
+			}
+			assert.NoError(t, w.do(t, a, a.svc.For(a.alex.ID)))
+			assert.NotEqual(t, before, a.state(t))
+		})
+	}
+}
+
+func TestEveryoneSeesEveryCollection(t *testing.T) {
+	a := newAccess(t)
+	svc := a.svc.For(a.dan.ID)
+	got, err := svc.Collections(t.Context())
+	assert.NoError(t, err)
+	names := []string{}
+	for _, c := range got {
+		names = append(names, fmt.Sprintf("%s %t", c.Name, c.Member))
+	}
+	assert.Equal(t, []string{"Movies false", "Music false", "Other false", "TV true"}, names)
+
+	view, err := svc.GetItem(t.Context(), a.saved.Item.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, "Movies", view.Collection.Name)
+	assert.False(t, view.Collection.Member)
+	assert.Equal(t, 1, len(view.Copies))
+	_, err = svc.GetCopy(t.Context(), a.saved.Copies[0].ID)
+	assert.NoError(t, err)
+	_, err = svc.GetWant(t.Context(), a.saved.Wants[0].ID)
+	assert.NoError(t, err)
+
+	view, err = a.svc.For(a.alex.ID).GetItem(t.Context(), a.saved.Item.ID)
+	assert.NoError(t, err)
+	assert.True(t, view.Collection.Member)
+
+	_, err = svc.Collection(t.Context(), 999)
+	assert.IsError(t, err, catalog.ErrNotFound)
+}
+
+func TestSearchMine(t *testing.T) {
+	a := newAccess(t)
+	collections, err := a.svc.Collections(t.Context())
+	assert.NoError(t, err)
+	for _, c := range collections {
+		if c.Name == "TV" {
+			_, err := a.svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: c.ID, Title: "Columbo"}, nil, nil)
+			assert.NoError(t, err)
+		}
+	}
+	search := func(userID int64, q catalog.SearchQuery) []string {
+		t.Helper()
+		views, err := a.svc.For(userID).Search(t.Context(), q)
+		assert.NoError(t, err)
+		titles := []string{}
+		for _, v := range views {
+			titles = append(titles, v.Item.Title)
+		}
+		return titles
+	}
+	assert.Equal(t, []string{"Columbo"}, search(a.dan.ID, catalog.SearchQuery{Mine: true}))
+	assert.Equal(t, []string{"Gladiator"}, search(a.dan.ID, catalog.SearchQuery{Mine: true, Hidden: true, Text: "gladiator"}))
+	assert.Equal(t, []string{}, search(addUser(t, a.svc, "new").ID, catalog.SearchQuery{Mine: true}))
+}
+
+func TestSameMatchInTwoCollections(t *testing.T) {
+	svc, cols := newService(t)
+	movies, veggie := cols["movie"], addCollection(t, svc, "VeggieTales", "movie")
+	first := saveMatch(t, svc, movies.ID, "movie/1")
+	second := saveMatch(t, svc, veggie.ID, "movie/1")
+	assert.True(t, second.Created)
+	assert.NotEqual(t, first.Item.ID, second.Item.ID)
+	again := saveMatch(t, svc, movies.ID, "movie/1")
+	assert.False(t, again.Created)
+	assert.Equal(t, first.Item.ID, again.Item.ID)
+
+	for _, id := range []int64{first.Item.ID, second.Item.ID} {
+		_, err := svc.AddWant(t.Context(), id, catalog.WantInput{Format: "DVD"})
+		assert.NoError(t, err)
+	}
+	_, err := svc.AddCopy(t.Context(), first.Item.ID, catalog.CopyInput{Format: "DVD"})
+	assert.NoError(t, err)
+	assert.Equal(t, []string{}, wishes(t, svc, first.Item.ID))
+	assert.Equal(t, []string{"DVD"}, wishes(t, svc, second.Item.ID))
+}
+
+func TestMoveItems(t *testing.T) {
+	ctx := t.Context()
+	svc, cols := newService(t)
+	movies, veggie := cols["movie"], addCollection(t, svc, "VeggieTales", "movie")
+	collectionOf := func(itemID int64) string {
+		t.Helper()
+		view, err := svc.GetItem(ctx, itemID)
+		assert.NoError(t, err)
+		return view.Collection.Name
+	}
+	jonah := saveMatch(t, svc, movies.ID, "movie/1").Item
+	_, err := svc.Save(ctx, catalog.SaveInput{
+		ItemID: jonah.ID, Copies: []catalog.CopyInput{{Format: "DVD"}}, Wants: []catalog.WantInput{{Format: "4K"}},
+	})
+	assert.NoError(t, err)
+	abe := addMovie(t, svc, "Abe and the Amazing Promise")
+
+	assert.NoError(t, svc.MoveItems(ctx, veggie.ID, []int64{jonah.ID, abe.ID}))
+	assert.Equal(t, "VeggieTales", collectionOf(jonah.ID))
+	assert.Equal(t, "VeggieTales", collectionOf(abe.ID))
+	view, err := svc.GetItem(ctx, jonah.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, 1, len(view.Copies))
+	assert.Equal(t, 1, len(view.Wants))
+	held, err := svc.ItemByExternalID(ctx, veggie.ID, "tmdb", "movie/1")
+	assert.NoError(t, err)
+	assert.Equal(t, jonah.ID, held.ID)
+
+	alien := addMovie(t, svc, "Alien")
+	columbo, err := svc.CreateItem(ctx, catalog.ItemInput{CollectionID: cols["tv"].ID, Title: "Columbo"}, nil, nil)
+	assert.NoError(t, err)
+	assert.Equal(t, "kind", fieldOf(t, svc.MoveItems(ctx, veggie.ID, []int64{alien.ID, columbo.ID})))
+	assert.Equal(t, "Movies", collectionOf(alien.ID))
+
+	duplicate := saveMatch(t, svc, movies.ID, "movie/1").Item
+	err = svc.MoveItems(ctx, veggie.ID, []int64{alien.ID, duplicate.ID})
+	assert.Equal(t, "item", fieldOf(t, err))
+	assert.Contains(t, err.Error(), "Jonah")
+	assert.Equal(t, "Movies", collectionOf(alien.ID))
+	assert.Equal(t, "Movies", collectionOf(duplicate.ID))
+
+	assert.IsError(t, svc.MoveItems(ctx, veggie.ID, []int64{alien.ID, 999}), catalog.ErrNotFound)
+	assert.Equal(t, "Movies", collectionOf(alien.ID))
+	assert.Equal(t, "collection", fieldOf(t, svc.MoveItems(ctx, 999, []int64{alien.ID})))
+}
+
+func TestCollectionNames(t *testing.T) {
+	ctx := t.Context()
+	svc, cols := newService(t)
+	for _, name := range []string{"", " ", "movies"} {
+		_, err := svc.CreateCollection(ctx, name, "movie")
+		assert.Equal(t, "name", fieldOf(t, err), name)
+		assert.Equal(t, "name", fieldOf(t, svc.RenameCollection(ctx, cols["tv"].ID, name)), name)
+	}
+	_, err := svc.CreateCollection(ctx, "Books", "book")
+	assert.Equal(t, "kind", fieldOf(t, err))
+
+	assert.NoError(t, svc.RenameCollection(ctx, cols["movie"].ID, " MOVIES "))
+	c, err := svc.Collection(ctx, cols["movie"].ID)
+	assert.NoError(t, err)
+	assert.Equal(t, "MOVIES", c.Name)
+	assert.Equal(t, "collection", fieldOf(t, svc.RenameCollection(ctx, 999, "New")))
+}
+
+func TestMembers(t *testing.T) {
+	ctx := t.Context()
+	svc, cols := newService(t)
+	movies := cols["movie"]
+	u := addUser(t, svc, "alex", movies)
+	assert.NoError(t, svc.AddMember(ctx, movies.ID, u.ID)) // already one
+	members, err := svc.Members(ctx, movies.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, []catalog.User{u}, members)
+
+	assert.Equal(t, "collection", fieldOf(t, svc.AddMember(ctx, 999, u.ID)))
+	assert.Equal(t, "user", fieldOf(t, svc.AddMember(ctx, movies.ID, 999)))
+
+	assert.NoError(t, svc.RemoveMember(ctx, movies.ID, u.ID))
+	assert.Equal(t, "user", fieldOf(t, svc.RemoveMember(ctx, movies.ID, u.ID)))
+	members, err = svc.Members(ctx, movies.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, 0, len(members))
+}

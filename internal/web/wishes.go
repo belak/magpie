@@ -10,11 +10,11 @@ import (
 	"github.com/belak/magpie/internal/catalog"
 )
 
-// wishlistData is the wishlist page: the viewer's household's wishes.
+// wishlistData is the wishlist page: the viewer's wishes.
 type wishlistData struct {
-	Kinds []catalog.Kind
-	Kind  string // "" for every kind
-	Rows  []wishRowData
+	Collections []catalog.Collection // the viewer's
+	Collection  int64                // 0 for all of them
+	Rows        []wishRowData
 }
 
 // wishRowData is one wish on the wishlist page.
@@ -56,11 +56,10 @@ func (d wishRowData) gotItURL() templ.SafeURL {
 }
 
 func (s *server) wishlistPage(w http.ResponseWriter, r *http.Request) {
-	data := wishlistData{Kinds: s.cfg.Kinds.All(), Kind: s.kindFilter(r)}
-	householdID := viewerFrom(r.Context()).Household.ID
-	err := s.eachItem(r, catalog.SearchQuery{Kind: data.Kind, HouseholdID: householdID, Show: catalog.ShowWishlist},
+	data := wishlistData{Collections: viewerFrom(r.Context()).mine(), Collection: s.collectionFilter(r)}
+	err := s.eachItem(r, catalog.SearchQuery{CollectionID: data.Collection, Mine: true, Show: catalog.ShowWishlist},
 		func(view catalog.ItemView, kind catalog.Kind) {
-			for _, g := range householdGroups(view, kind, householdID) {
+			for _, g := range kind.Groups(view.Item, view.Copies, view.Wants) {
 				for _, want := range g.Wants {
 					data.Rows = append(data.Rows, wishRowData{
 						Item: view.Item, Meta: metaLine(view.Item, kind), Group: g, Want: want, Formats: hasFormats(kind),

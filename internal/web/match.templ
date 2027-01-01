@@ -6,14 +6,29 @@ import (
 	"github.com/belak/magpie/internal/catalog"
 )
 
+// askCollectionPage asks which collection to add a title to.
+templ askCollectionPage(mine []catalog.Collection, title string) {
+	<h1>Add an item</h1>
+	if len(mine) == 0 {
+		<p>You aren't a member of any collection yet. Ask whoever runs Magpie to add you to one.</p>
+	} else {
+		<section class="panel">
+			<header><span>Add to</span></header>
+			for _, c := range mine {
+				<a class="result" href={ newItemURL(c.ID, title) }><strong>{ c.Name }</strong></a>
+			}
+		</section>
+	}
+}
+
 templ matchPageView(d matchPageData) {
 	<h1>Add an item</h1>
-	@kindSwitch(d.Kinds, d.Kind, "match-search")
+	@collectionSwitch(d.Collections, d.Collection, "match-search")
 	@countRegion()
 	<section class="panel">
 		<header><span>Find it on { d.Lookup.ProviderLabel() }</span></header>
 		<form id="match-search" class="body" method="get" action="/items/new">
-			<input type="hidden" name="kind" value={ d.Kind.Name() }/>
+			<input type="hidden" name="collection" value={ idText(d.Collection.ID) }/>
 			<div class="lookup-row">
 				<input
 					type="search"
@@ -38,18 +53,20 @@ templ matchPageView(d matchPageData) {
 	</section>
 }
 
-// kindSwitch reopens the add page for another kind, taking what's in the
-// form it submits along.
-templ kindSwitch(kinds []catalog.Kind, current catalog.Kind, form string) {
-	<div class="segmented" role="group" aria-label="Kind">
-		for _, k := range kinds {
-			if k.Name() == current.Name() {
-				<span aria-current="true">{ k.Label() }</span>
-			} else {
-				<button type="submit" form={ form } formaction="/items/new" formmethod="get" formnovalidate name="kind" value={ k.Name() }>{ k.Label() }</button>
+// collectionSwitch reopens the add page for another of the viewer's
+// collections, taking what's in the form it submits along.
+templ collectionSwitch(collections []catalog.Collection, current catalog.Collection, form string) {
+	if len(collections) > 1 {
+		<div class="segmented" role="group" aria-label="Collection">
+			for _, c := range collections {
+				if c.ID == current.ID {
+					<span aria-current="true">{ c.Name }</span>
+				} else {
+					<button type="submit" form={ form } formaction="/items/new" formmethod="get" formnovalidate name="collection" value={ idText(c.ID) }>{ c.Name }</button>
+				}
 			}
-		}
-	</div>
+		</div>
+	}
 }
 
 // matchFragment replaces the matches while searching.
@@ -64,7 +81,7 @@ templ matchResults(d matchPageData) {
 			<div
 				class="result muted needs-script"
 				role="status"
-				hx-get={ "/items/new?" + url.Values{"kind": {d.Kind.Name()}, "lookup": {d.Query}}.Encode() }
+				hx-get={ "/items/new?" + url.Values{"collection": {idText(d.Collection.ID)}, "lookup": {d.Query}}.Encode() }
 				hx-trigger="load"
 				hx-sync="#match-search:replace"
 				hx-target="#match-results"
@@ -77,7 +94,7 @@ templ matchResults(d matchPageData) {
 		}
 		for _, row := range d.Rows {
 			<div class="result match">
-				<a class="pick" href={ row.url(d.Kind.Name()) }>
+				<a class="pick" href={ row.url(d.Collection.ID) }>
 					<strong>{ row.Match.Title }</strong>
 					<div class="muted">{ row.Match.Meta }</div>
 					if row.Item != nil {
@@ -88,7 +105,7 @@ templ matchResults(d matchPageData) {
 				@providerLink(d.Lookup, row.Match.ID)
 			</div>
 		}
-		<a class="result" href={ byHandURL(d.Kind.Name(), d.handTitle()) }>
+		<a class="result" href={ byHandURL(d.Collection.ID, d.handTitle()) }>
 			<strong>
 				if len(d.Rows) > 0 {
 					None of these, enter by hand

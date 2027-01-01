@@ -11,22 +11,24 @@ import (
 )
 
 const createItem = `-- name: CreateItem :one
-INSERT INTO items (kind, title, sort_title, year, notes, details)
-VALUES (?, ?, ?, ?, ?, ?)
-RETURNING id, kind, title, sort_title, year, notes, details, created_at, updated_at
+INSERT INTO items (collection_id, kind, title, sort_title, year, notes, details)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+RETURNING id, collection_id, kind, title, sort_title, year, notes, details, created_at, updated_at
 `
 
 type CreateItemParams struct {
-	Kind      string
-	Title     string
-	SortTitle string
-	Year      *int64
-	Notes     string
-	Details   string
+	CollectionID int64
+	Kind         string
+	Title        string
+	SortTitle    string
+	Year         *int64
+	Notes        string
+	Details      string
 }
 
 func (q *Queries) CreateItem(ctx context.Context, arg CreateItemParams) (Item, error) {
 	row := q.db.QueryRowContext(ctx, createItem,
+		arg.CollectionID,
 		arg.Kind,
 		arg.Title,
 		arg.SortTitle,
@@ -37,6 +39,7 @@ func (q *Queries) CreateItem(ctx context.Context, arg CreateItemParams) (Item, e
 	var i Item
 	err := row.Scan(
 		&i.ID,
+		&i.CollectionID,
 		&i.Kind,
 		&i.Title,
 		&i.SortTitle,
@@ -62,7 +65,7 @@ func (q *Queries) DeleteItem(ctx context.Context, id int64) (int64, error) {
 }
 
 const getItem = `-- name: GetItem :one
-SELECT id, kind, title, sort_title, year, notes, details, created_at, updated_at FROM items WHERE id = ?
+SELECT id, collection_id, kind, title, sort_title, year, notes, details, created_at, updated_at FROM items WHERE id = ?
 `
 
 func (q *Queries) GetItem(ctx context.Context, id int64) (Item, error) {
@@ -70,6 +73,7 @@ func (q *Queries) GetItem(ctx context.Context, id int64) (Item, error) {
 	var i Item
 	err := row.Scan(
 		&i.ID,
+		&i.CollectionID,
 		&i.Kind,
 		&i.Title,
 		&i.SortTitle,
@@ -83,7 +87,7 @@ func (q *Queries) GetItem(ctx context.Context, id int64) (Item, error) {
 }
 
 const listItemsByIDs = `-- name: ListItemsByIDs :many
-SELECT id, kind, title, sort_title, year, notes, details, created_at, updated_at FROM items WHERE id IN (/*SLICE:ids*/?)
+SELECT id, collection_id, kind, title, sort_title, year, notes, details, created_at, updated_at FROM items WHERE id IN (/*SLICE:ids*/?)
 `
 
 func (q *Queries) ListItemsByIDs(ctx context.Context, ids []int64) ([]Item, error) {
@@ -107,6 +111,7 @@ func (q *Queries) ListItemsByIDs(ctx context.Context, ids []int64) ([]Item, erro
 		var i Item
 		if err := rows.Scan(
 			&i.ID,
+			&i.CollectionID,
 			&i.Kind,
 			&i.Title,
 			&i.SortTitle,
@@ -129,12 +134,29 @@ func (q *Queries) ListItemsByIDs(ctx context.Context, ids []int64) ([]Item, erro
 	return items, nil
 }
 
+const moveItem = `-- name: MoveItem :execrows
+UPDATE items SET collection_id = ? WHERE id = ?
+`
+
+type MoveItemParams struct {
+	CollectionID int64
+	ID           int64
+}
+
+func (q *Queries) MoveItem(ctx context.Context, arg MoveItemParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, moveItem, arg.CollectionID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateItem = `-- name: UpdateItem :one
 UPDATE items
 SET title = ?, sort_title = ?, year = ?, notes = ?, details = ?,
   updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, kind, title, sort_title, year, notes, details, created_at, updated_at
+RETURNING id, collection_id, kind, title, sort_title, year, notes, details, created_at, updated_at
 `
 
 type UpdateItemParams struct {
@@ -158,6 +180,7 @@ func (q *Queries) UpdateItem(ctx context.Context, arg UpdateItemParams) (Item, e
 	var i Item
 	err := row.Scan(
 		&i.ID,
+		&i.CollectionID,
 		&i.Kind,
 		&i.Title,
 		&i.SortTitle,

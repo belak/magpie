@@ -1,5 +1,5 @@
-// Package catalog is the domain core: items, the copies households own,
-// and what households want. Kind-specific data is validated by Kind
+// Package catalog is the domain core: collections of items, the copies of
+// each, and which copies are wanted. Kind-specific data is validated by Kind
 // implementations in internal/kind.
 package catalog
 
@@ -10,39 +10,38 @@ import (
 
 // Item is a thing in the world: a movie, a show, an album, a gadget.
 type Item struct {
-	ID        int64
-	Kind      string
-	Title     string
-	SortTitle string
-	Year      *int64
-	Notes     string
-	Details   json.RawMessage
+	ID           int64
+	CollectionID int64
+	Kind         string
+	Title        string
+	SortTitle    string
+	Year         *int64
+	Notes        string
+	Details      json.RawMessage
 }
 
-// Copy is a specific physical thing a household owns.
+// Copy is a specific physical thing someone owns.
 type Copy struct {
-	ID          int64
-	ItemID      int64
-	HouseholdID int64
-	Format      string // "" when unset
-	Notes       string
-	Details     json.RawMessage
+	ID      int64
+	ItemID  int64
+	Format  string // "" when unset
+	Notes   string
+	Details json.RawMessage
 }
 
-// Want records that a household is looking for an item, or a better copy
-// of one.
+// Want records that an item's collection is looking for it, or for a better
+// copy of it.
 type Want struct {
-	ID          int64
-	ItemID      int64
-	HouseholdID int64
-	Format      string // "" means any format
-	Note        string
-	Details     json.RawMessage
+	ID      int64
+	ItemID  int64
+	Format  string // "" means any format
+	Note    string
+	Details json.RawMessage
 }
 
 // Input is what a person entered for w, for adding it again.
 func (w Want) Input() WantInput {
-	return WantInput{HouseholdID: w.HouseholdID, Format: w.Format, Note: w.Note, Details: w.Details}
+	return WantInput{Format: w.Format, Note: w.Note, Details: w.Details}
 }
 
 // FormatFulfills reports whether c is in the format w asks for.
@@ -50,19 +49,12 @@ func FormatFulfills(w Want, c Copy) bool {
 	return w.Format == "" || w.Format == c.Format
 }
 
-// Household owns copies and wants. Several users can share one.
-type Household struct {
-	ID   int64
-	Name string
-}
-
 // User is a login, keyed by its OIDC subject.
 type User struct {
-	ID          int64
-	Subject     string
-	Email       string
-	Name        string
-	HouseholdID *int64
+	ID      int64
+	Subject string
+	Email   string
+	Name    string
 }
 
 // ExternalRef is the provider match an item came from.
@@ -77,17 +69,18 @@ func (r *ExternalRef) valid() bool {
 
 // ItemView is an item with its copies and wants.
 type ItemView struct {
-	Item   Item
-	Copies []Copy
-	Wants  []Want
-	Exact  bool // from Search: the search text is the whole title
+	Item       Item
+	Collection Collection
+	Copies     []Copy
+	Wants      []Want
+	Exact      bool // from Search: the search text is the whole title
 }
 
-// ErrNotFound is returned when a requested row doesn't exist.
+// ErrNotFound is returned when a requested row doesn't exist, or the user
+// can't do that to it.
 var ErrNotFound = errors.New("not found")
 
-// ErrInUse is returned when deleting an item that someone has a copy of or
-// a wish for.
+// ErrInUse is returned when deleting an item with a copy or a wish.
 var ErrInUse = errors.New("item is in use")
 
 // ValidationError reports a problem with one input field.

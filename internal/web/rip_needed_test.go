@@ -14,25 +14,23 @@ import (
 )
 
 func TestToolsLinksToRipNeeded(t *testing.T) {
-	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	srv, _, _ := newTestServerWithCollections(t, "sub-kaleb")
 	body := get(srv, "/tools", "sub-kaleb").Body.String()
 	assert.Contains(t, body, `<a class="result" href="/rip-needed"><strong>Rip Needed</strong>`)
 }
 
-func TestRipNeededListsUnrippedCopiesForYourHousehold(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	dan, err := svc.CreateHousehold(t.Context(), "Dan")
-	assert.NoError(t, err)
+func TestRipNeededListsUnrippedCopies(t *testing.T) {
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
+	dans := addCollection(t, svc, "Dan's Movies", "movie", "sub-dan")
 
 	item := tvItem(t, svc, "[1,2,3,4]", catalog.CopyInput{
-		HouseholdID: 1, Format: "Blu-ray", Details: json.RawMessage(`{"season":1,"ripped":true}`),
+		Format: "Blu-ray", Details: json.RawMessage(`{"season":1,"ripped":true}`),
 	})
-	unripped, err := svc.AddCopy(t.Context(), item.ID, season(1, 2))
+	unripped, err := svc.AddCopy(t.Context(), item.ID, season(2))
 	assert.NoError(t, err)
-	dansCopy, err := svc.AddCopy(t.Context(), item.ID, season(dan.ID, 3))
+	rocky, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: dans.ID, Title: "Rocky IV"}, nil, nil)
 	assert.NoError(t, err)
-	_, err = svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "Rocky IV"},
-		[]catalog.CopyInput{{HouseholdID: dan.ID, Format: "DVD"}}, nil)
+	dansCopy, err := svc.AddCopy(t.Context(), rocky.ID, catalog.CopyInput{Format: "DVD"})
 	assert.NoError(t, err)
 
 	rec := get(srv, "/rip-needed", "sub-kaleb")
@@ -51,7 +49,7 @@ func TestRipNeededListsUnrippedCopiesForYourHousehold(t *testing.T) {
 	assert.Contains(t, body, `href="`+editPath+`" hx-get="`+editPath+`"`)
 	otherPath := fmt.Sprintf("/rip-needed/%d", dansCopy.ID)
 	assert.Equal(t, http.StatusNotFound, get(srv, otherPath, "sub-kaleb").Code)
-	form := url.Values{"household_id": {"1"}, "format": {"Blu-ray"}, "season": {"3"}, "ripped": {"on"}}
+	form := url.Values{"format": {"Blu-ray"}, "season": {"3"}, "ripped": {"on"}}
 	assert.Equal(t, http.StatusNotFound, postForm(srv, otherPath, "sub-kaleb", form).Code)
 	assert.Equal(t, http.StatusNotFound, postForm(srv, otherPath+"/ripped", "sub-kaleb", form).Code)
 	got, err := svc.GetCopy(t.Context(), dansCopy.ID)
@@ -59,45 +57,45 @@ func TestRipNeededListsUnrippedCopiesForYourHousehold(t *testing.T) {
 	assert.Equal(t, dansCopy, got)
 }
 
-func TestRipNeededFiltersByKind(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	tvItem(t, svc, "[1]", season(1, 1))
-	movie, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "The Firm"},
-		[]catalog.CopyInput{{HouseholdID: 1, Format: "DVD"}}, nil)
+func TestRipNeededFiltersByCollection(t *testing.T) {
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
+	tvItem(t, svc, "[1]", season(1))
+	movie, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: moviesID, Title: "The Firm"},
+		[]catalog.CopyInput{{Format: "DVD"}}, nil)
 	assert.NoError(t, err)
 	view, err := svc.GetItem(t.Context(), movie.ID)
 	assert.NoError(t, err)
 
-	body := get(srv, "/rip-needed?kind=movie", "sub-kaleb").Body.String()
-	assert.Contains(t, body, `<span aria-current="true">Movie</span>`)
+	body := get(srv, "/rip-needed?collection=1", "sub-kaleb").Body.String()
+	assert.Contains(t, body, `<span aria-current="true">Movies</span>`)
 	assert.Contains(t, body, "The Firm")
 	assert.NotContains(t, body, "Downton Abbey")
-	assert.Contains(t, get(srv, "/rip-needed?kind=music", "sub-kaleb").Body.String(), "Nothing matches.")
+	assert.Contains(t, get(srv, "/rip-needed?collection=3", "sub-kaleb").Body.String(), "Nothing matches.")
 	assert.Contains(t, get(srv, "/rip-needed", "sub-kaleb").Body.String(), `<span aria-current="true">All</span>`)
 
 	// Without scripts, the filter survives marking a copy.
-	path := fmt.Sprintf("/rip-needed/%d/ripped?kind=movie", view.Copies[0].ID)
+	path := fmt.Sprintf("/rip-needed/%d/ripped?collection=1", view.Copies[0].ID)
 	assert.Contains(t, body, `action="`+path+`"`)
 	rec := postForm(srv, path, "sub-kaleb", url.Values{"ripped": {"on"}})
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
-	assert.Equal(t, fmt.Sprintf("/rip-needed?done=%d&kind=movie#copy-%d", view.Copies[0].ID, view.Copies[0].ID), rec.Header().Get("Location"))
+	assert.Equal(t, fmt.Sprintf("/rip-needed?collection=1&done=%d#copy-%d", view.Copies[0].ID, view.Copies[0].ID), rec.Header().Get("Location"))
 }
 
 // ripFixture has season 2, with a note, and season 1 to rip.
 func ripFixture(t *testing.T, svc *catalog.Service) (c catalog.Copy, path string) {
 	t.Helper()
 	item := tvItem(t, svc, "[1,2]")
-	in := season(1, 2)
+	in := season(2)
 	in.Notes = "Box set"
 	c, err := svc.AddCopy(t.Context(), item.ID, in)
 	assert.NoError(t, err)
-	_, err = svc.AddCopy(t.Context(), item.ID, season(1, 1))
+	_, err = svc.AddCopy(t.Context(), item.ID, season(1))
 	assert.NoError(t, err)
 	return c, fmt.Sprintf("/rip-needed/%d", c.ID)
 }
 
 func TestMarkRippedKeepsRow(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
 	c, path := ripFixture(t, svc)
 	ripped := c
 	ripped.Details = json.RawMessage(`{"season":2,"ripped":true}`)
@@ -123,7 +121,7 @@ func TestMarkRippedKeepsRow(t *testing.T) {
 }
 
 func TestMarkRippedWithoutJavaScript(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
 	c, path := ripFixture(t, svc)
 	rec := postForm(srv, path+"/ripped", "sub-kaleb", url.Values{"ripped": {"on"}})
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
@@ -140,18 +138,8 @@ func TestMarkRippedWithoutJavaScript(t *testing.T) {
 	assert.Contains(t, get(srv, "/rip-needed", "sub-kaleb").Body.String(), "Season 2")
 }
 
-func TestRipNeededDoneIsOnlyYours(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	dan, err := svc.CreateHousehold(t.Context(), "Dan")
-	assert.NoError(t, err)
-	item := tvItem(t, svc, "[1,2]", season(1, 1))
-	c, err := svc.AddCopy(t.Context(), item.ID, season(dan.ID, 2))
-	assert.NoError(t, err)
-	assert.NotContains(t, get(srv, fmt.Sprintf("/rip-needed?done=%d", c.ID), "sub-kaleb").Body.String(), "Season 2")
-}
-
 func TestRipNeededInlineEdit(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
 	c, path := ripFixture(t, svc)
 
 	body := htmx(srv, http.MethodGet, path, nil).Body.String()
@@ -159,7 +147,6 @@ func TestRipNeededInlineEdit(t *testing.T) {
 	assert.Contains(t, body, `<h2 tabindex="-1" autofocus>Edit a copy of Downton Abbey</h2>`)
 	assert.Contains(t, body, `action="`+path+`" hx-post="`+path+`"`)
 	assert.Contains(t, fieldBlock(t, body, "season"), `value="2"`)
-	assert.NotContains(t, body, `name="household_id"`)
 	assert.Contains(t, body, `href="/rip-needed" hx-get="`+path+`"`)
 	// Other rows aren't touched.
 	assert.NotContains(t, body, "Season 1")
@@ -169,7 +156,7 @@ func TestRipNeededInlineEdit(t *testing.T) {
 	assert.Contains(t, body, `hx-get="`+path+`" autofocus`)
 
 	fields := url.Values{
-		"household_id": {"2"}, "format": {"DVD"}, "season": {""}, "copy_notes": {"Slipcover"},
+		"format": {"DVD"}, "season": {""}, "copy_notes": {"Slipcover"},
 	}
 	rec := htmx(srv, http.MethodPost, path, fields)
 	assert.Equal(t, http.StatusOK, rec.Code)
@@ -187,7 +174,6 @@ func TestRipNeededInlineEdit(t *testing.T) {
 	assert.Contains(t, body, "✓ Ripped")
 	saved, err := svc.GetCopy(t.Context(), c.ID)
 	assert.NoError(t, err)
-	assert.Equal(t, int64(1), saved.HouseholdID)
 	assert.Equal(t, "Slipcover", saved.Notes)
 
 	// A form left open since then shows the copy instead of changing it.
@@ -199,7 +185,7 @@ func TestRipNeededInlineEdit(t *testing.T) {
 }
 
 func TestRipNeededEditWithoutJavaScript(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
 	c, path := ripFixture(t, svc)
 
 	body := get(srv, path, "sub-kaleb").Body.String()

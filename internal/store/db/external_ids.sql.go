@@ -11,19 +11,25 @@ import (
 )
 
 const addExternalID = `-- name: AddExternalID :exec
-INSERT INTO item_external_ids (item_id, provider, external_id)
-VALUES (?, ?, ?)
-ON CONFLICT (provider, external_id) DO NOTHING
+INSERT INTO item_external_ids (item_id, collection_id, provider, external_id)
+VALUES (?, ?, ?, ?)
+ON CONFLICT (collection_id, provider, external_id) DO NOTHING
 `
 
 type AddExternalIDParams struct {
-	ItemID     int64
-	Provider   string
-	ExternalID string
+	ItemID       int64
+	CollectionID int64
+	Provider     string
+	ExternalID   string
 }
 
 func (q *Queries) AddExternalID(ctx context.Context, arg AddExternalIDParams) error {
-	_, err := q.db.ExecContext(ctx, addExternalID, arg.ItemID, arg.Provider, arg.ExternalID)
+	_, err := q.db.ExecContext(ctx, addExternalID,
+		arg.ItemID,
+		arg.CollectionID,
+		arg.Provider,
+		arg.ExternalID,
+	)
 	return err
 }
 
@@ -76,21 +82,23 @@ func (q *Queries) ExternalIDsByItem(ctx context.Context, itemID int64) ([]Extern
 }
 
 const itemByExternalID = `-- name: ItemByExternalID :one
-SELECT items.id, items.kind, items.title, items.sort_title, items.year, items.notes, items.details, items.created_at, items.updated_at FROM items
+SELECT items.id, items.collection_id, items.kind, items.title, items.sort_title, items.year, items.notes, items.details, items.created_at, items.updated_at FROM items
 JOIN item_external_ids e ON e.item_id = items.id
-WHERE e.provider = ? AND e.external_id = ?
+WHERE e.collection_id = ? AND e.provider = ? AND e.external_id = ?
 `
 
 type ItemByExternalIDParams struct {
-	Provider   string
-	ExternalID string
+	CollectionID int64
+	Provider     string
+	ExternalID   string
 }
 
 func (q *Queries) ItemByExternalID(ctx context.Context, arg ItemByExternalIDParams) (Item, error) {
-	row := q.db.QueryRowContext(ctx, itemByExternalID, arg.Provider, arg.ExternalID)
+	row := q.db.QueryRowContext(ctx, itemByExternalID, arg.CollectionID, arg.Provider, arg.ExternalID)
 	var i Item
 	err := row.Scan(
 		&i.ID,
+		&i.CollectionID,
 		&i.Kind,
 		&i.Title,
 		&i.SortTitle,
@@ -105,12 +113,13 @@ func (q *Queries) ItemByExternalID(ctx context.Context, arg ItemByExternalIDPara
 
 const itemIDsByExternalIDs = `-- name: ItemIDsByExternalIDs :many
 SELECT external_id, item_id FROM item_external_ids
-WHERE provider = ? AND external_id IN (/*SLICE:external_ids*/?)
+WHERE collection_id = ? AND provider = ? AND external_id IN (/*SLICE:external_ids*/?)
 `
 
 type ItemIDsByExternalIDsParams struct {
-	Provider    string
-	ExternalIds []string
+	CollectionID int64
+	Provider     string
+	ExternalIds  []string
 }
 
 type ItemIDsByExternalIDsRow struct {
@@ -121,6 +130,7 @@ type ItemIDsByExternalIDsRow struct {
 func (q *Queries) ItemIDsByExternalIDs(ctx context.Context, arg ItemIDsByExternalIDsParams) ([]ItemIDsByExternalIDsRow, error) {
 	query := itemIDsByExternalIDs
 	var queryParams []interface{}
+	queryParams = append(queryParams, arg.CollectionID)
 	queryParams = append(queryParams, arg.Provider)
 	if len(arg.ExternalIds) > 0 {
 		for _, v := range arg.ExternalIds {

@@ -13,7 +13,7 @@ import (
 templ setupPageView(d setupData) {
 	if d.entering() {
 		<h1>Add an item</h1>
-		@kindSwitch(d.Kinds, d.Kind, "setup")
+		@collectionSwitch(d.Collections, d.Collection, "setup")
 	} else if d.Seasons != nil {
 		<div class="title-row">
 			<h1>{ cmp.Or(strings.TrimSpace(d.Title), "Add an item") }</h1>
@@ -31,13 +31,17 @@ templ setupPageView(d setupData) {
 		<div class="holdings">
 			@resultLines(d.Existing.Lines)
 		</div>
-	} else if d.Match != nil {
+	} else {
 		<p class="meta">
-			if d.Year != "" {
-				{ d.Year } ·
+			if d.Match != nil {
+				if d.Year != "" {
+					{ d.Year } ·
+				}
+				{ d.Kind.Label() + " · " }
+				@providerLink(d.MatchLookup, d.Match.ID)
+				{ " · " }
 			}
-			{ d.Kind.Label() + " · " }
-			@providerLink(d.MatchLookup, d.Match.ID)
+			Adding to { d.Collection.Name }
 		</p>
 	}
 	if d.Message != "" {
@@ -52,7 +56,7 @@ templ setupPageView(d setupData) {
 					if d.Namesake.Year != nil {
 						({ yearText(*d.Namesake) })
 					}
-					is in the catalog.
+					is in { d.Collection.Name }.
 				</p>
 				<div class="button-stack">
 					<a class="button primary" href={ templ.SafeURL(d.namesakeURL()) }>Use it</a>
@@ -70,7 +74,7 @@ templ setupPageView(d setupData) {
 		if d.Existing != nil {
 			<input type="hidden" name="item" value={ strconv.FormatInt(d.Existing.Item.ID, 10) }/>
 		} else {
-			<input type="hidden" name="kind" value={ d.Kind.Name() }/>
+			<input type="hidden" name="collection" value={ idText(d.Collection.ID) }/>
 		}
 		if d.External != nil {
 			<input type="hidden" name="provider" value={ d.External.Provider }/>

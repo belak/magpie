@@ -13,13 +13,14 @@ import (
 
 // matchPageData is the match list: what a provider has for the search text.
 type matchPageData struct {
-	Kind    catalog.Kind
-	Kinds   []catalog.Kind
-	Lookup  catalog.Lookup
-	Query   string
-	Pending bool // the page loads the matches itself
-	Message string
-	Rows    []matchRow
+	Kind        catalog.Kind
+	Collection  catalog.Collection
+	Collections []catalog.Collection // the viewer's, to switch between
+	Lookup      catalog.Lookup
+	Query       string
+	Pending     bool // the page loads the matches itself
+	Message     string
+	Rows        []matchRow
 }
 
 // matchRow is one match, and the item already holding it, if any.
@@ -28,12 +29,12 @@ type matchRow struct {
 	Item  *resultRow
 }
 
-func (m matchRow) url(kind string) templ.SafeURL {
+func (m matchRow) url(collectionID int64) templ.SafeURL {
 	if m.Item != nil {
 		return existingURL(m.Item.Item.ID)
 	}
 	return setupURL(url.Values{
-		"kind": {kind}, "pick": {m.Match.Provider + ":" + m.Match.ID},
+		"collection": {idText(collectionID)}, "pick": {m.Match.Provider + ":" + m.Match.ID},
 		// In case the provider doesn't answer the second time.
 		"title": {m.Match.Title},
 	})
@@ -49,8 +50,8 @@ func existingURL(itemID int64) templ.SafeURL {
 }
 
 // byHandURL opens the setup page for a title without a match.
-func byHandURL(kind, title string) templ.SafeURL {
-	q := url.Values{"kind": {kind}}
+func byHandURL(collectionID int64, title string) templ.SafeURL {
+	q := url.Values{"collection": {idText(collectionID)}}
 	if title != "" {
 		q.Set("title", title)
 	}
@@ -82,27 +83,29 @@ func (d matchPageData) countText() string {
 // provider go straight to entering the title by hand.
 func (s *server) matchPage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	form, ok := s.addForm(r, q.Get("kind"))
+	form, ok := s.chooseCollection(w, r)
 	if !ok {
-		http.NotFound(w, r)
 		return
 	}
 	kind := form.Kind
 	lookup, ok := s.cfg.Lookups[kind.Name()]
 	if !ok {
-		http.Redirect(w, r, string(byHandURL(kind.Name(), searchedTitle(q))), http.StatusSeeOther)
+		http.Redirect(w, r, string(byHandURL(form.Collection.ID, searchedTitle(q))), http.StatusSeeOther)
 		return
 	}
 	if pick := q.Get("pick"); pick != "" && !q.Has("lookup") {
-		http.Redirect(w, r, string(setupURL(url.Values{"kind": {kind.Name()}, "pick": {pick}})), http.StatusSeeOther)
+		http.Redirect(w, r, string(setupURL(url.Values{"collection": {idText(form.Collection.ID)}, "pick": {pick}})), http.StatusSeeOther)
 		return
 	}
 
-	data := matchPageData{Kind: kind, Kinds: form.Kinds, Lookup: lookup, Query: strings.TrimSpace(q.Get("title"))}
+	data := matchPageData{
+		Kind: kind, Collection: form.Collection, Collections: form.Collections,
+		Lookup: lookup, Query: strings.TrimSpace(q.Get("title")),
+	}
 	if q.Has("lookup") {
-		found := s.lookup(r, kind, q)
+		found := s.lookup(r, kind, form.Collection.ID, q)
 		data.Query, data.Message = found.Query, found.Message
-		rows, err := s.matchRows(r, kind, lookup, found.Matches)
+		rows, err := s.matchRows(r, form, lookup, found.Matches)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -113,15 +116,15 @@ func (s *server) matchPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Vary", "HX-Request, HX-History-Restore-Request")
-	if isHTMX(r) && r.Header.Get("HX-History-Restore-Request") != "true" {
+	if isFragment(r) {
 		s.render(w, r, http.StatusOK, matchFragment(data))
 		return
 	}
 	s.render(w, r, http.StatusOK, s.page(r, "Add an item", matchPageView(data)))
 }
 
-// matchRows marks the matches that are already in the catalog.
-func (s *server) matchRows(r *http.Request, kind catalog.Kind, lookup catalog.Lookup, matches []catalog.Match) ([]matchRow, error) {
+// matchRows marks the matches that are already in the collection.
+func (s *server) matchRows(r *http.Request, form itemFormData, lookup catalog.Lookup, matches []catalog.Match) ([]matchRow, error) {
 	if len(matches) == 0 {
 		return nil, nil
 	}
@@ -129,11 +132,7 @@ func (s *server) matchRows(r *http.Request, kind catalog.Kind, lookup catalog.Lo
 	for i, m := range matches {
 		ids[i] = m.ID
 	}
-	existing, err := s.cfg.Catalog.ItemsByExternalIDs(r.Context(), lookup.Provider(), ids)
-	if err != nil {
-		return nil, err
-	}
-	households, err := s.cfg.Catalog.Households(r.Context())
+	existing, err := s.catalog(r).ItemsByExternalIDs(r.Context(), form.Collection.ID, lookup.Provider(), ids)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +140,7 @@ func (s *server) matchRows(r *http.Request, kind catalog.Kind, lookup catalog.Lo
 	for i, m := range matches {
 		rows[i].Match = m
 		if view, ok := existing[m.ID]; ok {
-			row := newResultRow(view, kind, searchForm{Households: households}, viewerFrom(r.Context()).Household.ID)
+			row := newResultRow(view, form.Kind)
 			rows[i].Item = &row
 		}
 	}

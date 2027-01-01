@@ -19,8 +19,8 @@ func noFormats(t *testing.T, body string) {
 }
 
 func TestOtherHasNoFormat(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, kaleb, "Kaleb & Sereina")
-	const setup = "/items/new/setup?kind=other&title=Projector"
+	srv, svc, _ := newTestServerWithCollections(t, kaleb)
+	const setup = "/items/new/setup?collection=4&title=Projector"
 	noFormats(t, get(srv, setup, kaleb).Body.String())
 
 	next, _ := save(t, srv, setup, "wish", nil)
@@ -45,19 +45,19 @@ func TestOtherHasNoFormat(t *testing.T) {
 	assert.Contains(t, body, "<td>In the attic</td>")
 	copies := onlyItem(t, svc).Copies
 	assert.Equal(t, 1, len(copies))
-	assert.Contains(t, get(srv, "/copies/"+itoa(copies[0].ID)+"/delete", kaleb).Body.String(), "<li>In the attic (yours)</li>")
+	assert.Contains(t, get(srv, "/copies/"+itoa(copies[0].ID)+"/delete", kaleb).Body.String(), "<li>In the attic</li>")
 }
 
 func TestOtherIsNotRipped(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, kaleb, "Kaleb & Sereina")
-	_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "other", Title: "Projector"},
-		[]catalog.CopyInput{{HouseholdID: 1}, {HouseholdID: 1}}, nil)
+	srv, svc, _ := newTestServerWithCollections(t, kaleb)
+	_, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: otherID, Title: "Projector"},
+		[]catalog.CopyInput{{}, {}}, nil)
 	assert.NoError(t, err)
 
 	body := get(srv, "/rip-needed", kaleb).Body.String()
 	assert.NotContains(t, body, "Projector")
-	assert.NotContains(t, body, "kind=other")
-	assert.Contains(t, get(srv, "/rip-needed?kind=other", kaleb).Body.String(), `<span aria-current="true">All</span>`)
+	assert.NotContains(t, body, "collection=4")
+	assert.Contains(t, get(srv, "/rip-needed?collection=4", kaleb).Body.String(), `<span aria-current="true">All</span>`)
 	path := "/rip-needed/" + itoa(onlyItem(t, svc).Copies[0].ID)
 	assert.Equal(t, http.StatusNotFound, get(srv, path, kaleb).Code)
 	assert.Equal(t, http.StatusNotFound, postForm(srv, path+"/ripped", kaleb, url.Values{"ripped": {"on"}}).Code)

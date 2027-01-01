@@ -4,13 +4,13 @@ import "strings"
 
 templ wishlistView(d wishlistData) {
 	<h1>Wishlist</h1>
-	@kindLinks("/wishlist", d.Kinds, d.Kind)
+	@collectionLinks("/wishlist", d.Collections, d.Collection)
 	<section class="panel dashed">
 		<header><span>Looking for</span></header>
 		if len(d.Rows) == 0 {
 			<div class="body">
 				<p class="muted">
-					if d.Kind == "" {
+					if d.Collection == 0 {
 						Nothing on your wishlist.
 					} else {
 						Nothing matches.

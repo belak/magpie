@@ -17,26 +17,18 @@ type deleteData struct {
 	Cancel   string
 }
 
-// ownerText is a household in parentheses: "yours", or its name.
-func (d itemPageData) ownerText(id int64) string {
-	if id == d.Household.ID {
-		return "yours"
-	}
-	return d.householdName(id)
-}
-
-// copyText describes one copy: "Season 4, DVD (yours)".
+// copyText describes one copy: "Season 4, DVD".
 func (d itemPageData) copyText(c catalog.Copy) string {
 	text := d.copyLabel(c)
 	if g := d.groupOf(c); g.Season > 0 {
 		text = "Season " + strconv.Itoa(g.Season) + ", " + text
 	}
-	return text + " (" + d.ownerText(c.HouseholdID) + ")"
+	return text
 }
 
-// wishText describes one wishlist entry: "Season 7, Blu-ray (yours)".
+// wishText describes one wishlist entry: "Season 7, Blu-ray".
 func (d itemPageData) wishText(w catalog.Want) string {
-	text := d.wishLabel(w) + " (" + d.ownerText(w.HouseholdID) + ")"
+	text := d.wishLabel(w)
 	switch g := d.groupOfWant(w); {
 	case g.Season > 0:
 		return "Season " + strconv.Itoa(g.Season) + ", " + text
@@ -46,9 +38,9 @@ func (d itemPageData) wishText(w catalog.Want) string {
 	return text
 }
 
-// deleteItem deletes a title that no household has a copy of or a wish for.
+// deleteItem deletes a title without copies or wishes.
 func (s *server) deleteItem(w http.ResponseWriter, r *http.Request) {
-	d, ok := s.loadItem(w, r)
+	d, ok := s.loadMemberItem(w, r)
 	if !ok {
 		return
 	}
@@ -58,7 +50,7 @@ func (s *server) deleteItem(w http.ResponseWriter, r *http.Request) {
 	case d.inUse():
 		err = catalog.ErrInUse
 	case confirmed:
-		err = s.cfg.Catalog.DeleteUnusedItem(r.Context(), item.ID)
+		err = s.catalog(r).DeleteUnusedItem(r.Context(), item.ID)
 	default:
 		s.render(w, r, http.StatusOK, s.page(r, "Delete "+item.Title, deletePage(deleteData{
 			Question: "Delete " + item.Title + "?",
@@ -71,7 +63,7 @@ func (s *server) deleteItem(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case errors.Is(err, catalog.ErrInUse):
-		http.Error(w, "Someone has a copy of this title or wants one, so it can't be deleted.", http.StatusConflict)
+		http.Error(w, "This title has a copy or a wish, so it can't be deleted.", http.StatusConflict)
 	case err != nil:
 		s.fail(w, r, err)
 	default:

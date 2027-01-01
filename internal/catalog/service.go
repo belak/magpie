@@ -17,8 +17,9 @@ import (
 // Service reads and writes the catalog, validating kind data through the
 // registry.
 type Service struct {
-	db    db.DBTX
-	kinds *Registry
+	db     db.DBTX
+	kinds  *Registry
+	viewer *int64 // the user to act as; nil has no limits
 }
 
 // NewService builds a Service over an opened, migrated database.
@@ -28,18 +29,18 @@ func NewService(database *sql.DB, kinds *Registry) *Service {
 
 // WithTx uses the caller's transaction for catalog reads and writes.
 func (s *Service) WithTx(tx *sql.Tx) *Service {
-	return &Service{db: tx, kinds: s.kinds}
+	return &Service{db: tx, kinds: s.kinds, viewer: s.viewer}
 }
 
 // ItemInput is what a person edits on an item.
 type ItemInput struct {
-	Kind      string
-	Title     string
-	SortTitle string // "" means derive from Title
-	Year      *int64
-	Notes     string
-	Details   json.RawMessage
-	External  *ExternalRef // stored on create, ignored on update
+	CollectionID int64 // used only on create
+	Title        string
+	SortTitle    string // "" means derive from Title
+	Year         *int64
+	Notes        string
+	Details      json.RawMessage
+	External     *ExternalRef // stored on create, ignored on update
 	// Relink replaces the item's match at its provider on update, or removes
 	// it when the ID is empty. nil leaves it alone; create ignores it.
 	Relink *ExternalRef
@@ -47,77 +48,35 @@ type ItemInput struct {
 
 // CopyInput is what a person edits on a copy.
 type CopyInput struct {
-	HouseholdID int64 // used only when adding
-	Format      string
-	Notes       string
-	Details     json.RawMessage
+	Format  string
+	Notes   string
+	Details json.RawMessage
 }
 
 // WantInput is what a person edits on a want.
 type WantInput struct {
-	HouseholdID int64 // used only when adding
-	Format      string
-	Note        string
-	Details     json.RawMessage
+	Format  string
+	Note    string
+	Details json.RawMessage
 }
 
 // SearchQuery filters Search. Zero values mean no filter.
 type SearchQuery struct {
-	Text        string
-	Kind        string
-	HouseholdID int64
-	Show        string // "", ShowWishlist, ShowOwned, ShowUnowned, or ShowUpgrade
-	Hidden      bool   // match Text among what the other filters leave out
-	Limit       int    // 0 means no limit
+	Text         string
+	CollectionID int64  // 0 for any
+	Mine         bool   // only collections the user is a member of
+	Show         string // "", ShowWishlist, ShowOwned, ShowUnowned, or ShowUpgrade
+	Hidden       bool   // match Text among what the other filters leave out
+	Limit        int    // 0 means no limit
 }
 
-// SearchQuery.Show values: what about the household (any household when
-// HouseholdID is 0) an item must have. "" is a copy or a wishlist entry, or
-// anything when there's no household.
+// SearchQuery.Show values: what an item must have.
 const (
 	ShowWishlist = store.ShowWishlist // a wishlist entry
 	ShowOwned    = store.ShowOwned    // at least one copy
 	ShowUnowned  = store.ShowUnowned  // no copy
 	ShowUpgrade  = store.ShowUpgrade  // only copies worth upgrading
 )
-
-// Households lists every household by name.
-func (s *Service) Households(ctx context.Context) ([]Household, error) {
-	rows, err := db.New(s.db).ListHouseholds(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list households: %w", err)
-	}
-	out := make([]Household, len(rows))
-	for i, r := range rows {
-		out[i] = Household{ID: r.ID, Name: r.Name}
-	}
-	return out, nil
-}
-
-// Household gets one household by ID.
-func (s *Service) Household(ctx context.Context, id int64) (Household, error) {
-	row, err := db.New(s.db).GetHousehold(ctx, id)
-	if err != nil {
-		return Household{}, notFound(err, "get household")
-	}
-	return Household{ID: row.ID, Name: row.Name}, nil
-}
-
-// CreateHousehold adds a household with a unique name.
-func (s *Service) CreateHousehold(ctx context.Context, name string) (Household, error) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return Household{}, &ValidationError{Field: "name", Message: "a name is required"}
-	}
-	row, err := db.New(s.db).CreateHousehold(ctx, name)
-	if store.IsUniqueViolation(err) {
-		return Household{}, &ValidationError{Field: "name", Message: "that name is taken"}
-	}
-	if err != nil {
-		return Household{}, fmt.Errorf("create household: %w", err)
-	}
-	return Household{ID: row.ID, Name: row.Name}, nil
-}
 
 // EnsureUser returns the user for an OIDC subject, creating it on first
 // sight and refreshing email and name otherwise.
@@ -129,7 +88,7 @@ func (s *Service) EnsureUser(ctx context.Context, subject, email, name string) (
 	return userFromRow(row), nil
 }
 
-// Users lists local users and their assignments by user ID.
+// Users lists local users by user ID.
 func (s *Service) Users(ctx context.Context) ([]User, error) {
 	rows, err := db.New(s.db).ListUsers(ctx)
 	if err != nil {
@@ -142,127 +101,9 @@ func (s *Service) Users(ctx context.Context) ([]User, error) {
 	return out, nil
 }
 
-// SetUserHousehold moves an existing user into an existing household.
-func (s *Service) SetUserHousehold(ctx context.Context, userID, householdID int64) error {
-	q := db.New(s.db)
-	if err := s.checkHousehold(ctx, q, householdID); err != nil {
-		return err
-	}
-	n, err := q.SetUserHousehold(ctx, db.SetUserHouseholdParams{HouseholdID: &householdID, ID: userID})
-	if err != nil {
-		return fmt.Errorf("set user household: %w", err)
-	}
-	if n == 0 {
-		return &ValidationError{Field: "user", Message: "unknown user"}
-	}
-	return nil
-}
-
-// EnsureHousehold gives a user without a household one of their own, named
-// after them. A user who already has one keeps it.
-func (s *Service) EnsureHousehold(ctx context.Context, userID int64) (Household, error) {
-	var out Household
-	err := s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
-		user, err := q.GetUser(ctx, userID)
-		if err != nil {
-			return notFound(err, "get user")
-		}
-		if user.HouseholdID != nil {
-			row, err := q.GetHousehold(ctx, *user.HouseholdID)
-			if err != nil {
-				return notFound(err, "get household")
-			}
-			out = Household{ID: row.ID, Name: row.Name}
-			return nil
-		}
-
-		base := defaultHouseholdName(user)
-		row, err := q.CreateHousehold(ctx, base)
-		for n := 2; store.IsUniqueViolation(err); n++ {
-			row, err = q.CreateHousehold(ctx, fmt.Sprintf("%s %d", base, n))
-		}
-		if err != nil {
-			return fmt.Errorf("create household: %w", err)
-		}
-		if _, err := q.SetUserHousehold(ctx, db.SetUserHouseholdParams{HouseholdID: &row.ID, ID: userID}); err != nil {
-			return fmt.Errorf("set user household: %w", err)
-		}
-		out = Household{ID: row.ID, Name: row.Name}
-		return nil
-	})
-	return out, err
-}
-
-// defaultHouseholdName is the user's name, or the part of their email
-// before the @, since every member can see it.
-func defaultHouseholdName(user db.User) string {
-	if name := strings.TrimSpace(user.Name); name != "" {
-		return name
-	}
-	local, _, _ := strings.Cut(user.Email, "@")
-	if local = strings.TrimSpace(local); local != "" {
-		return local
-	}
-	return "Household"
-}
-
-// RenameHousehold changes a household's name. It is for local operators.
-func (s *Service) RenameHousehold(ctx context.Context, id int64, name string) error {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return &ValidationError{Field: "name", Message: "a name is required"}
-	}
-	n, err := db.New(s.db).RenameHousehold(ctx, db.RenameHouseholdParams{Name: name, ID: id})
-	if store.IsUniqueViolation(err) {
-		return &ValidationError{Field: "name", Message: "that name is taken"}
-	}
-	if err != nil {
-		return fmt.Errorf("rename household: %w", err)
-	}
-	if n == 0 {
-		return &ValidationError{Field: "household", Message: "unknown household"}
-	}
-	return nil
-}
-
-// MergeHouseholds moves everything from one household into another, then
-// deletes the first. It is for local operators.
-func (s *Service) MergeHouseholds(ctx context.Context, from, to int64) error {
-	if from == to {
-		return &ValidationError{Field: "household", Message: "pick two different households"}
-	}
-	return s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
-		for _, id := range []int64{from, to} {
-			if err := s.checkHousehold(ctx, q, id); err != nil {
-				return err
-			}
-		}
-		if err := q.MoveUsers(ctx, db.MoveUsersParams{ToID: &to, FromID: &from}); err != nil {
-			return fmt.Errorf("move users: %w", err)
-		}
-		if err := q.MoveCopies(ctx, db.MoveCopiesParams{ToID: to, FromID: from}); err != nil {
-			return fmt.Errorf("move copies: %w", err)
-		}
-		if err := q.MoveWants(ctx, db.MoveWantsParams{ToID: to, FromID: from}); err != nil {
-			return fmt.Errorf("move wants: %w", err)
-		}
-		if err := q.MoveDismissedUpgrades(ctx, db.MoveDismissedUpgradesParams{ToID: to, FromID: from}); err != nil {
-			return fmt.Errorf("move dismissed upgrades: %w", err)
-		}
-		if err := q.DeleteDismissedUpgrades(ctx, from); err != nil {
-			return fmt.Errorf("delete duplicate dismissed upgrades: %w", err)
-		}
-		if _, err := q.DeleteHousehold(ctx, from); err != nil {
-			return fmt.Errorf("delete household: %w", err)
-		}
-		return nil
-	})
-}
-
 func userFromRow(row db.User) User {
 	return User{
 		ID: row.ID, Subject: row.Subject, Email: row.Email, Name: row.Name,
-		HouseholdID: row.HouseholdID,
 	}
 }
 
@@ -287,14 +128,14 @@ type Saved struct {
 	Item    Item
 	Created bool // Item is new
 	Copies  []Copy
-	Wants   []Want // without entries the household already had
+	Wants   []Want // without entries it already had
 	Cleared []Want // removed because a copy fulfilled them
 }
 
 // Save adds copies and wishlist entries in one transaction, creating the
-// item if needed. If an item already holds in.Item.External, they go there
-// instead, and that item isn't changed. Each copy clears its household's
-// wishes that it fulfills, but not ones saved with it.
+// item if needed. If an item in the collection already holds
+// in.Item.External, they go there instead, and that item isn't changed. Each
+// copy clears the item's wishes that it fulfills, but not ones saved with it.
 func (s *Service) Save(ctx context.Context, in SaveInput) (Saved, error) {
 	var out Saved
 	err := s.tx(ctx, func(tx *sql.Tx, q *db.Queries) error {
@@ -339,13 +180,20 @@ func (s *Service) Save(ctx context.Context, in SaveInput) (Saved, error) {
 // saveItem finds or creates the item in is for.
 func (s *Service) saveItem(ctx context.Context, tx *sql.Tx, q *db.Queries, in SaveInput) (item Item, created bool, err error) {
 	if in.ItemID != 0 {
-		row, err := q.GetItem(ctx, in.ItemID)
+		row, err := s.editableItem(ctx, q, in.ItemID)
 		if err != nil {
-			return Item{}, false, notFound(err, "get item")
+			return Item{}, false, err
 		}
 		return itemFromRow(row), false, nil
 	}
-	kind, err := s.kind(in.Item.Kind)
+	if err := s.editable(ctx, q, in.Item.CollectionID); err != nil {
+		return Item{}, false, err
+	}
+	collection, err := s.collection(ctx, q, in.Item.CollectionID)
+	if err != nil {
+		return Item{}, false, err
+	}
+	kind, err := s.kind(collection.Kind)
 	if err != nil {
 		return Item{}, false, err
 	}
@@ -353,7 +201,7 @@ func (s *Service) saveItem(ctx context.Context, tx *sql.Tx, q *db.Queries, in Sa
 	if err != nil {
 		return Item{}, false, err
 	}
-	item, found, err := findExternal(ctx, q, in.Item.External)
+	item, found, err := findExternal(ctx, q, collection.ID, in.Item.External)
 	if err != nil || found {
 		return item, false, err
 	}
@@ -371,19 +219,17 @@ func clearWants(ctx context.Context, q *db.Queries, kind Kind, item Item, added 
 	if err != nil {
 		return nil, fmt.Errorf("list copies: %w", err)
 	}
-	var owned []Copy
-	for _, c := range copies {
-		if c.HouseholdID == added.HouseholdID {
-			owned = append(owned, copyFromRow(c))
-		}
+	owned := make([]Copy, len(copies))
+	for i, c := range copies {
+		owned[i] = copyFromRow(c)
 	}
 	var cleared []Want
 	for _, row := range wants {
 		w := wantFromRow(row)
-		if w.HouseholdID != added.HouseholdID || !kind.Fulfills(item, w, added, owned) {
+		if !kind.Fulfills(item, w, added, owned) {
 			continue
 		}
-		if _, err := q.DeleteWant(ctx, db.DeleteWantParams{ID: w.ID, HouseholdID: w.HouseholdID}); err != nil {
+		if _, err := q.DeleteWant(ctx, w.ID); err != nil {
 			return nil, fmt.Errorf("clear want: %w", err)
 		}
 		cleared = append(cleared, w)
@@ -391,12 +237,14 @@ func clearWants(ctx context.Context, q *db.Queries, kind Kind, item Item, added 
 	return cleared, nil
 }
 
-// findExternal finds the item holding ref, if there is one.
-func findExternal(ctx context.Context, q *db.Queries, ref *ExternalRef) (Item, bool, error) {
+// findExternal finds the item in a collection holding ref, if there is one.
+func findExternal(ctx context.Context, q *db.Queries, collectionID int64, ref *ExternalRef) (Item, bool, error) {
 	if !ref.valid() {
 		return Item{}, false, nil
 	}
-	row, err := q.ItemByExternalID(ctx, db.ItemByExternalIDParams{Provider: ref.Provider, ExternalID: ref.ID})
+	row, err := q.ItemByExternalID(ctx, db.ItemByExternalIDParams{
+		CollectionID: collectionID, Provider: ref.Provider, ExternalID: ref.ID,
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return Item{}, false, nil
 	}
@@ -410,7 +258,7 @@ func findExternal(ctx context.Context, q *db.Queries, ref *ExternalRef) (Item, b
 // been through itemParams.
 func (s *Service) insertItem(ctx context.Context, tx *sql.Tx, q *db.Queries, kind Kind, in ItemInput) (Item, error) {
 	row, err := q.CreateItem(ctx, db.CreateItemParams{
-		Kind: kind.Name(), Title: in.Title, SortTitle: in.SortTitle,
+		CollectionID: in.CollectionID, Kind: kind.Name(), Title: in.Title, SortTitle: in.SortTitle,
 		Year: in.Year, Notes: in.Notes, Details: string(in.Details),
 	})
 	if err != nil {
@@ -419,7 +267,7 @@ func (s *Service) insertItem(ctx context.Context, tx *sql.Tx, q *db.Queries, kin
 	item := itemFromRow(row)
 	if ref := in.External; ref.valid() {
 		if err := q.AddExternalID(ctx, db.AddExternalIDParams{
-			ItemID: item.ID, Provider: ref.Provider, ExternalID: ref.ID,
+			ItemID: item.ID, CollectionID: item.CollectionID, Provider: ref.Provider, ExternalID: ref.ID,
 		}); err != nil {
 			return Item{}, fmt.Errorf("add external id: %w", err)
 		}
@@ -427,30 +275,31 @@ func (s *Service) insertItem(ctx context.Context, tx *sql.Tx, q *db.Queries, kin
 	return item, s.index(ctx, tx, kind, item)
 }
 
-// Undo reverses a Save for the household: its copies and wants go, and the
-// wishes it cleared come back. An item it created goes too, unless someone
-// has a copy or wish on it by now.
-func (s *Service) Undo(ctx context.Context, householdID int64, saved Saved) error {
+// Undo reverses a Save: its copies and wants go, and the wishes it cleared
+// come back. An item it created goes too, unless it has another copy or wish
+// by now.
+func (s *Service) Undo(ctx context.Context, saved Saved) error {
 	return s.tx(ctx, func(tx *sql.Tx, q *db.Queries) error {
 		itemID := saved.Item.ID
-		kind, err := s.itemKind(ctx, q, itemID)
+		row, err := s.editableItem(ctx, q, itemID)
+		if err != nil {
+			return err
+		}
+		kind, err := s.kind(row.Kind)
 		if err != nil {
 			return err
 		}
 		for _, c := range saved.Copies {
-			if _, err := q.DeleteCopy(ctx, db.DeleteCopyParams{ID: c.ID, HouseholdID: householdID}); err != nil {
+			if _, err := q.DeleteCopy(ctx, c.ID); err != nil {
 				return fmt.Errorf("undo copy: %w", err)
 			}
 		}
 		for _, w := range saved.Wants {
-			if _, err := q.DeleteWant(ctx, db.DeleteWantParams{ID: w.ID, HouseholdID: householdID}); err != nil {
+			if _, err := q.DeleteWant(ctx, w.ID); err != nil {
 				return fmt.Errorf("undo want: %w", err)
 			}
 		}
 		for _, w := range saved.Cleared {
-			if w.HouseholdID != householdID {
-				continue
-			}
 			if _, _, err := s.addWant(ctx, q, kind, itemID, w.Input()); err != nil {
 				return err
 			}
@@ -475,24 +324,27 @@ const (
 	FormatLastUsed
 )
 
-// StartFormat is the format a household most likely wants for a new copy or
-// wish: the one it wished for on the item, else its newest copy's of a show
-// with seasons, else the last it used for the kind. itemID is 0 for a new
-// item.
-func (s *Service) StartFormat(ctx context.Context, householdID int64, kind string, itemID int64) (string, FormatSource, error) {
+// StartFormat is the most likely format for a new copy or wish: the one
+// wished for on the item, else its newest copy's of a show with seasons, else
+// the last used in the collection. itemID is 0 for a new item.
+func (s *Service) StartFormat(ctx context.Context, collectionID, itemID int64) (string, FormatSource, error) {
 	q := db.New(s.db)
+	collection, err := s.collection(ctx, q, collectionID)
+	if err != nil {
+		return "", FormatUnset, err
+	}
 	if itemID != 0 {
 		wants, err := q.ListWantsForItem(ctx, itemID)
 		if err != nil {
 			return "", FormatUnset, fmt.Errorf("list wants: %w", err)
 		}
 		for _, w := range slices.Backward(wants) {
-			if w.HouseholdID == householdID && w.Format != "" {
+			if w.Format != "" {
 				return w.Format, FormatWished, nil
 			}
 		}
 	}
-	if k, err := s.kind(kind); err != nil {
+	if k, err := s.kind(collection.Kind); err != nil {
 		return "", FormatUnset, err
 	} else if itemID != 0 && k.Seasonal() {
 		copies, err := q.ListCopiesForItem(ctx, itemID)
@@ -500,12 +352,12 @@ func (s *Service) StartFormat(ctx context.Context, householdID int64, kind strin
 			return "", FormatUnset, fmt.Errorf("list copies: %w", err)
 		}
 		for _, c := range slices.Backward(copies) {
-			if c.HouseholdID == householdID && c.Format != nil && *c.Format != "" {
+			if c.Format != nil && *c.Format != "" {
 				return *c.Format, FormatSameShow, nil
 			}
 		}
 	}
-	format, err := q.LastFormat(ctx, db.LastFormatParams{HouseholdID: householdID, Kind: kind})
+	format, err := q.LastFormat(ctx, collectionID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", FormatUnset, fmt.Errorf("last format: %w", err)
 	}
@@ -515,16 +367,13 @@ func (s *Service) StartFormat(ctx context.Context, householdID int64, kind strin
 	return format, FormatLastUsed, nil
 }
 
-// UpdateItem changes an item's fields. Its kind can't change.
+// UpdateItem changes an item's fields, but not its collection.
 func (s *Service) UpdateItem(ctx context.Context, id int64, in ItemInput) (Item, error) {
 	var item Item
 	err := s.tx(ctx, func(tx *sql.Tx, q *db.Queries) error {
-		existing, err := q.GetItem(ctx, id)
+		existing, err := s.editableItem(ctx, q, id)
 		if err != nil {
-			return notFound(err, "get item")
-		}
-		if in.Kind != existing.Kind {
-			return &ValidationError{Field: "kind", Message: "the kind of an item can't change"}
+			return err
 		}
 		kind, err := s.kind(existing.Kind)
 		if err != nil {
@@ -544,7 +393,7 @@ func (s *Service) UpdateItem(ctx context.Context, id int64, in ItemInput) (Item,
 		}
 		item = itemFromRow(row)
 		if in.Relink != nil {
-			if err := relink(ctx, q, id, *in.Relink); err != nil {
+			if err := relink(ctx, q, item, *in.Relink); err != nil {
 				return err
 			}
 		}
@@ -554,33 +403,37 @@ func (s *Service) UpdateItem(ctx context.Context, id int64, in ItemInput) (Item,
 }
 
 // relink replaces an item's match at ref's provider, or removes it when the
-// ID is empty. A match belongs to one item, so another item's is refused.
-func relink(ctx context.Context, q *db.Queries, itemID int64, ref ExternalRef) error {
-	holder, found, err := findExternal(ctx, q, &ref)
+// ID is empty. A match belongs to one item in a collection, so another item's is
+// refused.
+func relink(ctx context.Context, q *db.Queries, item Item, ref ExternalRef) error {
+	holder, found, err := findExternal(ctx, q, item.CollectionID, &ref)
 	if err != nil {
 		return err
 	}
-	if found && holder.ID != itemID {
+	if found && holder.ID != item.ID {
 		return &ValidationError{Field: "link", Message: holder.Title + " already has this link."}
 	}
-	if err := q.DeleteExternalIDs(ctx, db.DeleteExternalIDsParams{ItemID: itemID, Provider: ref.Provider}); err != nil {
+	if err := q.DeleteExternalIDs(ctx, db.DeleteExternalIDsParams{ItemID: item.ID, Provider: ref.Provider}); err != nil {
 		return fmt.Errorf("delete external ids: %w", err)
 	}
 	if !ref.valid() {
 		return nil
 	}
 	if err := q.AddExternalID(ctx, db.AddExternalIDParams{
-		ItemID: itemID, Provider: ref.Provider, ExternalID: ref.ID,
+		ItemID: item.ID, CollectionID: item.CollectionID, Provider: ref.Provider, ExternalID: ref.ID,
 	}); err != nil {
 		return fmt.Errorf("add external id: %w", err)
 	}
 	return nil
 }
 
-// DeleteUnusedItem removes an item, or returns ErrInUse if any household has
-// a copy or wish on it.
+// DeleteUnusedItem removes an item, or returns ErrInUse if it has a
+// copy or a wish.
 func (s *Service) DeleteUnusedItem(ctx context.Context, id int64) error {
 	return s.tx(ctx, func(tx *sql.Tx, q *db.Queries) error {
+		if _, err := s.editableItem(ctx, q, id); err != nil {
+			return err
+		}
 		return deleteUnusedItem(ctx, tx, q, id)
 	})
 }
@@ -632,12 +485,17 @@ func (s *Service) GetItem(ctx context.Context, id int64) (ItemView, error) {
 }
 
 // views loads items with their copies and wants in three queries,
-// returning them in the order of ids and skipping missing ones.
+// returning them in the order of ids and skipping ones that are missing or
+// that the user can't see.
 func (s *Service) views(ctx context.Context, ids []int64) ([]ItemView, error) {
 	if len(ids) == 0 {
 		return []ItemView{}, nil
 	}
 	q := db.New(s.db)
+	visible, err := s.visibleByID(ctx, q)
+	if err != nil {
+		return nil, err
+	}
 	itemRows, err := q.ListItemsByIDs(ctx, ids)
 	if err != nil {
 		return nil, fmt.Errorf("list items: %w", err)
@@ -653,15 +511,19 @@ func (s *Service) views(ctx context.Context, ids []int64) ([]ItemView, error) {
 
 	byID := make(map[int64]*ItemView, len(itemRows))
 	for _, r := range itemRows {
-		byID[r.ID] = &ItemView{Item: itemFromRow(r)}
+		if c, ok := visible[r.CollectionID]; ok {
+			byID[r.ID] = &ItemView{Item: itemFromRow(r), Collection: c}
+		}
 	}
 	for _, r := range copyRows {
-		v := byID[r.ItemID]
-		v.Copies = append(v.Copies, copyFromRow(r))
+		if v, ok := byID[r.ItemID]; ok {
+			v.Copies = append(v.Copies, copyFromRow(r))
+		}
 	}
 	for _, r := range wantRows {
-		v := byID[r.ItemID]
-		v.Wants = append(v.Wants, wantFromRow(r))
+		if v, ok := byID[r.ItemID]; ok {
+			v.Wants = append(v.Wants, wantFromRow(r))
+		}
 	}
 
 	views := make([]ItemView, 0, len(byID))
@@ -673,20 +535,25 @@ func (s *Service) views(ctx context.Context, ids []int64) ([]ItemView, error) {
 	return views, nil
 }
 
-// ItemByExternalID finds the item a provider match was stored on.
-func (s *Service) ItemByExternalID(ctx context.Context, provider, id string) (Item, error) {
-	row, err := db.New(s.db).ItemByExternalID(ctx, db.ItemByExternalIDParams{Provider: provider, ExternalID: id})
-	if err != nil {
-		return Item{}, notFound(err, "item by external id")
+// ItemByExternalID finds the item in a collection that a provider match was
+// stored on.
+func (s *Service) ItemByExternalID(ctx context.Context, collectionID int64, provider, id string) (Item, error) {
+	q := db.New(s.db)
+	if _, err := s.collection(ctx, q, collectionID); err != nil {
+		return Item{}, err
 	}
-	return itemFromRow(row), nil
+	item, found, err := findExternal(ctx, q, collectionID, &ExternalRef{Provider: provider, ID: id})
+	if err == nil && !found {
+		err = ErrNotFound
+	}
+	return item, err
 }
 
-// ItemsByExternalIDs finds the items holding a provider's matches, keyed by
-// external ID. Matches no item holds are left out.
-func (s *Service) ItemsByExternalIDs(ctx context.Context, provider string, externalIDs []string) (map[string]ItemView, error) {
+// ItemsByExternalIDs finds the items in a collection holding a provider's
+// matches, keyed by external ID. Matches no item holds are left out.
+func (s *Service) ItemsByExternalIDs(ctx context.Context, collectionID int64, provider string, externalIDs []string) (map[string]ItemView, error) {
 	rows, err := db.New(s.db).ItemIDsByExternalIDs(ctx, db.ItemIDsByExternalIDsParams{
-		Provider: provider, ExternalIds: externalIDs,
+		CollectionID: collectionID, Provider: provider, ExternalIds: externalIDs,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("item ids by external ids: %w", err)
@@ -712,7 +579,11 @@ func (s *Service) ItemsByExternalIDs(ctx context.Context, provider string, exter
 
 // ExternalRefs returns the provider matches stored on an item.
 func (s *Service) ExternalRefs(ctx context.Context, itemID int64) ([]ExternalRef, error) {
-	rows, err := db.New(s.db).ExternalIDsByItem(ctx, itemID)
+	q := db.New(s.db)
+	if _, err := s.visibleItem(ctx, q, itemID); err != nil {
+		return nil, err
+	}
+	rows, err := q.ExternalIDsByItem(ctx, itemID)
 	if err != nil {
 		return nil, fmt.Errorf("external refs: %w", err)
 	}
@@ -725,9 +596,13 @@ func (s *Service) ExternalRefs(ctx context.Context, itemID int64) ([]ExternalRef
 
 // GetCopy returns one copy.
 func (s *Service) GetCopy(ctx context.Context, id int64) (Copy, error) {
-	row, err := db.New(s.db).GetCopy(ctx, id)
+	q := db.New(s.db)
+	row, err := q.GetCopy(ctx, id)
 	if err != nil {
 		return Copy{}, notFound(err, "get copy")
+	}
+	if _, err := s.visibleItem(ctx, q, row.ItemID); err != nil {
+		return Copy{}, err
 	}
 	return copyFromRow(row), nil
 }
@@ -744,45 +619,63 @@ func (s *Service) AddCopy(ctx context.Context, itemID int64, in CopyInput) (Copy
 	return saved.Copies[0], nil
 }
 
-// UpdateCopy edits a copy in the given household without changing its owner.
-func (s *Service) UpdateCopy(ctx context.Context, id, householdID int64, in CopyInput) (Copy, error) {
-	q := db.New(s.db)
-	existing, err := q.GetCopy(ctx, id)
-	if err != nil {
-		return Copy{}, notFound(err, "get copy")
-	}
-	if existing.HouseholdID != householdID {
-		return Copy{}, ErrNotFound
-	}
-	kind, err := s.itemKind(ctx, q, existing.ItemID)
-	if err != nil {
-		return Copy{}, err
-	}
-	format, details, err := copyParams(kind, in)
-	if err != nil {
-		return Copy{}, err
-	}
-	row, err := q.UpdateCopy(ctx, db.UpdateCopyParams{
-		Format: format, Notes: strings.TrimSpace(in.Notes), Details: string(details),
-		ID: id, HouseholdID: householdID,
+// UpdateCopy edits a copy.
+func (s *Service) UpdateCopy(ctx context.Context, id int64, in CopyInput) (Copy, error) {
+	var out Copy
+	err := s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
+		_, kind, err := s.editableCopy(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		format, details, err := copyParams(kind, in)
+		if err != nil {
+			return err
+		}
+		row, err := q.UpdateCopy(ctx, db.UpdateCopyParams{
+			Format: format, Notes: strings.TrimSpace(in.Notes), Details: string(details), ID: id,
+		})
+		if err != nil {
+			return notFound(err, "update copy")
+		}
+		out = copyFromRow(row)
+		return nil
 	})
-	if err != nil {
-		return Copy{}, notFound(err, "update copy")
-	}
-	return copyFromRow(row), nil
+	return out, err
 }
 
-// SetRipped changes only the ripped flag of a copy in the given household.
-func (s *Service) SetRipped(ctx context.Context, id, householdID int64, ripped bool) error {
+// editableCopy gets a copy the user can change, and its item's kind.
+func (s *Service) editableCopy(ctx context.Context, q *db.Queries, id int64) (db.Copy, Kind, error) {
+	row, err := q.GetCopy(ctx, id)
+	if err != nil {
+		return db.Copy{}, nil, notFound(err, "get copy")
+	}
+	item, err := s.editableItem(ctx, q, row.ItemID)
+	if err != nil {
+		return db.Copy{}, nil, err
+	}
+	kind, err := s.kind(item.Kind)
+	return row, kind, err
+}
+
+// editableWant gets a wishlist entry the user can change, and its item's
+// kind.
+func (s *Service) editableWant(ctx context.Context, q *db.Queries, id int64) (db.Want, Kind, error) {
+	row, err := q.GetWant(ctx, id)
+	if err != nil {
+		return db.Want{}, nil, notFound(err, "get want")
+	}
+	item, err := s.editableItem(ctx, q, row.ItemID)
+	if err != nil {
+		return db.Want{}, nil, err
+	}
+	kind, err := s.kind(item.Kind)
+	return row, kind, err
+}
+
+// SetRipped changes only the ripped flag of a copy.
+func (s *Service) SetRipped(ctx context.Context, id int64, ripped bool) error {
 	return s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
-		c, err := q.GetCopy(ctx, id)
-		if err != nil {
-			return notFound(err, "get copy")
-		}
-		if c.HouseholdID != householdID {
-			return ErrNotFound
-		}
-		kind, err := s.itemKind(ctx, q, c.ItemID)
+		c, kind, err := s.editableCopy(ctx, q, id)
 		if err != nil {
 			return err
 		}
@@ -791,7 +684,7 @@ func (s *Service) SetRipped(ctx context.Context, id, householdID int64, ripped b
 			return fmt.Errorf("set ripped: %w", err)
 		}
 		if _, err := q.UpdateCopy(ctx, db.UpdateCopyParams{
-			Format: c.Format, Notes: c.Notes, Details: string(details), ID: id, HouseholdID: householdID,
+			Format: c.Format, Notes: c.Notes, Details: string(details), ID: id,
 		}); err != nil {
 			return notFound(err, "update copy")
 		}
@@ -799,40 +692,29 @@ func (s *Service) SetRipped(ctx context.Context, id, householdID int64, ripped b
 	})
 }
 
-// DeleteCopy removes a copy from the given household. The item stays.
-func (s *Service) DeleteCopy(ctx context.Context, id, householdID int64) error {
-	n, err := db.New(s.db).DeleteCopy(ctx, db.DeleteCopyParams{ID: id, HouseholdID: householdID})
-	if err != nil {
-		return fmt.Errorf("delete copy: %w", err)
-	}
-	if n == 0 {
-		return ErrNotFound
-	}
-	return nil
+// DeleteCopy removes a copy. The item stays.
+func (s *Service) DeleteCopy(ctx context.Context, id int64) error {
+	return s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
+		if _, _, err := s.editableCopy(ctx, q, id); err != nil {
+			return err
+		}
+		if _, err := q.DeleteCopy(ctx, id); err != nil {
+			return fmt.Errorf("delete copy: %w", err)
+		}
+		return nil
+	})
 }
 
-// TransferCopy changes only the owner of a copy. It is for local operators.
-func (s *Service) TransferCopy(ctx context.Context, id, householdID int64) error {
-	q := db.New(s.db)
-	if err := s.checkHousehold(ctx, q, householdID); err != nil {
-		return err
-	}
-	n, err := q.TransferCopy(ctx, db.TransferCopyParams{ID: id, HouseholdID: householdID})
-	if err != nil {
-		return fmt.Errorf("transfer copy: %w", err)
-	}
-	if n == 0 {
-		return ErrNotFound
-	}
-	return nil
-}
-
-// AddWant puts an item on a household's wishlist. If the household already
-// has an identical entry, it returns that one.
+// AddWant puts an item on the wishlist. If it already has an identical
+// entry, that one is returned.
 func (s *Service) AddWant(ctx context.Context, itemID int64, in WantInput) (Want, error) {
 	var want Want
 	err := s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
-		kind, err := s.itemKind(ctx, q, itemID)
+		item, err := s.editableItem(ctx, q, itemID)
+		if err != nil {
+			return err
+		}
+		kind, err := s.kind(item.Kind)
 		if err != nil {
 			return err
 		}
@@ -847,78 +729,73 @@ func (s *Service) AddWant(ctx context.Context, itemID int64, in WantInput) (Want
 
 // GetWant returns one wishlist entry.
 func (s *Service) GetWant(ctx context.Context, id int64) (Want, error) {
-	row, err := db.New(s.db).GetWant(ctx, id)
+	q := db.New(s.db)
+	row, err := q.GetWant(ctx, id)
 	if err != nil {
 		return Want{}, notFound(err, "get want")
+	}
+	if _, err := s.visibleItem(ctx, q, row.ItemID); err != nil {
+		return Want{}, err
 	}
 	return wantFromRow(row), nil
 }
 
-// TransferWant changes only the owner of a wishlist entry. It is for local
-// operators.
-func (s *Service) TransferWant(ctx context.Context, id, householdID int64) error {
-	q := db.New(s.db)
-	if err := s.checkHousehold(ctx, q, householdID); err != nil {
-		return err
-	}
-	n, err := q.TransferWant(ctx, db.TransferWantParams{ID: id, HouseholdID: householdID})
-	if err != nil {
-		return fmt.Errorf("transfer want: %w", err)
-	}
-	if n == 0 {
-		return ErrNotFound
-	}
-	return nil
-}
-
-// UpdateWant edits a wishlist entry in the given household without moving it.
-func (s *Service) UpdateWant(ctx context.Context, id, householdID int64, in WantInput) (Want, error) {
-	q := db.New(s.db)
-	existing, err := q.GetWant(ctx, id)
-	if err != nil {
-		return Want{}, notFound(err, "get want")
-	}
-	if existing.HouseholdID != householdID {
-		return Want{}, ErrNotFound
-	}
-	kind, err := s.itemKind(ctx, q, existing.ItemID)
-	if err != nil {
-		return Want{}, err
-	}
-	details, err := wantParams(kind, in)
-	if err != nil {
-		return Want{}, err
-	}
-	row, err := q.UpdateWant(ctx, db.UpdateWantParams{
-		Format: in.Format, Note: strings.TrimSpace(in.Note), Details: string(details),
-		ID: id, HouseholdID: householdID,
+// UpdateWant edits a wishlist entry.
+func (s *Service) UpdateWant(ctx context.Context, id int64, in WantInput) (Want, error) {
+	var out Want
+	err := s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
+		_, kind, err := s.editableWant(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		details, err := wantParams(kind, in)
+		if err != nil {
+			return err
+		}
+		row, err := q.UpdateWant(ctx, db.UpdateWantParams{
+			Format: in.Format, Note: strings.TrimSpace(in.Note), Details: string(details), ID: id,
+		})
+		if err != nil {
+			return notFound(err, "update want")
+		}
+		out = wantFromRow(row)
+		return nil
 	})
-	if err != nil {
-		return Want{}, notFound(err, "update want")
-	}
-	return wantFromRow(row), nil
+	return out, err
 }
 
-// DeleteWant removes a wishlist entry from the given household.
-func (s *Service) DeleteWant(ctx context.Context, id, householdID int64) error {
-	n, err := db.New(s.db).DeleteWant(ctx, db.DeleteWantParams{ID: id, HouseholdID: householdID})
-	if err != nil {
-		return fmt.Errorf("delete want: %w", err)
-	}
-	if n == 0 {
-		return ErrNotFound
-	}
-	return nil
+// DeleteWant removes a wishlist entry.
+func (s *Service) DeleteWant(ctx context.Context, id int64) error {
+	return s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
+		if _, _, err := s.editableWant(ctx, q, id); err != nil {
+			return err
+		}
+		if _, err := q.DeleteWant(ctx, id); err != nil {
+			return fmt.Errorf("delete want: %w", err)
+		}
+		return nil
+	})
 }
 
-// Search finds items by text, kind, and household. With text, exact titles
-// come first, then the best matches.
+// Search finds items by text, collection, and what they have. With text,
+// exact titles come first, then the best matches.
 func (s *Service) Search(ctx context.Context, sq SearchQuery) ([]ItemView, error) {
 	if sq.Limit == 0 {
 		sq.Limit = -1 // SQLite: no limit
 	}
+	collections, err := s.Collections(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var visible, in []int64
+	for _, c := range collections {
+		visible = append(visible, c.ID)
+		if (sq.CollectionID == 0 || c.ID == sq.CollectionID) && (!sq.Mine || c.Member) {
+			in = append(in, c.ID)
+		}
+	}
 	ids, exact, err := store.SearchItemIDs(ctx, s.db, store.SearchFilter{
-		Text: sq.Text, Kind: sq.Kind, HouseholdID: sq.HouseholdID, Show: sq.Show, Hidden: sq.Hidden, Limit: sq.Limit,
+		Text: sq.Text, Visible: visible, In: in, Show: sq.Show, Hidden: sq.Hidden, Limit: sq.Limit,
 		Upgrades: s.upgrades(),
 	})
 	if err != nil {
@@ -952,23 +829,6 @@ func (s *Service) kind(name string) (Kind, error) {
 	return k, nil
 }
 
-func (s *Service) itemKind(ctx context.Context, q *db.Queries, itemID int64) (Kind, error) {
-	row, err := q.GetItem(ctx, itemID)
-	if err != nil {
-		return nil, notFound(err, "get item")
-	}
-	return s.kind(row.Kind)
-}
-
-func (s *Service) checkHousehold(ctx context.Context, q *db.Queries, id int64) error {
-	if _, err := q.GetHousehold(ctx, id); errors.Is(err, sql.ErrNoRows) {
-		return &ValidationError{Field: "household", Message: "unknown household"}
-	} else if err != nil {
-		return fmt.Errorf("get household: %w", err)
-	}
-	return nil
-}
-
 func copyParams(kind Kind, in CopyInput) (*string, json.RawMessage, error) {
 	var format *string
 	if err := validateFormat(kind, in.Format); err != nil {
@@ -985,15 +845,12 @@ func copyParams(kind Kind, in CopyInput) (*string, json.RawMessage, error) {
 }
 
 func (s *Service) addCopy(ctx context.Context, q *db.Queries, kind Kind, itemID int64, in CopyInput) (Copy, error) {
-	if err := s.checkHousehold(ctx, q, in.HouseholdID); err != nil {
-		return Copy{}, err
-	}
 	format, details, err := copyParams(kind, in)
 	if err != nil {
 		return Copy{}, err
 	}
 	row, err := q.CreateCopy(ctx, db.CreateCopyParams{
-		ItemID: itemID, HouseholdID: in.HouseholdID, Format: format,
+		ItemID: itemID, Format: format,
 		Notes: strings.TrimSpace(in.Notes), Details: string(details),
 	})
 	if err != nil {
@@ -1020,13 +877,10 @@ func wantParams(kind Kind, in WantInput) (json.RawMessage, error) {
 	return details, nil
 }
 
-// addWant returns the household's identical entry if it has one, and whether
+// addWant returns the item's identical entry if it has one, and whether
 // it added a new one. It needs q to be in a transaction, so an identical
 // entry can't be added between the check and the insert.
 func (s *Service) addWant(ctx context.Context, q *db.Queries, kind Kind, itemID int64, in WantInput) (want Want, added bool, err error) {
-	if err := s.checkHousehold(ctx, q, in.HouseholdID); err != nil {
-		return Want{}, false, err
-	}
 	details, err := wantParams(kind, in)
 	if err != nil {
 		return Want{}, false, err
@@ -1037,12 +891,12 @@ func (s *Service) addWant(ctx context.Context, q *db.Queries, kind Kind, itemID 
 		return Want{}, false, fmt.Errorf("list wants: %w", err)
 	}
 	for _, w := range existing {
-		if w.HouseholdID == in.HouseholdID && w.Format == in.Format && w.Note == note && w.Details == string(details) {
+		if w.Format == in.Format && w.Note == note && w.Details == string(details) {
 			return wantFromRow(w), false, nil
 		}
 	}
 	row, err := q.CreateWant(ctx, db.CreateWantParams{
-		ItemID: itemID, HouseholdID: in.HouseholdID, Format: in.Format,
+		ItemID: itemID, Format: in.Format,
 		Note: note, Details: string(details),
 	})
 	if err != nil {
@@ -1145,14 +999,14 @@ func notFound(err error, op string) error {
 
 func itemFromRow(r db.Item) Item {
 	return Item{
-		ID: r.ID, Kind: r.Kind, Title: r.Title, SortTitle: r.SortTitle,
+		ID: r.ID, CollectionID: r.CollectionID, Kind: r.Kind, Title: r.Title, SortTitle: r.SortTitle,
 		Year: r.Year, Notes: r.Notes, Details: json.RawMessage(r.Details),
 	}
 }
 
 func copyFromRow(r db.Copy) Copy {
 	c := Copy{
-		ID: r.ID, ItemID: r.ItemID, HouseholdID: r.HouseholdID,
+		ID: r.ID, ItemID: r.ItemID,
 		Notes: r.Notes, Details: json.RawMessage(r.Details),
 	}
 	if r.Format != nil {
@@ -1163,7 +1017,7 @@ func copyFromRow(r db.Copy) Copy {
 
 func wantFromRow(r db.Want) Want {
 	return Want{
-		ID: r.ID, ItemID: r.ItemID, HouseholdID: r.HouseholdID,
+		ID: r.ID, ItemID: r.ItemID,
 		Format: r.Format, Note: r.Note, Details: json.RawMessage(r.Details),
 	}
 }

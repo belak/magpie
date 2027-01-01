@@ -1,0 +1,29 @@
+-- name: CreateCollection :one
+INSERT INTO collections (name, kind) VALUES (?, ?) RETURNING *;
+
+-- name: GetCollection :one
+SELECT * FROM collections WHERE id = ?;
+
+-- name: ListCollections :many
+SELECT c.id, c.name, c.kind, CAST(EXISTS (
+  SELECT 1 FROM collection_members m
+  WHERE m.collection_id = c.id AND m.user_id = sqlc.arg(user_id)
+) AS BOOLEAN) AS is_member
+FROM collections c
+ORDER BY c.name;
+
+-- name: RenameCollection :execrows
+UPDATE collections SET name = ? WHERE id = ?;
+
+-- name: AddMember :exec
+INSERT INTO collection_members (collection_id, user_id) VALUES (?, ?)
+ON CONFLICT DO NOTHING;
+
+-- name: RemoveMember :execrows
+DELETE FROM collection_members WHERE collection_id = ? AND user_id = ?;
+
+-- name: ListMembers :many
+SELECT users.* FROM users
+JOIN collection_members m ON m.user_id = users.id
+WHERE m.collection_id = ?
+ORDER BY users.id;

@@ -13,8 +13,7 @@ const (
 	duplicatesPath  = "/duplicates"
 )
 
-// duplicate is an item, or one season of a show, your household has more
-// than one copy of.
+// duplicate is an item, or one season of a show, you have more than one copy of.
 type duplicate struct {
 	Item       catalog.Item
 	Meta       string
@@ -22,9 +21,9 @@ type duplicate struct {
 	SameFormat bool // at least two of the copies share a format
 }
 
-func duplicates(view catalog.ItemView, kind catalog.Kind, householdID int64) []duplicate {
+func duplicates(view catalog.ItemView, kind catalog.Kind) []duplicate {
 	var out []duplicate
-	for _, g := range householdGroups(view, kind, householdID) {
+	for _, g := range kind.Groups(view.Item, view.Copies, view.Wants) {
 		if len(g.Copies) < 2 {
 			continue
 		}
@@ -67,11 +66,10 @@ func duplicates(view catalog.ItemView, kind catalog.Kind, householdID int64) []d
 }
 
 func (s *server) duplicatesPage(w http.ResponseWriter, r *http.Request) {
-	householdID := viewerFrom(r.Context()).Household.ID
 	var same, different []duplicate
-	err := s.eachItem(r, catalog.SearchQuery{HouseholdID: householdID, Show: catalog.ShowOwned},
+	err := s.eachItem(r, catalog.SearchQuery{Mine: true, Show: catalog.ShowOwned},
 		func(view catalog.ItemView, kind catalog.Kind) {
-			for _, d := range duplicates(view, kind, householdID) {
+			for _, d := range duplicates(view, kind) {
 				if d.SameFormat {
 					same = append(same, d)
 				} else {

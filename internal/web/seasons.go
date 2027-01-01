@@ -14,8 +14,8 @@ import (
 // longShow is the most seasons whose tiles have room for a format.
 const longShow = 12
 
-// seasonTile is one season on the setup page, as the viewer's household
-// has it.
+// seasonTile is one season on the setup page, as its
+// copies and wishes have it.
 type seasonTile struct {
 	Number   int
 	Copies   int
@@ -64,14 +64,13 @@ func (t seasonTile) label() string {
 	return strings.Join(parts, ", ")
 }
 
-// seasonTiles describes each of a show's seasons for one household. It's
-// nil when the show doesn't list its seasons.
-func seasonTiles(view catalog.ItemView, kind catalog.Kind, householdID int64) []seasonTile {
+// seasonTiles describes each of a show's seasons. It's nil when the show doesn't list its seasons.
+func seasonTiles(view catalog.ItemView, kind catalog.Kind) []seasonTile {
 	hasSeason := func(g catalog.Group) bool { return g.Season > 0 }
 	if !slices.ContainsFunc(kind.Groups(view.Item, nil, nil), hasSeason) {
 		return nil
 	}
-	groups := householdGroups(view, kind, householdID)
+	groups := kind.Groups(view.Item, view.Copies, view.Wants)
 	all := wishesForAll(groups)
 	var tiles []seasonTile
 	for _, g := range groups {
@@ -133,7 +132,7 @@ func (d setupData) selected() []int {
 // listSeasons fills in the seasons of a new show from its details.
 func (d *setupData) listSeasons() {
 	if d.Kind.Seasonal() {
-		d.Seasons = seasonTiles(catalog.ItemView{Item: d.provisional()}, d.Kind, d.Household.ID)
+		d.Seasons = seasonTiles(catalog.ItemView{Item: d.provisional()}, d.Kind)
 	}
 }
 
@@ -162,12 +161,12 @@ func (s *server) showSeasons(w http.ResponseWriter, r *http.Request, data setupD
 	if data.Seasons == nil {
 		var err error
 		item.Details, err = data.Form.ParseDetails(r.PostForm)
-		if err == nil && seasonTiles(catalog.ItemView{Item: item}, data.Kind, data.Household.ID) == nil {
+		if err == nil && seasonTiles(catalog.ItemView{Item: item}, data.Kind) == nil {
 			err = errNoCount
 		}
 		if err == nil {
-			_, err = s.cfg.Catalog.UpdateItem(r.Context(), item.ID, catalog.ItemInput{
-				Kind: item.Kind, Title: item.Title, SortTitle: item.SortTitle, Year: item.Year,
+			_, err = s.catalog(r).UpdateItem(r.Context(), item.ID, catalog.ItemInput{
+				Title: item.Title, SortTitle: item.SortTitle, Year: item.Year,
 				Notes: item.Notes, Details: item.Details,
 			})
 		}
@@ -202,7 +201,7 @@ func checkSeasons(chosen, unlisted []int) error {
 // copies is what "I own this" adds: one copy, or one for each selected
 // season.
 func (d setupData) copies() ([]catalog.CopyInput, error) {
-	in := catalog.CopyInput{HouseholdID: d.Household.ID, Format: d.Format, Notes: d.Note}
+	in := catalog.CopyInput{Format: d.Format, Notes: d.Note}
 	if !d.Kind.Seasonal() {
 		return []catalog.CopyInput{in}, nil
 	}
@@ -221,7 +220,7 @@ func (d setupData) copies() ([]catalog.CopyInput, error) {
 // wants is what "Wishlist it" adds: one wish, or one for each selected
 // season. Selecting every season wishes for the whole show.
 func (d setupData) wants() ([]catalog.WantInput, error) {
-	in := catalog.WantInput{HouseholdID: d.Household.ID, Format: d.Format, Note: d.Note}
+	in := catalog.WantInput{Format: d.Format, Note: d.Note}
 	if !d.Kind.Seasonal() {
 		return []catalog.WantInput{in}, nil
 	}

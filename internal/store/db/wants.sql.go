@@ -11,23 +11,21 @@ import (
 )
 
 const createWant = `-- name: CreateWant :one
-INSERT INTO wants (item_id, household_id, format, note, details)
-VALUES (?, ?, ?, ?, ?)
-RETURNING id, item_id, household_id, note, details, created_at, format
+INSERT INTO wants (item_id, format, note, details)
+VALUES (?, ?, ?, ?)
+RETURNING id, item_id, format, note, details, created_at
 `
 
 type CreateWantParams struct {
-	ItemID      int64
-	HouseholdID int64
-	Format      string
-	Note        string
-	Details     string
+	ItemID  int64
+	Format  string
+	Note    string
+	Details string
 }
 
 func (q *Queries) CreateWant(ctx context.Context, arg CreateWantParams) (Want, error) {
 	row := q.db.QueryRowContext(ctx, createWant,
 		arg.ItemID,
-		arg.HouseholdID,
 		arg.Format,
 		arg.Note,
 		arg.Details,
@@ -36,26 +34,20 @@ func (q *Queries) CreateWant(ctx context.Context, arg CreateWantParams) (Want, e
 	err := row.Scan(
 		&i.ID,
 		&i.ItemID,
-		&i.HouseholdID,
+		&i.Format,
 		&i.Note,
 		&i.Details,
 		&i.CreatedAt,
-		&i.Format,
 	)
 	return i, err
 }
 
 const deleteWant = `-- name: DeleteWant :execrows
-DELETE FROM wants WHERE id = ? AND household_id = ?
+DELETE FROM wants WHERE id = ?
 `
 
-type DeleteWantParams struct {
-	ID          int64
-	HouseholdID int64
-}
-
-func (q *Queries) DeleteWant(ctx context.Context, arg DeleteWantParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteWant, arg.ID, arg.HouseholdID)
+func (q *Queries) DeleteWant(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteWant, id)
 	if err != nil {
 		return 0, err
 	}
@@ -63,7 +55,7 @@ func (q *Queries) DeleteWant(ctx context.Context, arg DeleteWantParams) (int64, 
 }
 
 const getWant = `-- name: GetWant :one
-SELECT id, item_id, household_id, note, details, created_at, format FROM wants WHERE id = ?
+SELECT id, item_id, format, note, details, created_at FROM wants WHERE id = ?
 `
 
 func (q *Queries) GetWant(ctx context.Context, id int64) (Want, error) {
@@ -72,17 +64,16 @@ func (q *Queries) GetWant(ctx context.Context, id int64) (Want, error) {
 	err := row.Scan(
 		&i.ID,
 		&i.ItemID,
-		&i.HouseholdID,
+		&i.Format,
 		&i.Note,
 		&i.Details,
 		&i.CreatedAt,
-		&i.Format,
 	)
 	return i, err
 }
 
 const listWantsForItem = `-- name: ListWantsForItem :many
-SELECT id, item_id, household_id, note, details, created_at, format FROM wants WHERE item_id = ? ORDER BY id
+SELECT id, item_id, format, note, details, created_at FROM wants WHERE item_id = ? ORDER BY id
 `
 
 func (q *Queries) ListWantsForItem(ctx context.Context, itemID int64) ([]Want, error) {
@@ -97,11 +88,10 @@ func (q *Queries) ListWantsForItem(ctx context.Context, itemID int64) ([]Want, e
 		if err := rows.Scan(
 			&i.ID,
 			&i.ItemID,
-			&i.HouseholdID,
+			&i.Format,
 			&i.Note,
 			&i.Details,
 			&i.CreatedAt,
-			&i.Format,
 		); err != nil {
 			return nil, err
 		}
@@ -117,7 +107,7 @@ func (q *Queries) ListWantsForItem(ctx context.Context, itemID int64) ([]Want, e
 }
 
 const listWantsForItems = `-- name: ListWantsForItems :many
-SELECT id, item_id, household_id, note, details, created_at, format FROM wants WHERE item_id IN (/*SLICE:item_ids*/?) ORDER BY id
+SELECT id, item_id, format, note, details, created_at FROM wants WHERE item_id IN (/*SLICE:item_ids*/?) ORDER BY id
 `
 
 func (q *Queries) ListWantsForItems(ctx context.Context, itemIds []int64) ([]Want, error) {
@@ -142,11 +132,10 @@ func (q *Queries) ListWantsForItems(ctx context.Context, itemIds []int64) ([]Wan
 		if err := rows.Scan(
 			&i.ID,
 			&i.ItemID,
-			&i.HouseholdID,
+			&i.Format,
 			&i.Note,
 			&i.Details,
 			&i.CreatedAt,
-			&i.Format,
 		); err != nil {
 			return nil, err
 		}
@@ -161,49 +150,17 @@ func (q *Queries) ListWantsForItems(ctx context.Context, itemIds []int64) ([]Wan
 	return items, nil
 }
 
-const moveWants = `-- name: MoveWants :exec
-UPDATE wants SET household_id = ?1 WHERE household_id = ?2
-`
-
-type MoveWantsParams struct {
-	ToID   int64
-	FromID int64
-}
-
-func (q *Queries) MoveWants(ctx context.Context, arg MoveWantsParams) error {
-	_, err := q.db.ExecContext(ctx, moveWants, arg.ToID, arg.FromID)
-	return err
-}
-
-const transferWant = `-- name: TransferWant :execrows
-UPDATE wants SET household_id = ? WHERE id = ?
-`
-
-type TransferWantParams struct {
-	HouseholdID int64
-	ID          int64
-}
-
-func (q *Queries) TransferWant(ctx context.Context, arg TransferWantParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, transferWant, arg.HouseholdID, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const updateWant = `-- name: UpdateWant :one
 UPDATE wants SET format = ?, note = ?, details = ?
-WHERE id = ? AND household_id = ?
-RETURNING id, item_id, household_id, note, details, created_at, format
+WHERE id = ?
+RETURNING id, item_id, format, note, details, created_at
 `
 
 type UpdateWantParams struct {
-	Format      string
-	Note        string
-	Details     string
-	ID          int64
-	HouseholdID int64
+	Format  string
+	Note    string
+	Details string
+	ID      int64
 }
 
 func (q *Queries) UpdateWant(ctx context.Context, arg UpdateWantParams) (Want, error) {
@@ -212,17 +169,15 @@ func (q *Queries) UpdateWant(ctx context.Context, arg UpdateWantParams) (Want, e
 		arg.Note,
 		arg.Details,
 		arg.ID,
-		arg.HouseholdID,
 	)
 	var i Want
 	err := row.Scan(
 		&i.ID,
 		&i.ItemID,
-		&i.HouseholdID,
+		&i.Format,
 		&i.Note,
 		&i.Details,
 		&i.CreatedAt,
-		&i.Format,
 	)
 	return i, err
 }

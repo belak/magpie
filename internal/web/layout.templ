@@ -59,7 +59,7 @@ templ Layout(title, path string, v viewer, version string) {
 				{ children... }
 			</main>
 			<footer class="site">
-				<span>{ v.Household.Name }</span> ·
+				<span>{ v.name() }</span> ·
 				<span>magpie { version }</span>
 			</footer>
 		</body>

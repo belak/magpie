@@ -19,14 +19,14 @@ type Kind interface {
 	ValidateCopy(raw json.RawMessage) (json.RawMessage, error)
 	ValidateWant(raw json.RawMessage) (json.RawMessage, error)
 	SearchText(details json.RawMessage) []string
-	// Summary describes one household's copies and wants: a part per
+	// Summary describes an item's copies and wants: a part per
 	// format owned, then one per format wanted.
 	Summary(item Item, copies []Copy, wants []Want) []SummaryPart
 	// WorthUpgrading reports whether a copy in format is one to replace
 	// with a better one, like a DVD of a movie.
 	WorthUpgrading(format string) bool
-	// Fulfills reports whether adding a copy satisfies a wish of the same
-	// household for item. owned is all its copies, including added.
+	// Fulfills reports whether adding a copy satisfies a wish for item.
+	// owned is all its copies, including added.
 	Fulfills(item Item, want Want, added Copy, owned []Copy) bool
 	// Seasonal reports whether each copy is one season, as for TV.
 	Seasonal() bool
@@ -41,8 +41,8 @@ type Kind interface {
 	Byline(details json.RawMessage) string
 }
 
-// SummaryPart is one piece of a household's summary of an item: copies
-// in one format, with what still needs doing, or a format it wants.
+// SummaryPart is one piece of an item's summary: copies in one format, with what
+// still needs doing, or a format that's wanted.
 type SummaryPart struct {
 	Text      string // "DVD", "Blu-ray S1-3", "Any format, all seasons"
 	Format    bool   // Text names copies in one format

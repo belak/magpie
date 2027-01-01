@@ -35,9 +35,10 @@ func looksLikeLink(s string) bool {
 	return strings.Contains(s, "://") || (!strings.ContainsAny(s, " \t") && strings.Contains(s, ".") && strings.Contains(s, "/"))
 }
 
-// lookup runs the search or fetch the add page asked for. Provider trouble
-// becomes a message on the page, never an error page.
-func (s *server) lookup(r *http.Request, kind catalog.Kind, q url.Values) lookupData {
+// lookup runs the search or fetch the add page asked for, checking a picked
+// match against a collection. Provider trouble becomes a message on the
+// page, never an error page.
+func (s *server) lookup(r *http.Request, kind catalog.Kind, collectionID int64, q url.Values) lookupData {
 	l, ok := s.cfg.Lookups[kind.Name()]
 	if !ok {
 		return lookupData{}
@@ -84,7 +85,7 @@ func (s *server) lookup(r *http.Request, kind catalog.Kind, q url.Values) lookup
 		return d
 	}
 	d.Picked = &m
-	item, err := s.cfg.Catalog.ItemByExternalID(r.Context(), m.Provider, m.ID)
+	item, err := s.catalog(r).ItemByExternalID(r.Context(), collectionID, m.Provider, m.ID)
 	switch {
 	case err == nil:
 		d.Existing = &item

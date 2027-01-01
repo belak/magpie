@@ -42,28 +42,24 @@ func (f fakeTMDB) TV(_ context.Context, id int) (tmdb.TV, error) {
 func lookupServer(t *testing.T, client fakeTMDB) (http.Handler, *catalog.Service) {
 	t.Helper()
 	srv, svc := newTestServerWithLookups(t, map[string]catalog.Lookup{"tv": tv.NewLookup(client)})
-	h, err := svc.CreateHousehold(t.Context(), "Kaleb & Sereina")
-	assert.NoError(t, err)
-	u, err := svc.EnsureUser(t.Context(), "sub-kaleb", "", "")
-	assert.NoError(t, err)
-	assert.NoError(t, svc.SetUserHousehold(t.Context(), u.ID, h.ID))
+	addCollections(t, svc, kaleb)
 	return srv, svc
 }
 
 func TestLookupPastedLink(t *testing.T) {
 	srv, _ := lookupServer(t, fakeTMDB{})
-	body := get(srv, "/items/new?kind=tv&lookup="+url.QueryEscape("https://www.themoviedb.org/tv/2390-the-rockford-files"), "sub-kaleb").Body.String()
+	body := get(srv, "/items/new?collection=2&lookup="+url.QueryEscape("https://www.themoviedb.org/tv/2390-the-rockford-files"), "sub-kaleb").Body.String()
 	assert.Contains(t, body, "pick=tmdb%3Atv%2F2390")
 
-	body = get(srv, "/items/new?kind=tv&lookup="+url.QueryEscape("https://www.themoviedb.org/movie/603"), "sub-kaleb").Body.String()
+	body = get(srv, "/items/new?collection=2&lookup="+url.QueryEscape("https://www.themoviedb.org/movie/603"), "sub-kaleb").Body.String()
 	assert.Contains(t, body, "That link isn&#39;t for a TV item.")
-	body = get(srv, "/items/new?kind=tv&lookup=tmdb:1", "sub-kaleb").Body.String()
+	body = get(srv, "/items/new?collection=2&lookup=tmdb:1", "sub-kaleb").Body.String()
 	assert.Contains(t, body, "TMDB has nothing for that link.")
 }
 
 func TestLookupProviderError(t *testing.T) {
 	srv, _ := lookupServer(t, fakeTMDB{err: errors.New("boom")})
-	rec := get(srv, "/items/new?kind=tv&lookup=rockford", "sub-kaleb")
+	rec := get(srv, "/items/new?collection=2&lookup=rockford", "sub-kaleb")
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "TMDB didn&#39;t answer.")
 	assert.Contains(t, rec.Body.String(), "Enter by hand")
@@ -75,7 +71,7 @@ func TestLookupProviderError(t *testing.T) {
 
 func TestLookupWrongProviderLink(t *testing.T) {
 	srv, _ := lookupServer(t, fakeTMDB{})
-	body := get(srv, "/items/new?kind=tv&lookup="+url.QueryEscape("https://musicbrainz.org/release-group/5c8a6b6e-1111-4c47-8f2b-0a1b2c3d4e5f"), "sub-kaleb").Body.String()
+	body := get(srv, "/items/new?collection=2&lookup="+url.QueryEscape("https://musicbrainz.org/release-group/5c8a6b6e-1111-4c47-8f2b-0a1b2c3d4e5f"), "sub-kaleb").Body.String()
 	assert.Contains(t, body, "That link isn&#39;t for a TV item.")
 	assert.NotContains(t, body, "The Rockford Files")
 }
@@ -88,12 +84,12 @@ func TestItemPageLinksToProvider(t *testing.T) {
 		want bool
 	}{
 		{"matched", catalog.ItemInput{
-			Kind: "tv", Title: "The Rockford Files",
+			CollectionID: tvID, Title: "The Rockford Files",
 			External: &catalog.ExternalRef{Provider: "tmdb", ID: "tv/2390"},
 		}, true},
-		{"entered by hand", catalog.ItemInput{Kind: "tv", Title: "Columbo"}, false},
+		{"entered by hand", catalog.ItemInput{CollectionID: tvID, Title: "Columbo"}, false},
 		{"provider not configured", catalog.ItemInput{
-			Kind: "movie", Title: "The Firm",
+			CollectionID: moviesID, Title: "The Firm",
 			External: &catalog.ExternalRef{Provider: "tmdb", ID: "movie/37233"},
 		}, false},
 	} {
@@ -134,11 +130,11 @@ func TestEditItemLink(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			srv, svc := lookupServer(t, tt.client)
 			_, err := svc.CreateItem(t.Context(), catalog.ItemInput{
-				Kind: "tv", Title: "The Amazing Race", External: &catalog.ExternalRef{Provider: "tmdb", ID: "tv/38"},
+				CollectionID: tvID, Title: "The Amazing Race", External: &catalog.ExternalRef{Provider: "tmdb", ID: "tv/38"},
 			}, nil, nil)
 			assert.NoError(t, err)
 			item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
-				Kind: "tv", Title: "Rockford", External: &catalog.ExternalRef{Provider: "tmdb", ID: "tv/2390"},
+				CollectionID: tvID, Title: "Rockford", External: &catalog.ExternalRef{Provider: "tmdb", ID: "tv/2390"},
 			}, nil, nil)
 			assert.NoError(t, err)
 			path := fmt.Sprintf("/items/%d", item.ID)
@@ -172,7 +168,7 @@ func TestEditItemLink(t *testing.T) {
 func TestEditItemWithoutLookupHasNoLink(t *testing.T) {
 	srv, svc := lookupServer(t, fakeTMDB{})
 	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{
-		Kind: "movie", Title: "The Firm", External: &catalog.ExternalRef{Provider: "tmdb", ID: "movie/37233"},
+		CollectionID: moviesID, Title: "The Firm", External: &catalog.ExternalRef{Provider: "tmdb", ID: "movie/37233"},
 	}, nil, nil)
 	assert.NoError(t, err)
 	path := fmt.Sprintf("/items/%d", item.ID)

@@ -31,23 +31,14 @@ templ searchPage(form searchForm, res searchResult, saved *receipt, expired bool
 		<div class="search-filters">
 			<div class="field">
 				<label>
-					<span>Kind</span>
-					<select name="kind">
-						<option value="">All kinds</option>
-						for _, k := range form.Kinds {
-							<option value={ k.Name() } selected?={ k.Name() == form.Kind }>{ k.Label() }</option>
+					<span>Collection</span>
+					<select name="collection">
+						if len(form.Mine) > 0 {
+							<option value="">My collections</option>
 						}
-					</select>
-				</label>
-			</div>
-			<div class="field">
-				<label>
-					<span>Household</span>
-					<select name="household">
-						<option value="">Everyone</option>
-						for _, h := range form.Households {
-							<option value={ strconv.FormatInt(h.ID, 10) } selected?={ h.ID == form.HouseholdID }>{ h.Name }</option>
-						}
+						<option value={ everyones } selected?={ form.everyone() }>Everyone's</option>
+						@collectionOptions("Mine", form.Mine, form.Collection)
+						@collectionOptions("Others", form.others(), form.Collection)
 					</select>
 				</label>
 			</div>
@@ -70,6 +61,16 @@ templ searchPage(form searchForm, res searchResult, saved *receipt, expired bool
 	<div id="results">
 		@searchResults(res, false)
 	</div>
+}
+
+templ collectionOptions(label string, collections []catalog.Collection, current string) {
+	if len(collections) > 0 {
+		<optgroup label={ label }>
+			for _, c := range collections {
+				<option value={ idText(c.ID) } selected?={ idText(c.ID) == current }>{ c.Name }</option>
+			}
+		</optgroup>
+	}
 }
 
 // countRegion is where announceCount puts its text. Screen readers only
@@ -135,12 +136,24 @@ templ searchResults(res searchResult, focusNew bool) {
 	</section>
 	if len(res.Hidden) > 0 {
 		<section class="panel">
-			<header><span>Hidden by your filters</span></header>
+			<header>
+				<span>
+					if res.Filtered {
+						Hidden by your filters
+					} else {
+						In other collections
+					}
+				</span>
+			</header>
 			for _, row := range res.Hidden {
 				@resultRowView(row, nil)
 			}
 			if res.MoreHidden {
-				<a class="result" href={ res.clearFiltersURL() }>Clear filters to see more.</a>
+				if res.Filtered {
+					<a class="result" href={ res.clearFiltersURL() }>Clear filters to see more.</a>
+				} else {
+					<a class="result" href={ res.everyoneURL() }>Show everyone's</a>
+				}
 			}
 			@addTextRow(res)
 		</section>
@@ -150,8 +163,15 @@ templ searchResults(res searchResult, focusNew bool) {
 // addTextRow offers the search text as a new title. It's always last, since
 // a match may not be the one being looked for.
 templ addTextRow(res searchResult) {
-	if res.Text != "" {
-		<a class="result" href={ newItemURL(res.Kind, res.Text) }><strong>Add “{ res.Text }”</strong></a>
+	if res.Text != "" && len(res.AddTo) == 1 {
+		<a class="result" href={ newItemURL(res.AddTo[0].ID, res.Text) }><strong>Add “{ res.Text }” to { res.AddTo[0].Name }</strong></a>
+	} else if res.Text != "" && len(res.AddTo) > 1 {
+		<div class="result add-row">
+			<strong>Add “{ res.Text }” to</strong>
+			for _, c := range res.AddTo {
+				<a href={ newItemURL(c.ID, res.Text) }>{ c.Name }</a>
+			}
+		</div>
 	}
 }
 

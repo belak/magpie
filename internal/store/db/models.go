@@ -8,45 +8,51 @@ import (
 	"time"
 )
 
-type Copy struct {
-	ID          int64
-	ItemID      int64
-	HouseholdID int64
-	Format      *string
-	Notes       string
-	Details     string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-}
-
-type DismissedUpgrade struct {
-	HouseholdID int64
-	ItemID      int64
-	Season      int64
-}
-
-type Household struct {
+type Collection struct {
 	ID        int64
 	Name      string
+	Kind      string
 	CreatedAt time.Time
 }
 
-type Item struct {
+type CollectionMember struct {
+	CollectionID int64
+	UserID       int64
+}
+
+type Copy struct {
 	ID        int64
-	Kind      string
-	Title     string
-	SortTitle string
-	Year      *int64
+	ItemID    int64
+	Format    *string
 	Notes     string
 	Details   string
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
 
+type DismissedUpgrade struct {
+	ItemID int64
+	Season int64
+}
+
+type Item struct {
+	ID           int64
+	CollectionID int64
+	Kind         string
+	Title        string
+	SortTitle    string
+	Year         *int64
+	Notes        string
+	Details      string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
 type ItemExternalID struct {
-	ItemID     int64
-	Provider   string
-	ExternalID string
+	ItemID       int64
+	CollectionID int64
+	Provider     string
+	ExternalID   string
 }
 
 type ItemsFt struct {
@@ -55,20 +61,18 @@ type ItemsFt struct {
 }
 
 type User struct {
-	ID          int64
-	Subject     string
-	Email       string
-	Name        string
-	HouseholdID *int64
-	CreatedAt   time.Time
+	ID        int64
+	Subject   string
+	Email     string
+	Name      string
+	CreatedAt time.Time
 }
 
 type Want struct {
-	ID          int64
-	ItemID      int64
-	HouseholdID int64
-	Note        string
-	Details     string
-	CreatedAt   time.Time
-	Format      string
+	ID        int64
+	ItemID    int64
+	Format    string
+	Note      string
+	Details   string
+	CreatedAt time.Time
 }

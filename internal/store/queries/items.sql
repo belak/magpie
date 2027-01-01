@@ -1,6 +1,6 @@
 -- name: CreateItem :one
-INSERT INTO items (kind, title, sort_title, year, notes, details)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO items (collection_id, kind, title, sort_title, year, notes, details)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: GetItem :one
@@ -12,6 +12,9 @@ SET title = ?, sort_title = ?, year = ?, notes = ?, details = ?,
   updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
 RETURNING *;
+
+-- name: MoveItem :execrows
+UPDATE items SET collection_id = ? WHERE id = ?;
 
 -- name: DeleteItem :execrows
 DELETE FROM items WHERE id = ?;

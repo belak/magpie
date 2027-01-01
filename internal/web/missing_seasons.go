@@ -12,7 +12,7 @@ const (
 	missingSeasonsPath  = "/missing-seasons"
 )
 
-// missingShow is a show your household owns part of, with the seasons it
+// missingShow is a show you own part of, with the seasons it
 // has no copy of and hasn't wishlisted.
 type missingShow struct {
 	Item    catalog.Item
@@ -20,11 +20,11 @@ type missingShow struct {
 	Seasons []int
 }
 
-func missingSeasons(view catalog.ItemView, kind catalog.Kind, householdID int64) []int {
+func missingSeasons(view catalog.ItemView, kind catalog.Kind) []int {
 	if !kind.Seasonal() {
 		return nil
 	}
-	groups := householdGroups(view, kind, householdID)
+	groups := kind.Groups(view.Item, view.Copies, view.Wants)
 	if wishesForAll(groups) || !slices.ContainsFunc(groups, func(g catalog.Group) bool {
 		return len(g.Copies) > 0
 	}) {
@@ -40,11 +40,10 @@ func missingSeasons(view catalog.ItemView, kind catalog.Kind, householdID int64)
 }
 
 func (s *server) missingSeasonsPage(w http.ResponseWriter, r *http.Request) {
-	householdID := viewerFrom(r.Context()).Household.ID
 	var shows []missingShow
-	err := s.eachItem(r, catalog.SearchQuery{HouseholdID: householdID, Show: catalog.ShowOwned},
+	err := s.eachItem(r, catalog.SearchQuery{Mine: true, Show: catalog.ShowOwned},
 		func(view catalog.ItemView, kind catalog.Kind) {
-			if seasons := missingSeasons(view, kind, householdID); len(seasons) > 0 {
+			if seasons := missingSeasons(view, kind); len(seasons) > 0 {
 				shows = append(shows, missingShow{Item: view.Item, Meta: metaLine(view.Item, kind), Seasons: seasons})
 			}
 		})

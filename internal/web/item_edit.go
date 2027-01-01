@@ -10,41 +10,42 @@ import (
 )
 
 func (s *server) editItemPage(w http.ResponseWriter, r *http.Request) {
-	d, ok := s.loadItem(w, r)
+	d, ok := s.loadMemberItem(w, r)
 	if !ok {
 		return
 	}
-	link, err := s.itemLink(r.Context(), d)
+	link, err := s.itemLink(r, d)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	item := d.View.Item
 	data := itemFormData{
-		Action:    itemPath(item.ID, ""),
-		Kind:      d.Kind,
-		Form:      d.Form,
-		Title:     item.Title,
-		SortTitle: item.SortTitle,
-		Year:      yearText(item),
-		Notes:     item.Notes,
-		Details:   item.Details,
-		Deletable: !d.inUse(),
-		Lookup:    d.Lookup,
-		Link:      link,
+		Action:     itemPath(item.ID, ""),
+		Collection: d.View.Collection,
+		Kind:       d.Kind,
+		Form:       d.Form,
+		Title:      item.Title,
+		SortTitle:  item.SortTitle,
+		Year:       yearText(item),
+		Notes:      item.Notes,
+		Details:    item.Details,
+		Deletable:  !d.inUse(),
+		Lookup:     d.Lookup,
+		Link:       link,
 	}
 	s.render(w, r, http.StatusOK, s.page(r, "Edit "+item.Title, editItemForm(data)))
 }
 
 func (s *server) updateItem(w http.ResponseWriter, r *http.Request) {
-	d, ok := s.loadItem(w, r)
+	d, ok := s.loadMemberItem(w, r)
 	if !ok {
 		return
 	}
 	item := d.View.Item
-	data := itemFormData{Action: itemPath(item.ID, ""), Kind: d.Kind, Form: d.Form, Deletable: !d.inUse(), Lookup: d.Lookup}
+	data := itemFormData{Action: itemPath(item.ID, ""), Collection: d.View.Collection, Kind: d.Kind, Form: d.Form, Deletable: !d.inUse(), Lookup: d.Lookup}
 	in, errs := readItemForm(r.PostForm, &data)
-	link, err := s.itemLink(r.Context(), d)
+	link, err := s.itemLink(r, d)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -62,7 +63,7 @@ func (s *server) updateItem(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusUnprocessableEntity, s.page(r, d.Kind.Label(), editItemForm(data)))
 		return
 	}
-	if _, err := s.cfg.Catalog.UpdateItem(r.Context(), item.ID, in); err != nil {
+	if _, err := s.catalog(r).UpdateItem(r.Context(), item.ID, in); err != nil {
 		s.itemFormError(w, r, data, err)
 		return
 	}
@@ -70,8 +71,8 @@ func (s *server) updateItem(w http.ResponseWriter, r *http.Request) {
 }
 
 // itemLink is the page of the item's match at its kind's provider, or "".
-func (s *server) itemLink(ctx context.Context, d itemPageData) (string, error) {
-	refs, err := s.lookupRefs(ctx, d)
+func (s *server) itemLink(r *http.Request, d itemPageData) (string, error) {
+	refs, err := s.lookupRefs(r, d)
 	if err != nil || len(refs) == 0 {
 		return "", err
 	}
@@ -104,7 +105,7 @@ func readItemForm(form url.Values, data *itemFormData) (catalog.ItemInput, formE
 	data.Notes = form.Get("notes")
 
 	in := catalog.ItemInput{
-		Kind: data.Kind.Name(), Title: data.Title, SortTitle: data.SortTitle, Notes: data.Notes,
+		CollectionID: data.Collection.ID, Title: data.Title, SortTitle: data.SortTitle, Notes: data.Notes,
 	}
 	errs := formErrors{}
 	year, err := parseYear(data.Year)

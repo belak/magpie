@@ -21,10 +21,10 @@ type ripCandidate struct {
 	CopyID   int64
 	CopyText string
 	Ripped   bool
-	Saved    bool   // just edited, and still not ripped
-	Edited   bool   // focus Edit, whose form just closed
-	Focus    bool   // focus the row's main action
-	Filter   string // the kind the list is filtered by
+	Saved    bool  // just edited, and still not ripped
+	Edited   bool  // focus Edit, whose form just closed
+	Focus    bool  // focus the row's main action
+	Filter   int64 // the collection the list is filtered by
 }
 
 func (c ripCandidate) row() toolRow {
@@ -43,20 +43,20 @@ func (c ripCandidate) context() string { return c.Item.Title + ", " + c.CopyText
 func ripRowID(copyID int64) string { return "copy-" + strconv.FormatInt(copyID, 10) }
 
 // ripURL is a copy's form, or its action at suffix. filter is the list's
-// kind, to go back to.
-func ripURL(copyID int64, suffix, filter string) string {
+// collection, to go back to.
+func ripURL(copyID int64, suffix string, filter int64) string {
 	path := ripNeededPath + "/" + strconv.FormatInt(copyID, 10) + suffix
-	if filter != "" {
-		path += "?" + url.Values{"kind": {filter}}.Encode()
+	if filter != 0 {
+		path += "?" + url.Values{"collection": {idText(filter)}}.Encode()
 	}
 	return path
 }
 
 // ripListURL is the list, keeping the row of the copy done if it isn't 0.
-func ripListURL(filter string, done int64) string {
+func ripListURL(filter, done int64) string {
 	q := url.Values{}
-	if filter != "" {
-		q.Set("kind", filter)
+	if filter != 0 {
+		q.Set("collection", idText(filter))
 	}
 	if done != 0 {
 		q.Set("done", strconv.FormatInt(done, 10))
@@ -67,11 +67,11 @@ func ripListURL(filter string, done int64) string {
 	return ripNeededPath + "?" + q.Encode()
 }
 
-// ripCandidates lists a household's copies that aren't ripped, and the copy
+// ripCandidates lists the copies that aren't ripped, and the copy
 // done even if it is.
-func ripCandidates(view catalog.ItemView, kind catalog.Kind, householdID, done int64) []ripCandidate {
+func ripCandidates(view catalog.ItemView, kind catalog.Kind, done int64) []ripCandidate {
 	var out []ripCandidate
-	for _, g := range householdGroups(view, kind, householdID) {
+	for _, g := range kind.Groups(view.Item, view.Copies, view.Wants) {
 		for _, c := range g.Copies {
 			ripped, applies := kind.Ripped(c.Details)
 			if !applies || (ripped && c.ID != done) {
@@ -91,19 +91,22 @@ func ripCandidates(view catalog.ItemView, kind catalog.Kind, householdID, done i
 
 func (s *server) ripNeededPage(w http.ResponseWriter, r *http.Request) {
 	// Kinds that don't track ripping aren't in the filter.
-	kinds := slices.DeleteFunc(slices.Clone(s.cfg.Kinds.All()), func(k catalog.Kind) bool {
-		_, applies := k.Ripped(nil)
+	collections := slices.DeleteFunc(viewerFrom(r.Context()).mine(), func(c catalog.Collection) bool {
+		kind, ok := s.cfg.Kinds.Get(c.Kind)
+		if !ok {
+			return true
+		}
+		_, applies := kind.Ripped(nil)
 		return !applies
 	})
-	filter, done := s.kindFilter(r), parseID(r.URL.Query().Get("done"))
-	if !slices.ContainsFunc(kinds, func(k catalog.Kind) bool { return k.Name() == filter }) {
-		filter = ""
+	filter, done := s.collectionFilter(r), parseID(r.URL.Query().Get("done"))
+	if !slices.ContainsFunc(collections, func(c catalog.Collection) bool { return c.ID == filter }) {
+		filter = 0
 	}
-	householdID := viewerFrom(r.Context()).Household.ID
 	var candidates []ripCandidate
-	err := s.eachItem(r, catalog.SearchQuery{Kind: filter, HouseholdID: householdID, Show: catalog.ShowOwned},
+	err := s.eachItem(r, catalog.SearchQuery{CollectionID: filter, Mine: true, Show: catalog.ShowOwned},
 		func(view catalog.ItemView, kind catalog.Kind) {
-			candidates = append(candidates, ripCandidates(view, kind, householdID, done)...)
+			candidates = append(candidates, ripCandidates(view, kind, done)...)
 		})
 	if err != nil {
 		s.fail(w, r, err)
@@ -114,13 +117,13 @@ func (s *server) ripNeededPage(w http.ResponseWriter, r *http.Request) {
 		c.Filter = filter
 		c.Saved = c.CopyID == done && !c.Ripped
 	}
-	s.render(w, r, http.StatusOK, s.page(r, ripNeededTitle, ripList(candidates, kinds, filter)))
+	s.render(w, r, http.StatusOK, s.page(r, ripNeededTitle, ripList(candidates, collections, filter)))
 }
 
 // respondRip shows a copy's row as it is now. change marks what just
 // happened to it.
 func (s *server) respondRip(w http.ResponseWriter, r *http.Request, c catalog.Copy, next string, change func(*ripCandidate)) {
-	view, err := s.cfg.Catalog.GetItem(r.Context(), c.ItemID)
+	view, err := s.catalog(r).GetItem(r.Context(), c.ItemID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -130,33 +133,33 @@ func (s *server) respondRip(w http.ResponseWriter, r *http.Request, c catalog.Co
 		s.fail(w, r, catalog.ErrNotFound)
 		return
 	}
-	rows := ripCandidates(view, kind, c.HouseholdID, c.ID)
+	rows := ripCandidates(view, kind, c.ID)
 	i := slices.IndexFunc(rows, func(row ripCandidate) bool { return row.CopyID == c.ID })
 	if i < 0 {
 		s.fail(w, r, catalog.ErrNotFound)
 		return
 	}
 	row := rows[i]
-	row.Filter = s.kindFilter(r)
+	row.Filter = s.collectionFilter(r)
 	change(&row)
 	s.respondRow(w, r, ripRow(row), next+"#"+ripRowID(c.ID))
 }
 
 // markRipped marks a copy ripped, or not for Undo.
 func (s *server) markRipped(w http.ResponseWriter, r *http.Request) {
-	c, d, ok := s.loadCopy(w, r)
+	c, _, ok := s.loadCopy(w, r)
 	if !ok {
 		return
 	}
 	ripped, done := r.PostFormValue("ripped") != "", int64(0)
-	if err := s.cfg.Catalog.SetRipped(r.Context(), c.ID, d.Household.ID, ripped); err != nil {
+	if err := s.catalog(r).SetRipped(r.Context(), c.ID, ripped); err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	if ripped {
 		done = c.ID
 	}
-	s.respondRip(w, r, c, ripListURL(s.kindFilter(r), done), func(row *ripCandidate) { row.Focus = true })
+	s.respondRip(w, r, c, ripListURL(s.collectionFilter(r), done), func(row *ripCandidate) { row.Focus = true })
 }
 
 func (s *server) editRipCopy(w http.ResponseWriter, r *http.Request) {
@@ -165,7 +168,7 @@ func (s *server) editRipCopy(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	filter := s.kindFilter(r)
+	filter := s.collectionFilter(r)
 	next := ripListURL(filter, c.ID)
 	// The form may have been open since before the copy was ripped.
 	if ripped, applies := d.Kind.Ripped(c.Details); !applies || ripped {
@@ -182,7 +185,7 @@ func (s *server) editRipCopy(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		in, err := readCopyForm(r, &draft)
 		if err == nil {
-			_, err = s.cfg.Catalog.UpdateCopy(r.Context(), c.ID, d.Household.ID, in)
+			_, err = s.catalog(r).UpdateCopy(r.Context(), c.ID, in)
 		}
 		if err == nil {
 			s.respondRip(w, r, c, next, func(row *ripCandidate) { row.Saved, row.Focus = !row.Ripped, true })

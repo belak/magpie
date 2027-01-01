@@ -2,7 +2,6 @@ package web
 
 import (
 	"cmp"
-	"context"
 	"net/http"
 	"slices"
 	"strconv"
@@ -21,16 +20,14 @@ type collectionEditor struct {
 
 // itemPageData is everything the item page shows.
 type itemPageData struct {
-	View       catalog.ItemView
-	Kind       catalog.Kind
-	Form       KindForm
-	Households []catalog.Household
-	Household  catalog.Household
-	Groups     []catalog.Group
-	Lookup     catalog.Lookup        // nil when the kind has no lookup
-	Refs       []catalog.ExternalRef // matches at Lookup's provider; only the full page loads them
-	Editor     *collectionEditor     // nil when no form is open
-	Focus      bool                  // move focus to the open form, or to the tables
+	View   catalog.ItemView
+	Kind   catalog.Kind
+	Form   KindForm
+	Groups []catalog.Group
+	Lookup catalog.Lookup        // nil when the kind has no lookup
+	Refs   []catalog.ExternalRef // matches at Lookup's provider; only the full page loads them
+	Editor *collectionEditor     // nil when no form is open
+	Focus  bool                  // move focus to the open form, or to the tables
 }
 
 // editsCopy reports whether c's row is showing its form.
@@ -42,12 +39,13 @@ func (d itemPageData) editsWish(w catalog.Want) bool {
 	return d.Editor != nil && d.Editor.Wish != nil && d.Editor.ID == w.ID
 }
 
-// owns reports whether the viewer's household has a copy in g.
-func (d itemPageData) owns(g catalog.Group) bool {
-	return slices.ContainsFunc(g.Copies, func(c catalog.Copy) bool { return c.HouseholdID == d.Household.ID })
-}
+// owns reports whether there's a copy in g.
+func (d itemPageData) owns(g catalog.Group) bool { return len(g.Copies) > 0 }
 
-// inUse reports whether any household has a copy or wish.
+// member reports whether the viewer can change the item.
+func (d itemPageData) member() bool { return d.View.Collection.Member }
+
+// inUse reports whether the item has a copy or wish.
 func (d itemPageData) inUse() bool { return len(d.View.Copies)+len(d.View.Wants) > 0 }
 
 // addsAt reports whether g is the season showing the form for a new copy.
@@ -55,14 +53,8 @@ func (d itemPageData) addsAt(g catalog.Group) bool {
 	return d.Editor != nil && d.Editor.Copy != nil && d.Editor.ID == 0 && g.Season > 0 && g.Season == d.Editor.At && !d.owns(g)
 }
 
-// offersOwn reports whether c's row has the link to add your own copy: it's
-// the last of a season that only other households own.
-func (d itemPageData) offersOwn(g catalog.Group, c catalog.Copy) bool {
-	return g.Season > 0 && !d.owns(g) && !d.addsAt(g) && c.ID == g.Copies[len(g.Copies)-1].ID
-}
-
-// copyRun is one group in the copies table, or several seasons in a row that
-// nobody owns.
+// copyRun is one group in the copies table, or several seasons in a row without
+// copies.
 type copyRun struct {
 	catalog.Group
 	Last int // the last season of several, or 0
@@ -151,19 +143,29 @@ func (d itemPageData) tracksRipped() bool {
 // copyColumns is how many columns the copies table has, for rows that span
 // it.
 func (d itemPageData) copyColumns() int {
-	n := 3 // format or note, owner, and actions
+	n := d.unownedSpan()
 	if d.seasonal() {
 		n++
 	}
-	if d.tracksRipped() {
-		n++
+	if d.member() {
+		n++ // actions
 	}
 	return n
 }
 
-// wishColumns is how many columns the wishlist table has.
+// unownedSpan is how many columns say there's no copy of a season: all but
+// the season and actions.
+func (d itemPageData) unownedSpan() int {
+	if d.tracksRipped() {
+		return 2
+	}
+	return 1
+}
+
+// wishColumns is how many columns the wishlist table has when a form is
+// open in it.
 func (d itemPageData) wishColumns() int {
-	n := 3 // looking for or note, for, and actions
+	n := 2 // looking for or note, and actions
 	if d.seasonal() {
 		n++
 	}
@@ -187,26 +189,15 @@ func (d itemPageData) ripped(c catalog.Copy) bool {
 	return ripped
 }
 
-func (d itemPageData) householdName(id int64) string {
-	for _, h := range d.Households {
-		if h.ID == id {
-			if h.ID == d.Household.ID {
-				return "Yours"
-			}
-			return h.Name
-		}
-	}
-	return ""
-}
-
-// loadItem reads the {id} path value and the item, its kind, and its form.
+// loadItem reads the {id} path value and the item, its kind, and its form,
+// for showing it.
 func (s *server) loadItem(w http.ResponseWriter, r *http.Request) (itemPageData, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		http.NotFound(w, r)
 		return itemPageData{}, false
 	}
-	view, err := s.cfg.Catalog.GetItem(r.Context(), id)
+	view, err := s.catalog(r).GetItem(r.Context(), id)
 	if err != nil {
 		s.fail(w, r, err)
 		return itemPageData{}, false
@@ -214,25 +205,29 @@ func (s *server) loadItem(w http.ResponseWriter, r *http.Request) (itemPageData,
 	return s.itemData(w, r, view)
 }
 
-func (s *server) itemData(w http.ResponseWriter, r *http.Request, view catalog.ItemView) (itemPageData, bool) {
-	households, err := s.cfg.Catalog.Households(r.Context())
-	if err != nil {
-		s.fail(w, r, err)
+// loadMemberItem is loadItem for changing the item: it's a 404 unless the
+// viewer is a member of its collection.
+func (s *server) loadMemberItem(w http.ResponseWriter, r *http.Request) (itemPageData, bool) {
+	d, ok := s.loadItem(w, r)
+	if ok && !d.member() {
+		http.NotFound(w, r)
 		return itemPageData{}, false
 	}
+	return d, ok
+}
+
+func (s *server) itemData(w http.ResponseWriter, r *http.Request, view catalog.ItemView) (itemPageData, bool) {
 	kind, ok := s.cfg.Kinds.Get(view.Item.Kind)
 	if !ok {
 		s.fail(w, r, catalog.ErrNotFound)
 		return itemPageData{}, false
 	}
 	return itemPageData{
-		View:       view,
-		Kind:       kind,
-		Form:       s.forms[kind.Name()],
-		Households: households,
-		Household:  viewerFrom(r.Context()).Household,
-		Groups:     kind.Groups(view.Item, view.Copies, view.Wants),
-		Lookup:     s.cfg.Lookups[kind.Name()],
+		View:   view,
+		Kind:   kind,
+		Form:   s.forms[kind.Name()],
+		Groups: kind.Groups(view.Item, view.Copies, view.Wants),
+		Lookup: s.cfg.Lookups[kind.Name()],
 	}, true
 }
 
@@ -248,7 +243,7 @@ func (s *server) itemPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var err error
-	if data.Refs, err = s.lookupRefs(r.Context(), data); err != nil {
+	if data.Refs, err = s.lookupRefs(r, data); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -256,11 +251,11 @@ func (s *server) itemPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // lookupRefs returns the item's matches at its kind's provider.
-func (s *server) lookupRefs(ctx context.Context, d itemPageData) ([]catalog.ExternalRef, error) {
+func (s *server) lookupRefs(r *http.Request, d itemPageData) ([]catalog.ExternalRef, error) {
 	if d.Lookup == nil {
 		return nil, nil
 	}
-	refs, err := s.cfg.Catalog.ExternalRefs(ctx, d.View.Item.ID)
+	refs, err := s.catalog(r).ExternalRefs(r.Context(), d.View.Item.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -271,7 +266,7 @@ func (s *server) lookupRefs(ctx context.Context, d itemPageData) ([]catalog.Exte
 
 // renderSavedCollection reloads both tables after a successful mutation.
 func (s *server) renderSavedCollection(w http.ResponseWriter, r *http.Request, itemID int64) {
-	view, err := s.cfg.Catalog.GetItem(r.Context(), itemID)
+	view, err := s.catalog(r).GetItem(r.Context(), itemID)
 	if err != nil {
 		s.fail(w, r, err)
 		return

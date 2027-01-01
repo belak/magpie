@@ -10,7 +10,7 @@ import templruntime "github.com/a-h/templ/runtime"
 
 import "github.com/belak/magpie/internal/catalog"
 
-func ripList(candidates []ripCandidate, kinds []catalog.Kind, filter string) templ.Component {
+func ripList(candidates []ripCandidate, collections []catalog.Collection, filter int64) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -48,7 +48,7 @@ func ripList(candidates []ripCandidate, kinds []catalog.Kind, filter string) tem
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = kindLinks(ripNeededPath, kinds, filter).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = collectionLinks(ripNeededPath, collections, filter).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -80,11 +80,11 @@ func ripList(candidates []ripCandidate, kinds []catalog.Kind, filter string) tem
 	})
 }
 
-func ripEmptyText(filter string) string {
-	if filter != "" {
+func ripEmptyText(filter int64) string {
+	if filter != 0 {
 		return "Nothing matches."
 	}
-	return "No copies to rip for your household."
+	return "No copies to rip."
 }
 
 func ripRow(c ripCandidate) templ.Component {

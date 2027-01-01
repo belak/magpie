@@ -70,17 +70,20 @@ templ toolLink(link templ.SafeURL, item catalog.Item, meta, text string) {
 	</a>
 }
 
-// kindLinks filters the list at path by kind. current is "" for every kind.
-templ kindLinks(path string, kinds []catalog.Kind, current string) {
-	<nav class="segmented" aria-label="Kind">
-		@kindLink("All", templ.SafeURL(path), current == "")
-		for _, k := range kinds {
-			@kindLink(k.Label(), templ.SafeURL(path+"?kind="+k.Name()), current == k.Name())
-		}
-	</nav>
+// collectionLinks filters the list at path by collection. current is 0 for
+// all of them.
+templ collectionLinks(path string, collections []catalog.Collection, current int64) {
+	if len(collections) > 1 {
+		<nav class="segmented" aria-label="Collection">
+			@filterLink("All", templ.SafeURL(path), current == 0)
+			for _, c := range collections {
+				@filterLink(c.Name, templ.SafeURL(path+"?collection="+idText(c.ID)), current == c.ID)
+			}
+		</nav>
+	}
 }
 
-templ kindLink(label string, link templ.SafeURL, current bool) {
+templ filterLink(label string, link templ.SafeURL, current bool) {
 	if current {
 		<span aria-current="true">{ label }</span>
 	} else {

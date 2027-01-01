@@ -35,7 +35,7 @@ func wishlistView(d wishlistData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = kindLinks("/wishlist", d.Kinds, d.Kind).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = collectionLinks("/wishlist", d.Collections, d.Collection).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -48,7 +48,7 @@ func wishlistView(d wishlistData) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if d.Kind == "" {
+			if d.Collection == 0 {
 				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "Nothing on your wishlist.")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err

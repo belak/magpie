@@ -14,17 +14,17 @@ const receiptAge = time.Hour
 // receipt remembers one save from the setup page, for its confirmation and
 // Undo.
 type receipt struct {
-	ID          string
-	HouseholdID int64
-	Kind        string
-	Copy        bool   // a copy was saved, rather than a wish
-	Format      string // as chosen
-	HasFormats  bool   // the kind has formats to choose from
-	Saved       catalog.Saved
-	Form        url.Values // as submitted, for going back to it
-	Kept        bool       // the cleared wishes were put back
-	Undone      bool
-	at          time.Time
+	ID         string
+	UserID     int64
+	Kind       string
+	Copy       bool   // a copy was saved, rather than a wish
+	Format     string // as chosen
+	HasFormats bool   // the kind has formats to choose from
+	Saved      catalog.Saved
+	Form       url.Values // as submitted, for going back to it
+	Kept       bool       // the cleared wishes were put back
+	Undone     bool
+	at         time.Time
 }
 
 // receipts holds recent saves in memory. Losing them in a restart loses
@@ -35,17 +35,17 @@ type receipts struct {
 	byID map[string]receipt
 }
 
-// find returns a household's receipt.
-func (rs *receipts) find(id string, householdID int64) (receipt, bool) {
+// find returns a user's receipt.
+func (rs *receipts) find(id string, userID int64) (receipt, bool) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	return rs.get(id, householdID)
+	return rs.get(id, userID)
 }
 
 // get is find with the lock held.
-func (rs *receipts) get(id string, householdID int64) (receipt, bool) {
+func (rs *receipts) get(id string, userID int64) (receipt, bool) {
 	r, ok := rs.byID[id]
-	if !ok || r.HouseholdID != householdID || time.Since(r.at) > receiptAge {
+	if !ok || r.UserID != userID || time.Since(r.at) > receiptAge {
 		return receipt{}, false
 	}
 	return r, true
@@ -53,17 +53,17 @@ func (rs *receipts) get(id string, householdID int64) (receipt, bool) {
 
 // save runs fn and keeps the receipt it returns, unless id was already
 // saved and not undone.
-func (rs *receipts) save(id string, householdID int64, fn func() (receipt, error)) error {
+func (rs *receipts) save(id string, userID int64, fn func() (receipt, error)) error {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	if r, ok := rs.get(id, householdID); ok && !r.Undone {
+	if r, ok := rs.get(id, userID); ok && !r.Undone {
 		return nil
 	}
 	r, err := fn()
 	if err != nil {
 		return err
 	}
-	r.ID, r.HouseholdID, r.at = id, householdID, time.Now()
+	r.ID, r.UserID, r.at = id, userID, time.Now()
 	for old, o := range rs.byID {
 		if time.Since(o.at) > receiptAge {
 			delete(rs.byID, old)
@@ -78,10 +78,10 @@ func (rs *receipts) save(id string, householdID int64, fn func() (receipt, error
 
 // update runs fn on a receipt that isn't undone, keeping its changes if it
 // succeeds. ok is false when there isn't one.
-func (rs *receipts) update(id string, householdID int64, fn func(*receipt) error) (ok bool, err error) {
+func (rs *receipts) update(id string, userID int64, fn func(*receipt) error) (ok bool, err error) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	r, ok := rs.get(id, householdID)
+	r, ok := rs.get(id, userID)
 	if !ok || r.Undone {
 		return false, nil
 	}

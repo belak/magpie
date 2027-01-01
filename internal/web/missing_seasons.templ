@@ -4,7 +4,7 @@ import "github.com/belak/magpie/internal/catalog"
 
 templ missingSeasonList(shows []missingShow) {
 	<h1>{ missingSeasonsTitle }</h1>
-	@toolPanel("From shows you own", "No missing seasons for your household.", len(shows)) {
+	@toolPanel("From shows you own", "No missing seasons.", len(shows)) {
 		for _, m := range shows {
 			@toolLink(existingURL(m.Item.ID), m.Item, m.Meta, "Missing "+catalog.SeasonRanges(m.Seasons))
 		}

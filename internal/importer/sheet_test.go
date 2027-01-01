@@ -14,6 +14,7 @@ import (
 	"github.com/belak/magpie/internal/catalog"
 	"github.com/belak/magpie/internal/kind/movie"
 	"github.com/belak/magpie/internal/kind/music"
+	"github.com/belak/magpie/internal/kind/other"
 	"github.com/belak/magpie/internal/kind/tv"
 	"github.com/belak/magpie/internal/provider"
 	"github.com/belak/magpie/internal/store/storetest"
@@ -48,7 +49,7 @@ type sheetFixture struct {
 	sheet  *Sheet
 	svc    *catalog.Service
 	lookup *linkLookup
-	home   int64
+	cols   map[string]catalog.Collection // one per kind
 }
 
 func newSheetFixture(t *testing.T) *sheetFixture {
@@ -70,11 +71,15 @@ func newSheetFixture(t *testing.T) *sheetFixture {
 	lookup.matches["https://mb/abc"] = album
 	database := storetest.Open(t)
 	mv, show, mu := movie.New(), tv.New(), music.New()
-	svc := catalog.NewService(database, catalog.NewRegistry(mv, show, mu))
-	h, err := svc.CreateHousehold(t.Context(), "Home")
-	assert.NoError(t, err)
+	svc := catalog.NewService(database, catalog.NewRegistry(mv, show, mu, other.New()))
+	cols := map[string]catalog.Collection{}
+	for name, kind := range map[string]string{"Movies": "movie", "TV": "tv", "Music": "music", "Other": "other"} {
+		c, err := svc.CreateCollection(t.Context(), name, kind)
+		assert.NoError(t, err)
+		cols[kind] = c
+	}
 	return &sheetFixture{
-		svc: svc, lookup: lookup, home: h.ID,
+		svc: svc, lookup: lookup, cols: cols,
 		sheet: &Sheet{
 			DB: database, Catalog: svc,
 			Kinds:   map[string]Kind{"movie": mv, "tv": show, "music": mu},
@@ -83,11 +88,12 @@ func newSheetFixture(t *testing.T) *sheetFixture {
 	}
 }
 
-func (f *sheetFixture) run(t *testing.T, lines string, apply bool) (SheetResult, error) {
+// run imports into the collection of a kind.
+func (f *sheetFixture) run(t *testing.T, kind, lines string, apply bool) (SheetResult, error) {
 	t.Helper()
 	rows, err := ParseSheet(strings.NewReader(sheetHeader + lines))
 	assert.NoError(t, err)
-	return f.sheet.Import(t.Context(), f.home, rows, apply)
+	return f.sheet.Import(t.Context(), f.cols[kind].ID, rows, apply)
 }
 
 func (f *sheetFixture) items(t *testing.T) []catalog.ItemView {
@@ -115,7 +121,7 @@ func TestNormalize(t *testing.T) {
 
 func TestSheetPreviewWritesNothing(t *testing.T) {
 	f := newSheetFixture(t)
-	res, err := f.run(t, "5,movie,Philadelpha,https://tmdb/movie/1,DVD,TRUE,,,,\n", false)
+	res, err := f.run(t, "movie", "5,movie,Philadelpha,https://tmdb/movie/1,DVD,TRUE,,,,\n", false)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, res.NewItems)
 	assert.Equal(t, 1, res.NewCopies)
@@ -126,7 +132,7 @@ func TestSheetAddsEveryCopyOnce(t *testing.T) {
 	f := newSheetFixture(t)
 	lines := "5,movie,Philadelpha,https://tmdb/movie/1,DVD,TRUE,,,Steve's,\n" +
 		"6,movie,Philadelpha,https://tmdb/movie/1,DVD,TRUE,,,,\n"
-	_, err := f.run(t, lines, true)
+	_, err := f.run(t, "movie", lines, true)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, f.lookup.calls)
 
@@ -137,11 +143,11 @@ func TestSheetAddsEveryCopyOnce(t *testing.T) {
 	assert.Equal(t, 2, len(items[0].Copies))
 	assert.Equal(t, "Steve's", items[0].Copies[0].Notes)
 	assert.Equal(t, `{"ripped":true}`, string(items[0].Copies[0].Details))
-	_, err = f.svc.ItemByExternalID(t.Context(), "tmdb", "movie/1")
+	_, err = f.svc.ItemByExternalID(t.Context(), f.cols["movie"].ID, "tmdb", "movie/1")
 	assert.NoError(t, err)
 
 	// Both copies are there now, so running it again changes nothing.
-	res, err := f.run(t, lines, true)
+	res, err := f.run(t, "movie", lines, true)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, res.NewItems)
 	assert.Equal(t, 0, res.NewCopies)
@@ -166,7 +172,7 @@ func TestSheetSeasons(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newSheetFixture(t)
-			_, err := f.run(t, tt.line, true)
+			_, err := f.run(t, "tv", tt.line, true)
 			assert.NoError(t, err)
 			var got []string
 			for _, c := range f.items(t)[0].Copies {
@@ -179,12 +185,14 @@ func TestSheetSeasons(t *testing.T) {
 
 func TestSheetSkipsRowsNeedingAnAnswer(t *testing.T) {
 	f := newSheetFixture(t)
-	res, err := f.run(t, "5,movie,Philadelpha,https://tmdb/movie/1,DVD,TRUE,,,,which one?\n"+
-		"6,movie,Mystery,,DVD,TRUE,,,,\n"+
-		"7,other,Workout,https://tmdb/movie/1,DVD,FALSE,,,,\n", true)
+	res, err := f.run(t, "movie", "5,movie,Philadelpha,https://tmdb/movie/1,DVD,TRUE,,,,which one?\n"+
+		"6,movie,Mystery,,DVD,TRUE,,,,\n", true)
 	assert.NoError(t, err)
-	assert.Equal(t, 3, len(res.Skipped))
+	assert.Equal(t, 2, len(res.Skipped))
 	assert.Equal(t, "which one?", res.Skipped[0].Reason)
+	res, err = f.run(t, "other", "7,other,Workout,https://tmdb/movie/1,DVD,FALSE,,,,\n", true)
+	assert.NoError(t, err)
+	assert.Equal(t, 1, len(res.Skipped))
 	assert.Zero(t, f.items(t))
 }
 
@@ -192,27 +200,27 @@ func TestSheetReusesHandAddedItem(t *testing.T) {
 	f := newSheetFixture(t)
 	year := int64(1940)
 	item, err := f.svc.CreateItem(t.Context(), catalog.ItemInput{
-		Kind: "movie", Title: "The Philadelphia Story", Year: &year,
-	}, []catalog.CopyInput{{HouseholdID: f.home, Format: "DVD"}}, nil)
+		CollectionID: f.cols["movie"].ID, Title: "The Philadelphia Story", Year: &year,
+	}, []catalog.CopyInput{{Format: "DVD"}}, nil)
 	assert.NoError(t, err)
 
-	res, err := f.run(t, "5,movie,Philadelpha,https://tmdb/movie/1,Blu-ray,TRUE,,,,\n", true)
+	res, err := f.run(t, "movie", "5,movie,Philadelpha,https://tmdb/movie/1,Blu-ray,TRUE,,,,\n", true)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, res.NewItems)
 	assert.Equal(t, 1, res.NewCopies)
-	got, err := f.svc.ItemByExternalID(t.Context(), "tmdb", "movie/1")
+	got, err := f.svc.ItemByExternalID(t.Context(), f.cols["movie"].ID, "tmdb", "movie/1")
 	assert.NoError(t, err)
 	assert.Equal(t, item.ID, got.ID)
 }
 
 func TestSheetAddsAlbums(t *testing.T) {
 	f := newSheetFixture(t)
-	res, err := f.run(t, "5,music,Hits,https://mb/abc,CD,FALSE,,,,\n"+
+	res, err := f.run(t, "music", "5,music,Hits,https://mb/abc,CD,FALSE,,,,\n"+
 		"6,music,Hits,https://mb/abc,Vinyl,FALSE,,,,\n", true)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, res.NewItems)
 	assert.Equal(t, 2, res.NewCopies)
-	item, err := f.svc.ItemByExternalID(t.Context(), "musicbrainz", "abc")
+	item, err := f.svc.ItemByExternalID(t.Context(), f.cols["music"].ID, "musicbrainz", "abc")
 	assert.NoError(t, err)
 	assert.Equal(t, `{"artist":"Benny Goodman"}`, string(item.Details))
 }
@@ -232,11 +240,11 @@ func TestSheetReusesHandAddedAlbumByArtist(t *testing.T) {
 			details, err := json.Marshal(music.Details{Artist: tt.artist})
 			assert.NoError(t, err)
 			_, err = f.svc.CreateItem(t.Context(), catalog.ItemInput{
-				Kind: "music", Title: "Greatest Hits", Year: &year, Details: details,
+				CollectionID: f.cols["music"].ID, Title: "Greatest Hits", Year: &year, Details: details,
 			}, nil, nil)
 			assert.NoError(t, err)
 
-			res, err := f.run(t, "5,music,Hits,https://mb/abc,CD,FALSE,,,,\n", true)
+			res, err := f.run(t, "music", "5,music,Hits,https://mb/abc,CD,FALSE,,,,\n", true)
 			assert.NoError(t, err)
 			assert.Equal(t, tt.newItems, res.NewItems)
 		})
@@ -289,14 +297,13 @@ func TestSheetWaitsOutABusyProvider(t *testing.T) {
 }
 
 func TestSheetWritesNothingOnError(t *testing.T) {
-	good := "5,movie,Philadelpha,https://tmdb/movie/1,DVD,TRUE,,,,\n"
-	for _, tt := range []struct{ name, line, want string }{
-		{"bad link", "6,movie,Nope,https://tmdb/movie/9,DVD,TRUE,,,,\n", `row 6 "Nope"`},
-		{"bad format", "6,tv,Futurama,https://tmdb/tv/2,Betamax,TRUE,,1,,\n", `row 6 "Futurama"`},
+	for _, tt := range []struct{ name, kind, lines, want string }{
+		{"bad link", "movie", "5,movie,Philadelpha,https://tmdb/movie/1,DVD,TRUE,,,,\n6,movie,Nope,https://tmdb/movie/9,DVD,TRUE,,,,\n", `row 6 "Nope"`},
+		{"bad format", "tv", "5,tv,Futurama,https://tmdb/tv/2,DVD,TRUE,,2,,\n6,tv,Futurama,https://tmdb/tv/2,Betamax,TRUE,,1,,\n", `row 6 "Futurama"`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newSheetFixture(t)
-			_, err := f.run(t, good+tt.line, true)
+			_, err := f.run(t, tt.kind, tt.lines, true)
 			assert.Error(t, err)
 			assert.Contains(t, err.Error(), tt.want)
 			assert.Zero(t, f.items(t))
@@ -326,14 +333,51 @@ func TestSheetClearsFulfilledWishes(t *testing.T) {
 	f := newSheetFixture(t)
 	year := int64(1940)
 	item, err := f.svc.CreateItem(t.Context(), catalog.ItemInput{
-		Kind: "movie", Title: "The Philadelphia Story", Year: &year,
-	}, nil, []catalog.WantInput{{HouseholdID: f.home, Format: "Blu-ray"}, {HouseholdID: f.home, Format: "4K"}})
+		CollectionID: f.cols["movie"].ID, Title: "The Philadelphia Story", Year: &year,
+	}, nil, []catalog.WantInput{{Format: "Blu-ray"}, {Format: "4K"}})
 	assert.NoError(t, err)
 
-	_, err = f.run(t, "5,movie,Philadelpha,https://tmdb/movie/1,Blu-ray,TRUE,,,,\n", true)
+	_, err = f.run(t, "movie", "5,movie,Philadelpha,https://tmdb/movie/1,Blu-ray,TRUE,,,,\n", true)
 	assert.NoError(t, err)
 	view, err := f.svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(view.Wants))
 	assert.Equal(t, "4K", view.Wants[0].Format)
+}
+
+func TestSheetRefusesOtherKinds(t *testing.T) {
+	f := newSheetFixture(t)
+	_, err := f.run(t, "movie", "5,movie,Philadelpha,https://tmdb/movie/1,DVD,TRUE,,,,\n"+
+		"6,tv,Futurama,https://tmdb/tv/2,DVD,TRUE,,1,,\n"+
+		"7,tv,Futurama,https://tmdb/tv/2,DVD,TRUE,,2,,\n", true)
+	assert.EqualError(t, err, "Movies holds only movie rows, and this sheet also has: tv. Split it by kind.")
+	assert.Equal(t, 0, f.lookup.calls) // checked before asking a provider
+	assert.Equal(t, 0, len(f.items(t)))
+}
+
+func TestSheetIgnoresOtherCollections(t *testing.T) {
+	f := newSheetFixture(t)
+	veggie, err := f.svc.CreateCollection(t.Context(), "VeggieTales", "movie")
+	assert.NoError(t, err)
+	year := int64(1940)
+	var others []int64
+	for _, ref := range []*catalog.ExternalRef{nil, {Provider: "tmdb", ID: "movie/1"}} {
+		item, err := f.svc.CreateItem(t.Context(), catalog.ItemInput{
+			CollectionID: veggie.ID, Title: "The Philadelphia Story", Year: &year, External: ref,
+		}, nil, nil)
+		assert.NoError(t, err)
+		others = append(others, item.ID)
+	}
+
+	res, err := f.run(t, "movie", "5,movie,Philadelpha,https://tmdb/movie/1,DVD,TRUE,,,,\n", true)
+	assert.NoError(t, err)
+	assert.Equal(t, 1, res.NewItems)
+	item, err := f.svc.ItemByExternalID(t.Context(), f.cols["movie"].ID, "tmdb", "movie/1")
+	assert.NoError(t, err)
+	assert.Equal(t, f.cols["movie"].ID, item.CollectionID)
+	for _, id := range others {
+		view, err := f.svc.GetItem(t.Context(), id)
+		assert.NoError(t, err)
+		assert.Equal(t, 0, len(view.Copies))
+	}
 }

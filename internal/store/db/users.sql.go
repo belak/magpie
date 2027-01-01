@@ -10,7 +10,7 @@ import (
 )
 
 const getUser = `-- name: GetUser :one
-SELECT id, subject, email, name, household_id, created_at FROM users WHERE id = ?
+SELECT id, subject, email, name, created_at FROM users WHERE id = ?
 `
 
 func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
@@ -21,14 +21,13 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 		&i.Subject,
 		&i.Email,
 		&i.Name,
-		&i.HouseholdID,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, subject, email, name, household_id, created_at FROM users ORDER BY id
+SELECT id, subject, email, name, created_at FROM users ORDER BY id
 `
 
 func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
@@ -45,7 +44,6 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 			&i.Subject,
 			&i.Email,
 			&i.Name,
-			&i.HouseholdID,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -61,41 +59,10 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 	return items, nil
 }
 
-const moveUsers = `-- name: MoveUsers :exec
-UPDATE users SET household_id = ?1 WHERE household_id = ?2
-`
-
-type MoveUsersParams struct {
-	ToID   *int64
-	FromID *int64
-}
-
-func (q *Queries) MoveUsers(ctx context.Context, arg MoveUsersParams) error {
-	_, err := q.db.ExecContext(ctx, moveUsers, arg.ToID, arg.FromID)
-	return err
-}
-
-const setUserHousehold = `-- name: SetUserHousehold :execrows
-UPDATE users SET household_id = ? WHERE id = ?
-`
-
-type SetUserHouseholdParams struct {
-	HouseholdID *int64
-	ID          int64
-}
-
-func (q *Queries) SetUserHousehold(ctx context.Context, arg SetUserHouseholdParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setUserHousehold, arg.HouseholdID, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const upsertUser = `-- name: UpsertUser :one
 INSERT INTO users (subject, email, name) VALUES (?, ?, ?)
 ON CONFLICT (subject) DO UPDATE SET email = excluded.email, name = excluded.name
-RETURNING id, subject, email, name, household_id, created_at
+RETURNING id, subject, email, name, created_at
 `
 
 type UpsertUserParams struct {
@@ -112,7 +79,6 @@ func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (User, e
 		&i.Subject,
 		&i.Email,
 		&i.Name,
-		&i.HouseholdID,
 		&i.CreatedAt,
 	)
 	return i, err

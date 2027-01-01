@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"strings"
@@ -17,10 +18,37 @@ type IdentityConfig struct {
 	DevUser     string
 }
 
-// viewer is the signed-in user and their household.
+// viewer is the signed-in user.
 type viewer struct {
-	User      catalog.User
-	Household catalog.Household
+	User        catalog.User
+	Collections []catalog.Collection // every visible one, by name
+}
+
+// mine lists the collections they're a member of.
+func (v viewer) mine() []catalog.Collection {
+	var out []catalog.Collection
+	for _, c := range v.Collections {
+		if c.Member {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// member finds one of their own collections.
+func (v viewer) member(id int64) (catalog.Collection, bool) {
+	for _, c := range v.mine() {
+		if c.ID == id {
+			return c, true
+		}
+	}
+	return catalog.Collection{}, false
+}
+
+// name is the user's name, or the part of their email before the @.
+func (v viewer) name() string {
+	local, _, _ := strings.Cut(v.User.Email, "@")
+	return cmp.Or(strings.TrimSpace(v.User.Name), strings.TrimSpace(local), "Signed in")
 }
 
 type viewerKey struct{}
@@ -30,8 +58,13 @@ func viewerFrom(ctx context.Context) viewer {
 	return v
 }
 
+// catalog is the catalog as the viewer may see and change it.
+func (s *server) catalog(r *http.Request) *catalog.Service {
+	return s.cfg.Catalog.For(viewerFrom(r.Context()).User.ID)
+}
+
 // identity loads the user named by the proxy headers, or rejects the
-// request when there are none. A user without a household gets their own.
+// request when there are none.
 func (s *server) identity(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := s.cfg.Identity
@@ -52,11 +85,7 @@ func (s *server) identity(next http.Handler) http.Handler {
 			return
 		}
 		v := viewer{User: user}
-		if user.HouseholdID != nil {
-			v.Household, err = s.cfg.Catalog.Household(r.Context(), *user.HouseholdID)
-		} else {
-			v.Household, err = s.cfg.Catalog.EnsureHousehold(r.Context(), user.ID)
-		}
+		v.Collections, err = s.cfg.Catalog.For(user.ID).Collections(r.Context())
 		if err != nil {
 			s.fail(w, r, err)
 			return

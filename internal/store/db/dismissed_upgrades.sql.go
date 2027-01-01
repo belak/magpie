@@ -9,46 +9,43 @@ import (
 	"context"
 )
 
-const deleteDismissedUpgrades = `-- name: DeleteDismissedUpgrades :exec
-DELETE FROM dismissed_upgrades WHERE household_id = ?
-`
-
-func (q *Queries) DeleteDismissedUpgrades(ctx context.Context, householdID int64) error {
-	_, err := q.db.ExecContext(ctx, deleteDismissedUpgrades, householdID)
-	return err
-}
-
 const dismissUpgrade = `-- name: DismissUpgrade :exec
-INSERT INTO dismissed_upgrades (household_id, item_id, season)
-VALUES (?, ?, ?)
+INSERT INTO dismissed_upgrades (item_id, season)
+VALUES (?, ?)
 ON CONFLICT DO NOTHING
 `
 
 type DismissUpgradeParams struct {
-	HouseholdID int64
-	ItemID      int64
-	Season      int64
+	ItemID int64
+	Season int64
 }
 
 func (q *Queries) DismissUpgrade(ctx context.Context, arg DismissUpgradeParams) error {
-	_, err := q.db.ExecContext(ctx, dismissUpgrade, arg.HouseholdID, arg.ItemID, arg.Season)
+	_, err := q.db.ExecContext(ctx, dismissUpgrade, arg.ItemID, arg.Season)
 	return err
 }
 
 const listDismissedUpgrades = `-- name: ListDismissedUpgrades :many
-SELECT household_id, item_id, season FROM dismissed_upgrades WHERE household_id = ?
+SELECT d.item_id, d.season, i.collection_id
+FROM dismissed_upgrades d JOIN items i ON i.id = d.item_id
 `
 
-func (q *Queries) ListDismissedUpgrades(ctx context.Context, householdID int64) ([]DismissedUpgrade, error) {
-	rows, err := q.db.QueryContext(ctx, listDismissedUpgrades, householdID)
+type ListDismissedUpgradesRow struct {
+	ItemID       int64
+	Season       int64
+	CollectionID int64
+}
+
+func (q *Queries) ListDismissedUpgrades(ctx context.Context) ([]ListDismissedUpgradesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDismissedUpgrades)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []DismissedUpgrade
+	var items []ListDismissedUpgradesRow
 	for rows.Next() {
-		var i DismissedUpgrade
-		if err := rows.Scan(&i.HouseholdID, &i.ItemID, &i.Season); err != nil {
+		var i ListDismissedUpgradesRow
+		if err := rows.Scan(&i.ItemID, &i.Season, &i.CollectionID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -62,33 +59,16 @@ func (q *Queries) ListDismissedUpgrades(ctx context.Context, householdID int64) 
 	return items, nil
 }
 
-const moveDismissedUpgrades = `-- name: MoveDismissedUpgrades :exec
-UPDATE OR IGNORE dismissed_upgrades SET household_id = ?1
-WHERE household_id = ?2
-`
-
-type MoveDismissedUpgradesParams struct {
-	ToID   int64
-	FromID int64
-}
-
-func (q *Queries) MoveDismissedUpgrades(ctx context.Context, arg MoveDismissedUpgradesParams) error {
-	_, err := q.db.ExecContext(ctx, moveDismissedUpgrades, arg.ToID, arg.FromID)
-	return err
-}
-
 const restoreUpgrade = `-- name: RestoreUpgrade :exec
-DELETE FROM dismissed_upgrades
-WHERE household_id = ? AND item_id = ? AND season = ?
+DELETE FROM dismissed_upgrades WHERE item_id = ? AND season = ?
 `
 
 type RestoreUpgradeParams struct {
-	HouseholdID int64
-	ItemID      int64
-	Season      int64
+	ItemID int64
+	Season int64
 }
 
 func (q *Queries) RestoreUpgrade(ctx context.Context, arg RestoreUpgradeParams) error {
-	_, err := q.db.ExecContext(ctx, restoreUpgrade, arg.HouseholdID, arg.ItemID, arg.Season)
+	_, err := q.db.ExecContext(ctx, restoreUpgrade, arg.ItemID, arg.Season)
 	return err
 }

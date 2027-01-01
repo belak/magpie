@@ -66,6 +66,8 @@ func parseYear(raw string) (*int64, error) {
 	return &year, nil
 }
 
+func idText(id int64) string { return strconv.FormatInt(id, 10) }
+
 func parseID(raw string) int64 {
 	id, _ := strconv.ParseInt(raw, 10, 64)
 	return id

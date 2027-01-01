@@ -11,24 +11,23 @@ import (
 	"github.com/belak/magpie/internal/store/db"
 )
 
-// SearchFilter narrows SearchItemIDs. Zero values mean "no filter".
+// SearchFilter narrows SearchItemIDs. Visible and In fail closed: nil or
+// empty matches nothing.
 //
-// Show matches copies or wishlist entries for the selected household, or
-// any household when HouseholdID is 0. With neither filter, every item
-// matches; with only a household, items it owns or wants do. Hidden inverts
-// the filters other than Text, matching what they leave out. ShowUpgrade
-// matches copies worth upgrading with no better copy
-// of the same item or TV season.
+// Show matches items by their copies and wishes, and "" matches them all.
+// Hidden inverts In and Show together, matching what they leave out of
+// Visible. ShowUpgrade matches copies worth upgrading with no better copy of
+// the same item or TV season.
 //
 // Upgrades lists each kind's formats worth upgrading, for ShowUpgrade.
 type SearchFilter struct {
-	Text        string
-	Kind        string
-	HouseholdID int64
-	Show        string
-	Hidden      bool
-	Upgrades    map[string][]string
-	Limit       int
+	Text     string
+	Visible  []int64 // collections the viewer can see; always applies
+	In       []int64 // the chosen ones; inverted by Hidden, along with Show
+	Show     string
+	Hidden   bool
+	Upgrades map[string][]string
+	Limit    int
 }
 
 // Values for SearchFilter.Show.
@@ -150,37 +149,38 @@ func UnindexedItemIDs(ctx context.Context, q db.DBTX) ([]int64, error) {
 	return ids, nil
 }
 
-// searchFilters takes kind (?1), household (?2), show (?4), the formats
-// worth upgrading as a JSON object of kind to formats (?5), and hidden (?6).
-// Copies without seasons compare as equal for upgrades.
+// searchFilters takes the visible (?1) and chosen (?2) collections as JSON
+// arrays, show (?4), the formats worth upgrading as a JSON object of kind to
+// formats (?5), and hidden (?6). Copies without seasons compare as equal for
+// upgrades.
 const searchFilters = `
-  ?6 <> ((?1 = '' OR items.kind = ?1)
+  items.collection_id IN (SELECT value FROM json_each(?1))
+  AND ?6 <> (items.collection_id IN (SELECT value FROM json_each(?2))
   AND CASE ?4
-    WHEN 'wishlist' THEN EXISTS (
-      SELECT 1 FROM wants w
-      WHERE w.item_id = items.id AND (?2 = 0 OR w.household_id = ?2))
-    WHEN 'owned' THEN EXISTS (
-      SELECT 1 FROM copies c
-      WHERE c.item_id = items.id AND (?2 = 0 OR c.household_id = ?2))
-    WHEN 'unowned' THEN NOT EXISTS (
-      SELECT 1 FROM copies c
-      WHERE c.item_id = items.id AND (?2 = 0 OR c.household_id = ?2))
+    WHEN 'wishlist' THEN EXISTS (SELECT 1 FROM wants w WHERE w.item_id = items.id)
+    WHEN 'owned' THEN EXISTS (SELECT 1 FROM copies c WHERE c.item_id = items.id)
+    WHEN 'unowned' THEN NOT EXISTS (SELECT 1 FROM copies c WHERE c.item_id = items.id)
     WHEN 'upgrade' THEN EXISTS (
       SELECT 1 FROM copies c
-      WHERE c.item_id = items.id AND (?2 = 0 OR c.household_id = ?2)
+      WHERE c.item_id = items.id
         AND c.format IN (SELECT value FROM json_each(?5, '$.' || items.kind))
         AND NOT EXISTS (
           SELECT 1 FROM copies better
-          WHERE better.item_id = items.id AND better.household_id = c.household_id
+          WHERE better.item_id = items.id
             AND json_extract(better.details, '$.season') IS json_extract(c.details, '$.season')
             AND coalesce(better.format, '') NOT IN ('', 'Other', 'Digital')
             AND better.format NOT IN (SELECT value FROM json_each(?5, '$.' || items.kind))))
-    ELSE ?2 = 0 OR EXISTS (
-      SELECT 1 FROM copies c
-      WHERE c.item_id = items.id AND c.household_id = ?2) OR EXISTS (
-      SELECT 1 FROM wants w
-      WHERE w.item_id = items.id AND w.household_id = ?2)
+    ELSE TRUE
   END)`
+
+// jsonIDs is ids as a JSON array, never null.
+func jsonIDs(ids []int64) (string, error) {
+	if ids == nil {
+		ids = []int64{}
+	}
+	out, err := json.Marshal(ids)
+	return string(out), err
+}
 
 // SearchItemIDs returns matching item IDs, best match first when there is
 // search text and by sort title otherwise. The first exact of them have the
@@ -190,9 +190,17 @@ func SearchItemIDs(ctx context.Context, q db.DBTX, f SearchFilter) (ids []int64,
 	if err != nil {
 		return nil, 0, fmt.Errorf("encode upgrades: %w", err)
 	}
+	visible, err := jsonIDs(f.Visible)
+	if err != nil {
+		return nil, 0, fmt.Errorf("encode visible collections: %w", err)
+	}
+	in, err := jsonIDs(f.In)
+	if err != nil {
+		return nil, 0, fmt.Errorf("encode chosen collections: %w", err)
+	}
 	var (
 		query string
-		args  = []any{f.Kind, f.HouseholdID, f.Limit, f.Show, string(upgrades), f.Hidden}
+		args  = []any{visible, in, f.Limit, f.Show, string(upgrades), f.Hidden}
 	)
 	if match := MatchExpr(f.Text); match == "" {
 		query = `SELECT items.id, 0 FROM items WHERE ` + searchFilters + `

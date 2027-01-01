@@ -14,46 +14,25 @@ import (
 )
 
 func TestToolsLinksToFindUpgrades(t *testing.T) {
-	srv, _ := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	srv, _, _ := newTestServerWithCollections(t, "sub-kaleb")
 	body := get(srv, "/tools", "sub-kaleb").Body.String()
 	assert.Contains(t, body, `<a href="/tools" aria-current="page">Tools</a>`)
 	assert.Contains(t, body, `<h1>Tools</h1>`)
 	assert.Contains(t, body, `<a class="result" href="/upgrades"><strong>Find upgrades</strong>`)
 }
 
-func TestFindUpgradesScopesSuggestionsByHouseholdAndSeason(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	dan, err := svc.CreateHousehold(t.Context(), "Dan")
-	assert.NoError(t, err)
-	item := tvItem(t, svc, "[1,2,3,4,5]", season(1, 1), season(dan.ID, 2))
+func TestFindUpgradesScopesSuggestionsBySeason(t *testing.T) {
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
+	item := tvItem(t, svc, "[1,2,3,4,5]", season(1))
 	for _, cp := range []struct {
-		household int64
-		season    int
-		format    string
-	}{
-		{1, 1, "DVD"},
-		{1, 2, "DVD"},
-		{1, 2, "VHS"},
-		{1, 2, "Digital"},
-		{1, 3, "DVD"},
-		{dan.ID, 4, "DVD"},
-		{1, 5, "DVD"},
-	} {
-		_, err := svc.AddCopy(t.Context(), item.ID, catalog.CopyInput{
-			HouseholdID: cp.household, Format: cp.format,
-			Details: json.RawMessage(fmt.Sprintf(`{"season":%d}`, cp.season)),
-		})
+		season int
+		format string
+	}{{1, "DVD"}, {2, "DVD"}, {2, "VHS"}, {2, "Digital"}, {3, "DVD"}, {5, "DVD"}} {
+		_, err := svc.AddCopy(t.Context(), item.ID, catalog.CopyInput{Format: cp.format, Details: tvSeason(cp.season)})
 		assert.NoError(t, err)
 	}
-	for _, w := range []struct {
-		household int64
-		details   string
-	}{{1, `{"season":3}`}, {dan.ID, `{}`}} {
-		_, err := svc.AddWant(t.Context(), item.ID, catalog.WantInput{
-			HouseholdID: w.household, Details: json.RawMessage(w.details),
-		})
-		assert.NoError(t, err)
-	}
+	_, err := svc.AddWant(t.Context(), item.ID, catalog.WantInput{Details: tvSeason(3)})
+	assert.NoError(t, err)
 
 	body := get(srv, "/upgrades", "sub-kaleb").Body.String()
 	assert.Contains(t, body, `<a href="/tools" aria-current="location">Tools</a>`)
@@ -67,18 +46,18 @@ func TestFindUpgradesScopesSuggestionsByHouseholdAndSeason(t *testing.T) {
 	}
 	assert.Contains(t, body, "Season 2 · You own DVD, VHS · Suggested: Blu-ray")
 
-	_, err = svc.AddWant(t.Context(), item.ID, catalog.WantInput{HouseholdID: 1})
+	_, err = svc.AddWant(t.Context(), item.ID, catalog.WantInput{})
 	assert.NoError(t, err)
 	body = get(srv, "/upgrades", "sub-kaleb").Body.String()
-	assert.Contains(t, body, "No upgrade suggestions for your household.")
+	assert.Contains(t, body, "No upgrade suggestions.")
 }
 
 func TestReviewUpgradeAddsOnlyTheConfirmedSeason(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
 	item := tvItem(t, svc, "[2,3]")
 	for _, n := range []int{2, 3} {
 		_, err := svc.AddCopy(t.Context(), item.ID, catalog.CopyInput{
-			HouseholdID: 1, Format: "DVD",
+			Format:  "DVD",
 			Details: json.RawMessage(fmt.Sprintf(`{"season":%d}`, n)),
 		})
 		assert.NoError(t, err)
@@ -108,21 +87,15 @@ func TestReviewUpgradeAddsOnlyTheConfirmedSeason(t *testing.T) {
 	view, err = svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(view.Wants))
-	assert.Equal(t, int64(1), view.Wants[0].HouseholdID)
 	assert.Equal(t, "4K", view.Wants[0].Format)
 	assert.Equal(t, "Used is fine", view.Wants[0].Note)
 	assert.Equal(t, `{"season":3}`, string(view.Wants[0].Details))
 }
 
 func TestReviewUpgradeInline(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	other, err := svc.CreateHousehold(t.Context(), "Other Shelf")
-	assert.NoError(t, err)
-	u, err := svc.EnsureUser(t.Context(), "sub-other", "", "")
-	assert.NoError(t, err)
-	assert.NoError(t, svc.SetUserHousehold(t.Context(), u.ID, other.ID))
-	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "movie", Title: "The Firm"},
-		[]catalog.CopyInput{{HouseholdID: 1, Format: "DVD"}}, nil)
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
+	item, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: moviesID, Title: "The Firm"},
+		[]catalog.CopyInput{{Format: "DVD"}}, nil)
 	assert.NoError(t, err)
 	path := fmt.Sprintf("/upgrades/%d", item.ID)
 	body := get(srv, "/upgrades", "sub-kaleb").Body.String()
@@ -139,10 +112,6 @@ func TestReviewUpgradeInline(t *testing.T) {
 	assert.Contains(t, body, `<option value="">Any format</option>`)
 	assert.Contains(t, body, ">Add to wishlist</button>")
 
-	rec = postForm(srv, path, "sub-other", url.Values{
-		"household_id": {"1"}, "want_format": {"4K"},
-	})
-	assert.Equal(t, "/upgrades?changed=1", rec.Header().Get("Location"))
 	body = getHTMX(srv, path+"?close=1", "sub-kaleb").Body.String()
 	assert.NotContains(t, body, `<h2`)
 	assert.Contains(t, body, `hx-get="`+path+`" autofocus`)
@@ -156,43 +125,36 @@ func TestReviewUpgradeInline(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), `isn&#39;t a Movie format`)
 
 	rec = htmx(srv, "POST", path, url.Values{
-		"household_id": {fmt.Sprint(other.ID)},
-		"want_format":  {"4K"}, "want_note": {"Used is fine"},
+
+		"want_format": {"4K"}, "want_note": {"Used is fine"},
 	})
 	assert.Equal(t, http.StatusOK, rec.Code)
 	body = rec.Body.String()
 	assert.NotContains(t, body, `<html`)
 	assert.NotContains(t, body, path)
 	assert.Contains(t, body, "Wishlisted")
-	assert.Contains(t, get(srv, "/upgrades", "sub-kaleb").Body.String(), "No upgrade suggestions for your household.")
+	assert.Contains(t, get(srv, "/upgrades", "sub-kaleb").Body.String(), "No upgrade suggestions.")
 	view, err = svc.GetItem(t.Context(), item.ID)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(view.Wants))
-	assert.Equal(t, int64(1), view.Wants[0].HouseholdID)
 	assert.Equal(t, "4K", view.Wants[0].Format)
 	assert.Equal(t, "Used is fine", view.Wants[0].Note)
 }
 
 func TestFindUpgradesSuggestsCDForMusic(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	_, err := svc.CreateItem(t.Context(), catalog.ItemInput{Kind: "music", Title: "Romanza"},
-		[]catalog.CopyInput{{HouseholdID: 1, Format: "Digital"}}, nil)
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
+	_, err := svc.CreateItem(t.Context(), catalog.ItemInput{CollectionID: musicID, Title: "Romanza"},
+		[]catalog.CopyInput{{Format: "Digital"}}, nil)
 	assert.NoError(t, err)
 	body := get(srv, "/upgrades", "sub-kaleb").Body.String()
 	assert.Contains(t, body, "You own Digital · Suggested: CD")
 }
 
 func TestDismissUpgrade(t *testing.T) {
-	srv, svc := newTestServerWithHousehold(t, "sub-kaleb", "Kaleb & Sereina")
-	other, err := svc.CreateHousehold(t.Context(), "Other Shelf")
-	assert.NoError(t, err)
-	u, err := svc.EnsureUser(t.Context(), "sub-other", "", "")
-	assert.NoError(t, err)
-	assert.NoError(t, svc.SetUserHousehold(t.Context(), u.ID, other.ID))
+	srv, svc, _ := newTestServerWithCollections(t, "sub-kaleb")
 	item := addShow(t, svc, 2, []catalog.CopyInput{
-		{HouseholdID: 1, Format: "DVD", Details: tvSeason(1)},
-		{HouseholdID: 1, Format: "DVD", Details: tvSeason(2)},
-		{HouseholdID: other.ID, Format: "DVD", Details: tvSeason(1)},
+		{Format: "DVD", Details: tvSeason(1)},
+		{Format: "DVD", Details: tvSeason(2)},
 	}, nil)
 	const first, second = "Season 1 · You own DVD", "Season 2 · You own DVD"
 	path := fmt.Sprintf("/upgrades/%d/dismiss?season=1", item.ID)
@@ -209,7 +171,7 @@ func TestDismissUpgrade(t *testing.T) {
 	}
 	assert.NotContains(t, list(kaleb), first)
 	assert.Contains(t, list(kaleb), second)
-	assert.Contains(t, list("sub-other"), first)
+	assert.NotContains(t, list("sub-other"), first)
 
 	// A review left open doesn't bring it back.
 	assert.Contains(t, htmx(srv, http.MethodPost, fmt.Sprintf("/upgrades/%d?season=1", item.ID), url.Values{}).Body.String(), "Dismissed")
