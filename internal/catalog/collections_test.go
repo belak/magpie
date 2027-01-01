@@ -262,16 +262,59 @@ func TestCollectionNames(t *testing.T) {
 	for _, name := range []string{"", " ", "movies"} {
 		_, err := svc.CreateCollection(ctx, name, "movie")
 		assert.Equal(t, "name", fieldOf(t, err), name)
-		assert.Equal(t, "name", fieldOf(t, svc.RenameCollection(ctx, cols["tv"].ID, name)), name)
+		assert.Equal(t, "name", fieldOf(t, svc.UpdateCollection(ctx, cols["tv"].ID, name, "")), name)
 	}
 	_, err := svc.CreateCollection(ctx, "Books", "book")
 	assert.Equal(t, "kind", fieldOf(t, err))
 
-	assert.NoError(t, svc.RenameCollection(ctx, cols["movie"].ID, " MOVIES "))
+	assert.NoError(t, svc.UpdateCollection(ctx, cols["movie"].ID, " MOVIES ", ""))
 	c, err := svc.Collection(ctx, cols["movie"].ID)
 	assert.NoError(t, err)
 	assert.Equal(t, "MOVIES", c.Name)
-	assert.Equal(t, "collection", fieldOf(t, svc.RenameCollection(ctx, 999, "New")))
+	assert.Equal(t, "collection", fieldOf(t, svc.UpdateCollection(ctx, 999, "New", "")))
+}
+
+func TestMembersManageCollections(t *testing.T) {
+	ctx := t.Context()
+	a := newAccess(t)
+	alex, dan := a.svc.For(a.alex.ID), a.svc.For(a.dan.ID)
+
+	// Whoever creates one is its first member.
+	made, err := dan.CreateCollection(ctx, "Shelf", "movie")
+	assert.NoError(t, err)
+	assert.True(t, made.Member)
+	members, err := a.svc.Members(ctx, made.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, 1, len(members))
+	assert.Equal(t, a.dan.ID, members[0].ID)
+	_, err = a.svc.For(0).CreateCollection(ctx, "Nobody's", "movie")
+	assert.Error(t, err)
+
+	get := func(id int64) catalog.Collection {
+		t.Helper()
+		c, err := a.svc.Collection(ctx, id)
+		assert.NoError(t, err)
+		return c
+	}
+	before := get(made.ID)
+	for _, svc := range []*catalog.Service{alex, a.svc.For(0)} {
+		assert.IsError(t, svc.UpdateCollection(ctx, made.ID, "Mine", "tv"), catalog.ErrNotFound)
+		assert.IsError(t, svc.DeleteCollection(ctx, made.ID), catalog.ErrNotFound)
+	}
+	assert.Equal(t, before, get(made.ID))
+
+	// An empty one can change kind, and one with items only its name.
+	assert.NoError(t, dan.UpdateCollection(ctx, made.ID, "Dan's TV", "tv"))
+	assert.Equal(t, "tv", get(made.ID).Kind)
+	assert.Equal(t, "kind", fieldOf(t, dan.UpdateCollection(ctx, made.ID, "Dan's TV", "book")))
+	assert.NoError(t, alex.UpdateCollection(ctx, a.movies.ID, "Films", "movie"))
+	assert.Equal(t, "kind", fieldOf(t, alex.UpdateCollection(ctx, a.movies.ID, "Shows", "tv")))
+	assert.Equal(t, "Films", get(a.movies.ID).Name)
+	assert.IsError(t, alex.DeleteCollection(ctx, a.movies.ID), catalog.ErrInUse)
+
+	assert.NoError(t, dan.DeleteCollection(ctx, made.ID))
+	_, err = a.svc.Collection(ctx, made.ID)
+	assert.IsError(t, err, catalog.ErrNotFound)
 }
 
 func TestMembers(t *testing.T) {

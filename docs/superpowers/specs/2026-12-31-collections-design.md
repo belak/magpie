@@ -31,7 +31,7 @@ the API is built on a data model that's already in use.
 
 These wait for the new frontend, so their screens aren't built twice:
 
-- creating, renaming, and sharing collections on the site
+- sharing collections on the site
 - the first page for new users, with one-tap starter collections
 - showing the same title from several collections as one search result
 - collections that only their members can see
@@ -107,8 +107,12 @@ with a kind filter get a collection filter instead.
 **Undo.** A save can be undone by the person who made it, where today anyone
 in the household can.
 
-**People without a collection.** They can browse, and the add page says they
-need to be added to one.
+**Managing collections.** A basic page under Tools lists your collections.
+Anyone signed in can create one, and becomes its first member. Members can
+rename it, and can delete it or change its kind while it has no items.
+
+**People without a collection.** They can browse. The add page offers to
+create a collection, or says to ask to be added to one.
 
 ### Admin commands
 

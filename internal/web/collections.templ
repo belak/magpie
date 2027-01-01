@@ -1,0 +1,73 @@
+package web
+
+import (
+	"github.com/belak/magpie/internal/catalog"
+	"github.com/belak/magpie/internal/ui"
+)
+
+// collectionList is the viewer's collections.
+templ collectionList(mine []catalog.Collection, kinds *catalog.Registry) {
+	<h1>Collections</h1>
+	<section class="panel">
+		@panelHeader("Yours", "/collections/new", "New")
+		if len(mine) == 0 {
+			<div class="body">
+				@noCollections()
+			</div>
+		}
+		for _, c := range mine {
+			<div class="result wish-row">
+				<div>
+					<strong><a href={ collectionURL(c.ID) }>{ c.Name }</a></strong>
+					if kind, ok := kinds.Get(c.Kind); ok {
+						<div class="muted">{ kind.Label() }</div>
+					}
+				</div>
+				<a class="button" href={ templ.SafeURL(collectionPath(c.ID, "/edit")) }>Edit<span class="sr-only">{ ": " + c.Name }</span></a>
+			</div>
+		}
+	</section>
+}
+
+templ noCollections() {
+	<p>You aren't a member of any collection yet. Create one, or ask whoever runs Magpie to add you to one.</p>
+}
+
+templ collectionPage(d collectionFormData) {
+	<h1>{ d.heading() }</h1>
+	<form method="post" action={ templ.SafeURL(collectionPath(d.ID, "")) }>
+		if !d.Empty {
+			@formError(d.Errors["kind"])
+		}
+		<section class="panel">
+			<header><span>Collection</span></header>
+			<div class="body">
+				<div class="field">
+					<label>Name <input type="text" name="name" value={ d.Name } autocomplete="off" required/></label>
+					@ui.FieldError(d.Errors["name"])
+				</div>
+				if d.Empty {
+					<div class="field">
+						<label>
+							Kind
+							<select name="kind">
+								for _, k := range d.Kinds {
+									<option value={ k.Name() } selected?={ k.Name() == d.Kind }>{ k.Label() }</option>
+								}
+							</select>
+						</label>
+						@ui.FieldError(d.Errors["kind"])
+					</div>
+				}
+			</div>
+		</section>
+		if d.ID == 0 {
+			@buttonStack("Create collection", "primary", "/collections")
+		} else {
+			@buttonStack("Save changes", "primary", "/collections")
+		}
+	</form>
+	if d.ID != 0 && d.Empty {
+		<p><a class="danger-link" href={ templ.SafeURL(collectionPath(d.ID, "/delete")) }>Delete this collection</a></p>
+	}
+}

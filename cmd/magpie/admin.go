@@ -74,7 +74,7 @@ func newAdminCommand(rootFlags *ff.FlagSet, out io.Writer) *ff.Command {
 					if err != nil {
 						return err
 					}
-					return svc.RenameCollection(ctx, id, args[1])
+					return svc.UpdateCollection(ctx, id, args[1], "")
 				}),
 			command("add-member", " COLLECTION_ID USER_ID", "let a user change a collection", 2, false,
 				func(ctx context.Context, svc *catalog.Service, args []string) error {

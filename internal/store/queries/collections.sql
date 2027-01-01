@@ -12,8 +12,14 @@ SELECT c.id, c.name, c.kind, CAST(EXISTS (
 FROM collections c
 ORDER BY c.name;
 
--- name: RenameCollection :execrows
-UPDATE collections SET name = ? WHERE id = ?;
+-- name: UpdateCollection :exec
+UPDATE collections SET name = ?, kind = ? WHERE id = ?;
+
+-- name: DeleteCollection :exec
+DELETE FROM collections WHERE id = ?;
+
+-- name: CollectionHasItems :one
+SELECT CAST(EXISTS (SELECT 1 FROM items WHERE collection_id = ?) AS BOOLEAN);
 
 -- name: AddMember :exec
 INSERT INTO collection_members (collection_id, user_id) VALUES (?, ?)

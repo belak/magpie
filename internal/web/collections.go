@@ -1,0 +1,135 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/belak/magpie/internal/catalog"
+)
+
+// collectionFormData backs the pages that create and edit a collection.
+type collectionFormData struct {
+	ID     int64 // 0 for a new one
+	Name   string
+	Kind   string
+	Kinds  []catalog.Kind
+	Empty  bool // it has no items, so its kind can change and it can go
+	Errors formErrors
+}
+
+func (d collectionFormData) heading() string {
+	if d.ID == 0 {
+		return "New collection"
+	}
+	return "Edit collection"
+}
+
+func collectionPath(id int64, suffix string) string {
+	if id == 0 {
+		return "/collections"
+	}
+	return "/collections/" + idText(id) + suffix
+}
+
+func (s *server) collectionsPage(w http.ResponseWriter, r *http.Request) {
+	rows := viewerFrom(r.Context()).mine()
+	s.render(w, r, http.StatusOK, s.page(r, "Collections", collectionList(rows, s.cfg.Kinds)))
+}
+
+func (s *server) renderCollection(w http.ResponseWriter, r *http.Request, status int, d collectionFormData) {
+	s.render(w, r, status, s.page(r, d.heading(), collectionPage(d)))
+}
+
+func (s *server) newCollectionPage(w http.ResponseWriter, r *http.Request) {
+	s.renderCollection(w, r, http.StatusOK, collectionFormData{Kinds: s.cfg.Kinds.All(), Empty: true})
+}
+
+func (s *server) createCollection(w http.ResponseWriter, r *http.Request) {
+	d := collectionFormData{
+		Name: r.PostFormValue("name"), Kind: r.PostFormValue("kind"), Kinds: s.cfg.Kinds.All(), Empty: true,
+	}
+	_, err := s.catalog(r).CreateCollection(r.Context(), d.Name, d.Kind)
+	s.collectionSaved(w, r, d, err)
+}
+
+func (s *server) editCollectionPage(w http.ResponseWriter, r *http.Request) {
+	if d, ok := s.loadCollection(w, r); ok {
+		s.renderCollection(w, r, http.StatusOK, d)
+	}
+}
+
+func (s *server) updateCollection(w http.ResponseWriter, r *http.Request) {
+	d, ok := s.loadCollection(w, r)
+	if !ok {
+		return
+	}
+	d.Name = r.PostFormValue("name")
+	kind := r.PostFormValue("kind")
+	if kind != "" && d.Empty {
+		d.Kind = kind
+	}
+	s.collectionSaved(w, r, d, s.catalog(r).UpdateCollection(r.Context(), d.ID, d.Name, kind))
+}
+
+// collectionSaved goes back to the list, or shows the form with err.
+func (s *server) collectionSaved(w http.ResponseWriter, r *http.Request, d collectionFormData, err error) {
+	if err == nil {
+		http.Redirect(w, r, "/collections", http.StatusSeeOther)
+		return
+	}
+	errs, ok := formErrorsFor(err)
+	if !ok {
+		s.fail(w, r, err)
+		return
+	}
+	d.Errors = errs
+	s.renderCollection(w, r, http.StatusUnprocessableEntity, d)
+}
+
+// deleteCollection deletes a collection without items.
+func (s *server) deleteCollection(w http.ResponseWriter, r *http.Request) {
+	d, ok := s.loadCollection(w, r)
+	if !ok {
+		return
+	}
+	var err error
+	switch confirmed := r.PostFormValue("confirm") == "yes"; {
+	case !d.Empty:
+		err = catalog.ErrInUse
+	case confirmed:
+		err = s.catalog(r).DeleteCollection(r.Context(), d.ID)
+	default:
+		s.render(w, r, http.StatusOK, s.page(r, "Delete "+d.Name, deletePage(deleteData{
+			Question: "Delete " + d.Name + "?",
+			Lines:    []string{d.Name + ", an empty collection"},
+			Action:   collectionPath(d.ID, "/delete"),
+			Button:   "Delete " + d.Name,
+			Cancel:   collectionPath(d.ID, "/edit"),
+		})))
+		return
+	}
+	switch {
+	case errors.Is(err, catalog.ErrInUse):
+		http.Error(w, "This collection has items, so it can't be deleted.", http.StatusConflict)
+	case err != nil:
+		s.fail(w, r, err)
+	default:
+		http.Redirect(w, r, "/collections", http.StatusSeeOther)
+	}
+}
+
+// loadCollection reads the {id} path value and the collection, for changing
+// it: it's a 404 unless the viewer is a member.
+func (s *server) loadCollection(w http.ResponseWriter, r *http.Request) (collectionFormData, bool) {
+	c, ok := viewerFrom(r.Context()).member(parseID(r.PathValue("id")))
+	if !ok {
+		http.NotFound(w, r)
+		return collectionFormData{}, false
+	}
+	used, err := s.catalog(r).CollectionInUse(r.Context(), c.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return collectionFormData{}, false
+	}
+	return collectionFormData{ID: c.ID, Name: c.Name, Kind: c.Kind, Kinds: s.cfg.Kinds.All(), Empty: !used}, true
+}

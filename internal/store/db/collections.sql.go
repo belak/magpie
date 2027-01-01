@@ -24,6 +24,17 @@ func (q *Queries) AddMember(ctx context.Context, arg AddMemberParams) error {
 	return err
 }
 
+const collectionHasItems = `-- name: CollectionHasItems :one
+SELECT CAST(EXISTS (SELECT 1 FROM items WHERE collection_id = ?) AS BOOLEAN)
+`
+
+func (q *Queries) CollectionHasItems(ctx context.Context, collectionID int64) (bool, error) {
+	row := q.db.QueryRowContext(ctx, collectionHasItems, collectionID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createCollection = `-- name: CreateCollection :one
 INSERT INTO collections (name, kind) VALUES (?, ?) RETURNING id, name, kind, created_at
 `
@@ -43,6 +54,15 @@ func (q *Queries) CreateCollection(ctx context.Context, arg CreateCollectionPara
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const deleteCollection = `-- name: DeleteCollection :exec
+DELETE FROM collections WHERE id = ?
+`
+
+func (q *Queries) DeleteCollection(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, deleteCollection, id)
+	return err
 }
 
 const getCollection = `-- name: GetCollection :one
@@ -158,19 +178,17 @@ func (q *Queries) RemoveMember(ctx context.Context, arg RemoveMemberParams) (int
 	return result.RowsAffected()
 }
 
-const renameCollection = `-- name: RenameCollection :execrows
-UPDATE collections SET name = ? WHERE id = ?
+const updateCollection = `-- name: UpdateCollection :exec
+UPDATE collections SET name = ?, kind = ? WHERE id = ?
 `
 
-type RenameCollectionParams struct {
+type UpdateCollectionParams struct {
 	Name string
+	Kind string
 	ID   int64
 }
 
-func (q *Queries) RenameCollection(ctx context.Context, arg RenameCollectionParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, renameCollection, arg.Name, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+func (q *Queries) UpdateCollection(ctx context.Context, arg UpdateCollectionParams) error {
+	_, err := q.db.ExecContext(ctx, updateCollection, arg.Name, arg.Kind, arg.ID)
+	return err
 }

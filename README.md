@@ -96,6 +96,9 @@ just lint
 just generate  # after editing .sql or .templ files; generated code is committed
 ```
 
+A new `dev/magpie.db` is empty. Press **Add item** to create the dev user's
+first collection.
+
 ## Running
 
 Magpie has no login of its own. It expects to sit behind
@@ -121,10 +124,14 @@ magpie serve --db /var/lib/magpie/magpie.db
 
 ### Collections
 
-Anyone the proxy lets in can sign in and look at every collection, so limit
-who can sign in there. New users aren't members of anything, so they can't
-add or change items until you add them to a collection with `add-member`.
-Members can't create or share collections on the site; an operator does it.
+Anyone the proxy lets in can sign in, look at every collection, and create
+their own, so limit who can sign in there. **Collections**, under **Tools**,
+lists the ones you're a member of. Whoever creates a collection is its first
+member, and any member can rename it. An empty one can also be deleted or
+changed to another kind.
+
+Sharing one is up to an operator: `add-member` lets someone else add to it
+and change what's in it.
 
 Run these commands locally on the host with the database, as the same user
 as the server. Each command requires the path of an existing database on
@@ -140,8 +147,8 @@ magpie admin rename-collection /var/lib/magpie/magpie.db 4 'South Shelf'
 
 `users` and `collections` list the IDs the other commands take. Identify
 people by email or subject, since a name may not be verified. A
-collection's kind is `movie`, `tv`, `music`, or `other`, and can't be
-changed later.
+collection's kind is `movie`, `tv`, `music`, or `other`. A collection made
+here starts with no members.
 
 To let user `5` change collection `4`, or stop them:
 

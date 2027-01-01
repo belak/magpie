@@ -114,8 +114,8 @@ func (s *Service) Collection(ctx context.Context, id int64) (Collection, error) 
 	return s.collection(ctx, db.New(s.db), id)
 }
 
-// CreateCollection adds a collection with a unique name. It is for local
-// operators, like the rest of the methods below.
+// CreateCollection adds a collection with a unique name, and the user as its
+// first member.
 func (s *Service) CreateCollection(ctx context.Context, name, kind string) (Collection, error) {
 	name, err := collectionName(name)
 	if err != nil {
@@ -124,33 +124,107 @@ func (s *Service) CreateCollection(ctx context.Context, name, kind string) (Coll
 	if _, err := s.kind(kind); err != nil {
 		return Collection{}, err
 	}
-	row, err := db.New(s.db).CreateCollection(ctx, db.CreateCollectionParams{Name: name, Kind: kind})
-	if store.IsUniqueViolation(err) {
-		return Collection{}, errNameTaken()
-	}
-	if err != nil {
-		return Collection{}, fmt.Errorf("create collection: %w", err)
-	}
-	return Collection{ID: row.ID, Name: row.Name, Kind: row.Kind}, nil
+	var out Collection
+	err = s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
+		row, err := q.CreateCollection(ctx, db.CreateCollectionParams{Name: name, Kind: kind})
+		if store.IsUniqueViolation(err) {
+			return errNameTaken()
+		}
+		if err != nil {
+			return fmt.Errorf("create collection: %w", err)
+		}
+		out = Collection{ID: row.ID, Name: row.Name, Kind: row.Kind}
+		if s.viewer == nil {
+			return nil
+		}
+		out.Member = true
+		if err := q.AddMember(ctx, db.AddMemberParams{CollectionID: row.ID, UserID: *s.viewer}); err != nil {
+			return fmt.Errorf("add member: %w", err)
+		}
+		return nil
+	})
+	return out, err
 }
 
-// RenameCollection changes a collection's name.
-func (s *Service) RenameCollection(ctx context.Context, id int64, name string) error {
-	name, err := collectionName(name)
+// UpdateCollection changes a collection's name, and its kind if it has no
+// items. An empty kind leaves it as it is.
+func (s *Service) UpdateCollection(ctx context.Context, id int64, name, kind string) error {
+	return s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
+		c, err := s.managedCollection(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		if name, err = collectionName(name); err != nil {
+			return err
+		}
+		if kind == "" {
+			kind = c.Kind
+		}
+		if kind != c.Kind {
+			if _, err := s.kind(kind); err != nil {
+				return err
+			}
+			used, err := q.CollectionHasItems(ctx, id)
+			if err != nil {
+				return fmt.Errorf("check for items: %w", err)
+			}
+			if used {
+				return &ValidationError{Field: "kind", Message: "only an empty collection can change kind"}
+			}
+		}
+		err = q.UpdateCollection(ctx, db.UpdateCollectionParams{Name: name, Kind: kind, ID: id})
+		if store.IsUniqueViolation(err) {
+			return errNameTaken()
+		}
+		if err != nil {
+			return fmt.Errorf("update collection: %w", err)
+		}
+		return nil
+	})
+}
+
+// DeleteCollection removes a collection, or returns ErrInUse if it has items.
+func (s *Service) DeleteCollection(ctx context.Context, id int64) error {
+	return s.tx(ctx, func(_ *sql.Tx, q *db.Queries) error {
+		if _, err := s.managedCollection(ctx, q, id); err != nil {
+			return err
+		}
+		used, err := q.CollectionHasItems(ctx, id)
+		if err != nil {
+			return fmt.Errorf("check for items: %w", err)
+		}
+		if used {
+			return ErrInUse
+		}
+		if err := q.DeleteCollection(ctx, id); err != nil {
+			return fmt.Errorf("delete collection: %w", err)
+		}
+		return nil
+	})
+}
+
+// CollectionInUse reports whether a collection the user can see has items.
+func (s *Service) CollectionInUse(ctx context.Context, id int64) (bool, error) {
+	q := db.New(s.db)
+	if _, err := s.collection(ctx, q, id); err != nil {
+		return false, err
+	}
+	used, err := q.CollectionHasItems(ctx, id)
 	if err != nil {
-		return err
+		return false, fmt.Errorf("check for items: %w", err)
 	}
-	n, err := db.New(s.db).RenameCollection(ctx, db.RenameCollectionParams{Name: name, ID: id})
-	if store.IsUniqueViolation(err) {
-		return errNameTaken()
+	return used, nil
+}
+
+// managedCollection gets a collection the user can change. Local operators
+// get a ValidationError for one that doesn't exist.
+func (s *Service) managedCollection(ctx context.Context, q *db.Queries, id int64) (db.Collection, error) {
+	if s.viewer != nil {
+		if err := s.editable(ctx, q, id); err != nil {
+			return db.Collection{}, err
+		}
 	}
-	if err != nil {
-		return fmt.Errorf("rename collection: %w", err)
-	}
-	if n == 0 {
-		return errUnknownCollection()
-	}
-	return nil
+	return checkCollection(ctx, q, id)
 }
 
 func collectionName(name string) (string, error) {
@@ -181,7 +255,8 @@ func checkCollection(ctx context.Context, q *db.Queries, id int64) (db.Collectio
 	return row, nil
 }
 
-// Members lists a collection's members by user ID.
+// Members lists a collection's members by user ID. It is for local
+// operators, like the rest of the methods below.
 func (s *Service) Members(ctx context.Context, collectionID int64) ([]User, error) {
 	q := db.New(s.db)
 	if _, err := checkCollection(ctx, q, collectionID); err != nil {

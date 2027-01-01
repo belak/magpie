@@ -168,6 +168,11 @@ seasons has a row per show, "Missing S2, S4-6", which opens the season grid.
 Duplicate copies has a panel for copies in the same format and one for
 different formats, and each row links to the item page.
 
+Collections, under Tools, has a row for each of yours, with its kind and an
+Edit button, and New in the panel header. The form has a name and a kind.
+Once a collection has items, its form leaves out the kind and the "Delete
+this collection" link, since neither would work.
+
 ## Hover
 
 Anything that responds to a click responds to hover: links underline,
@@ -182,7 +187,8 @@ Adding is two pages: a list of matches, then one page to set up the copy
 or wish. Without a collection to add to, a page before them asks for one.
 
 - That page is an "Add to" panel with a row for each of your collections.
-  It never guesses, unless you have only one.
+  It never guesses, unless you have only one. Someone with none gets a
+  button to create one instead.
 - A segmented control above the matches, or the form when entering by hand,
   switches between your collections. It keeps only the title.
 - Under a new title, a dim line says where it's going: "Adding to Movies".

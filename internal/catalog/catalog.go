@@ -80,8 +80,9 @@ type ItemView struct {
 // can't do that to it.
 var ErrNotFound = errors.New("not found")
 
-// ErrInUse is returned when deleting an item with a copy or a wish.
-var ErrInUse = errors.New("item is in use")
+// ErrInUse is returned when deleting an item with a copy or a wish, or a
+// collection with items.
+var ErrInUse = errors.New("still in use")
 
 // ValidationError reports a problem with one input field.
 type ValidationError struct {

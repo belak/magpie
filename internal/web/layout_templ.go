@@ -13,7 +13,7 @@ import "strings"
 func isToolPath(path string) bool {
 	section, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
 	switch section {
-	case "upgrades", "rip-needed", "missing-seasons", "duplicates":
+	case "upgrades", "rip-needed", "missing-seasons", "duplicates", "collections":
 		return true
 	}
 	return false

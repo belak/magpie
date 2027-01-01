@@ -10,7 +10,10 @@ import (
 templ askCollectionPage(mine []catalog.Collection, title string) {
 	<h1>Add an item</h1>
 	if len(mine) == 0 {
-		<p>You aren't a member of any collection yet. Ask whoever runs Magpie to add you to one.</p>
+		@noCollections()
+		<div class="button-stack">
+			<a class="button primary" href="/collections/new">Create a collection</a>
+		</div>
 	} else {
 		<section class="panel">
 			<header><span>Add to</span></header>
