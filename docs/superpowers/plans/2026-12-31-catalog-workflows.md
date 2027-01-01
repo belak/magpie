@@ -13,7 +13,7 @@ Or: The Handlers Will Be Light, and the Service Will Do the Heavy Lifting
 | 3 | [Search and lookups](#task-3-search-and-lookups) | 2 | Done |
 | 4 | [Tools](#task-4-tools) | 1 | Done |
 | 5 | [One place for htmx responses](#task-5-one-place-for-htmx-responses) | 3, 4 | Done |
-| - | Review of all the tasks | 5 | Not started |
+| - | Review of all the tasks | 5 | Done |
 
 ## Picking up a task
 
@@ -250,6 +250,7 @@ TestKeepWishes                // Cleared is empty, KeptWishes is true, the wish 
 
 - `CheckSeasons` takes an `ItemView`, not an `Item`. The season picker also offers seasons a show has copies or wishes of but doesn't list, and only the view knows those. It returns nil for kinds without seasons.
 - `Add` does everything in one transaction, including the duplicate check.
+- `Add`, `UndoAdd`, and `KeepWishes` fail on a service from `WithTx`, since a receipt would outlive a rollback. Use `Save` and `Undo` there.
 - An `Add` without a key still gets a receipt, under a key in `Receipt.Key`. `Receipt.Input` is what the caller passed.
 - `Service.Receipt` returns undone receipts too, since the page after an undo needs them. Callers check `Undone`.
 - In `web`, `fillSetup` builds the setup page from an `AddInput`, for both a submitted form and an undone one. It still looks for an item holding the match, so the page shows that item; `Add` makes its own check.

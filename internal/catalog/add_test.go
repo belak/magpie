@@ -236,6 +236,33 @@ func TestUndoAddAfterRestart(t *testing.T) {
 	assert.Equal(t, 1, len(getItem(t, restarted, rec.Saved.Item.ID).Copies))
 }
 
+// A receipt would outlive a rollback, and then adding again would do nothing.
+func TestAddRefusesCallersTx(t *testing.T) {
+	database := storetest.Open(t)
+	svc := catalog.NewService(database, catalog.NewRegistry(movie.New()))
+	movies := addCollection(t, svc, "Movies", "movie")
+	before := add(t, svc, copyOf(movies, "before", "Alien"))
+	in := copyOf(movies, "k", "Gladiator")
+
+	tx, err := database.BeginTx(t.Context(), nil)
+	assert.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	inTx := svc.WithTx(tx)
+	_, err = inTx.Add(t.Context(), in)
+	assert.Error(t, err)
+	_, err = inTx.UndoAdd(t.Context(), "before")
+	assert.Error(t, err)
+	_, err = inTx.KeepWishes(t.Context(), "before")
+	assert.Error(t, err)
+	assert.NoError(t, tx.Rollback())
+
+	got, ok := svc.Receipt("before")
+	assert.True(t, ok)
+	assert.Equal(t, before, got)
+	rec := add(t, svc, in)
+	assert.Equal(t, rec.Saved.Copies, getItem(t, svc, rec.Saved.Item.ID).Copies)
+}
+
 func TestKeepWishes(t *testing.T) {
 	svc, _ := newService(t)
 	item := addMovie(t, svc, "Gladiator")

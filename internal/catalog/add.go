@@ -48,9 +48,23 @@ func (e *DuplicateError) Error() string {
 	return fmt.Sprintf("%q is already in the collection", e.Item.Title)
 }
 
+// errCallersTx is returned by the methods that change receipts, which would
+// outlive a rollback.
+var errCallersTx = errors.New("adding with a receipt can't use a caller's transaction")
+
+// inCallersTx reports whether the service came from WithTx.
+func (s *Service) inCallersTx() bool {
+	_, ok := s.db.(*sql.Tx)
+	return ok
+}
+
 // Add adds a copy or wish, creating its item if needed. See Save for what
-// happens to wishes.
+// happens to wishes, and for adding in a transaction: Add, UndoAdd, and
+// KeepWishes fail on a Service from WithTx.
 func (s *Service) Add(ctx context.Context, in AddInput) (Receipt, error) {
+	if s.inCallersTx() {
+		return Receipt{}, errCallersTx
+	}
 	return s.receipts.add(s.viewer, in, func() (Saved, error) {
 		var saved Saved
 		err := s.tx(ctx, func(tx *sql.Tx, q *db.Queries) error {
@@ -218,6 +232,9 @@ func (s *Service) Receipt(key string) (Receipt, bool) {
 // UndoAdd reverses an Add. It returns ErrNotFound when the user has no
 // receipt for it, or it's undone already.
 func (s *Service) UndoAdd(ctx context.Context, key string) (Receipt, error) {
+	if s.inCallersTx() {
+		return Receipt{}, errCallersTx
+	}
 	return s.receipts.update(s.viewer, key, func(r *Receipt) error {
 		r.Undone = true
 		return s.Undo(ctx, r.Saved)
@@ -227,6 +244,9 @@ func (s *Service) UndoAdd(ctx context.Context, key string) (Receipt, error) {
 // KeepWishes puts back the wishes an Add cleared. It returns ErrNotFound
 // like UndoAdd.
 func (s *Service) KeepWishes(ctx context.Context, key string) (Receipt, error) {
+	if s.inCallersTx() {
+		return Receipt{}, errCallersTx
+	}
 	return s.receipts.update(s.viewer, key, func(r *Receipt) error {
 		if len(r.Saved.Cleared) == 0 {
 			return nil
