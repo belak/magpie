@@ -192,3 +192,41 @@ func TestNewRequiresKindForms(t *testing.T) {
 	})
 	assert.Error(t, err)
 }
+
+// Each of these addresses is a page, and the part of it that htmx swaps in.
+func TestPartialResponses(t *testing.T) {
+	srv, svc := lookupServer(t, fakeTMDB{})
+	saved, err := svc.Save(t.Context(), catalog.SaveInput{
+		Item:   catalog.ItemInput{CollectionID: moviesID, Title: "The Firm"},
+		Copies: []catalog.CopyInput{{Format: "DVD"}}, Wants: []catalog.WantInput{{Format: "4K"}},
+	})
+	assert.NoError(t, err)
+	for _, path := range []string{
+		"/",
+		"/items/" + itoa(saved.Item.ID),
+		"/items/new?collection=" + itoa(tvID) + "&lookup=rockford",
+		"/copies/" + itoa(saved.Copies[0].ID) + "/edit",
+		"/wishlist/" + itoa(saved.Wants[0].ID) + "/edit",
+	} {
+		for _, tt := range []struct {
+			name    string
+			headers []string
+			whole   bool
+		}{
+			{"plain", nil, true},
+			{"htmx", []string{"HX-Request"}, false},
+			{"going back", []string{"HX-Request", "HX-History-Restore-Request"}, true},
+		} {
+			t.Run(tt.name+" "+path, func(t *testing.T) {
+				req := httptest.NewRequest("GET", path, nil)
+				for _, h := range tt.headers {
+					req.Header.Set(h, "true")
+				}
+				rec := do(srv, req, kaleb)
+				assert.Equal(t, http.StatusOK, rec.Code)
+				assert.Equal(t, tt.whole, strings.Contains(rec.Body.String(), "<html"))
+				assert.Equal(t, "HX-Request, HX-History-Restore-Request", strings.Join(rec.Header().Values("Vary"), ", "))
+			})
+		}
+	}
+}

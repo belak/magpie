@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/a-h/templ"
+
 	"github.com/belak/magpie/internal/catalog"
 )
 
@@ -76,12 +78,9 @@ func (s *server) addWishPage(w http.ResponseWriter, r *http.Request) {
 	if parsed, err := d.Form.ParseWants(d.View.Item, q); err == nil && len(parsed) == 1 {
 		data.Details = parsed[0]
 	}
-	w.Header().Add("Vary", "HX-Request")
-	if isHTMX(r) {
-		s.renderEditor(w, r, d, collectionEditor{Wish: &data})
-		return
-	}
-	s.render(w, r, http.StatusOK, s.page(r, data.heading(), wishPage(data)))
+	s.respond(w, r, http.StatusOK, openEditor(d, collectionEditor{Wish: &data}), func() templ.Component {
+		return s.page(r, data.heading(), wishPage(data))
+	})
 }
 
 func (s *server) addWish(w http.ResponseWriter, r *http.Request) {
@@ -101,11 +100,7 @@ func (s *server) addWish(w http.ResponseWriter, r *http.Request) {
 		s.wishFormError(w, r, d, data, err)
 		return
 	}
-	if isHTMX(r) {
-		s.renderSavedCollection(w, r, d.View.Item.ID)
-		return
-	}
-	http.Redirect(w, r, itemPath(d.View.Item.ID, ""), http.StatusSeeOther)
+	s.savedCollection(w, r, d.View.Item.ID)
 }
 
 // loadWish reads a wishlist entry and its item, for changing it.
@@ -144,12 +139,9 @@ func (s *server) editWishPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := editWishForm(d, wish)
-	w.Header().Add("Vary", "HX-Request")
-	if isHTMX(r) {
-		s.renderEditor(w, r, d, collectionEditor{Wish: &data, ID: wish.ID})
-		return
-	}
-	s.render(w, r, http.StatusOK, s.page(r, data.heading(), wishPage(data)))
+	s.respond(w, r, http.StatusOK, openEditor(d, collectionEditor{Wish: &data, ID: wish.ID}), func() templ.Component {
+		return s.page(r, data.heading(), wishPage(data))
+	})
 }
 
 func (s *server) updateWish(w http.ResponseWriter, r *http.Request) {
@@ -169,11 +161,7 @@ func (s *server) updateWish(w http.ResponseWriter, r *http.Request) {
 		s.wishFormError(w, r, d, data, err)
 		return
 	}
-	if isHTMX(r) {
-		s.renderSavedCollection(w, r, wish.ItemID)
-		return
-	}
-	http.Redirect(w, r, itemPath(wish.ItemID, ""), http.StatusSeeOther)
+	s.savedCollection(w, r, wish.ItemID)
 }
 
 func (s *server) deleteWish(w http.ResponseWriter, r *http.Request) {
@@ -205,9 +193,7 @@ func (s *server) wishFormError(w http.ResponseWriter, r *http.Request, d itemPag
 		return
 	}
 	data.Errors = errs
-	if isHTMX(r) {
-		s.renderEditor(w, r, d, collectionEditor{Wish: &data, ID: data.WishID})
-		return
-	}
-	s.render(w, r, http.StatusUnprocessableEntity, s.page(r, data.heading(), wishPage(data)))
+	s.respond(w, r, http.StatusUnprocessableEntity, openEditor(d, collectionEditor{Wish: &data, ID: data.WishID}), func() templ.Component {
+		return s.page(r, data.heading(), wishPage(data))
+	})
 }

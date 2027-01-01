@@ -125,10 +125,7 @@ func (s *server) matchPage(w http.ResponseWriter, r *http.Request) {
 		data.Pending = data.Query != ""
 	}
 
-	w.Header().Set("Vary", "HX-Request, HX-History-Restore-Request")
-	if isFragment(r) {
-		s.render(w, r, http.StatusOK, matchFragment(data))
-		return
-	}
-	s.render(w, r, http.StatusOK, s.page(r, "Add an item", matchPageView(data)))
+	s.respond(w, r, http.StatusOK, matchFragment(data), func() templ.Component {
+		return s.page(r, "Add an item", matchPageView(data))
+	})
 }

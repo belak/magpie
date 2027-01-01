@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/a-h/templ"
+
 	"github.com/belak/magpie/internal/catalog"
 )
 
@@ -114,7 +116,7 @@ func (s *server) respondRip(w http.ResponseWriter, r *http.Request, c catalog.Co
 	}
 	row := s.newRipCandidate(owned, s.collectionFilter(r))
 	change(&row)
-	s.respondRow(w, r, ripRow(row), next+"#"+ripRowID(c.ID))
+	s.saved(w, r, ripRow(row), next+"#"+ripRowID(c.ID))
 }
 
 // markRipped marks a copy ripped, or not for Undo.
@@ -135,7 +137,6 @@ func (s *server) markRipped(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) editRipCopy(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Vary", "HX-Request, HX-History-Restore-Request")
 	c, d, ok := s.loadCopy(w, r)
 	if !ok {
 		return
@@ -173,9 +174,7 @@ func (s *server) editRipCopy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	list := ripListURL(filter, 0)
-	if isFragment(r) {
-		s.render(w, r, http.StatusOK, inlineRipCopy(draft, ripRowID(c.ID), list))
-		return
-	}
-	s.render(w, r, status, s.page(r, draft.heading(), ripCopyPage(draft, list)))
+	s.respond(w, r, status, inlineRipCopy(draft, ripRowID(c.ID), list), func() templ.Component {
+		return s.page(r, draft.heading(), ripCopyPage(draft, list))
+	})
 }

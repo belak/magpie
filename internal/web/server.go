@@ -151,6 +151,35 @@ func parseForm(next http.Handler) http.Handler {
 	})
 }
 
-func isHTMX(r *http.Request) bool {
-	return r.Header.Get("HX-Request") == "true"
+// isFragment reports whether htmx wants part of a page, not a full one. Going
+// back in the browser always gets a full one.
+func isFragment(r *http.Request) bool {
+	return r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-History-Restore-Request") != "true"
+}
+
+// varyByFragment keeps a cache from mixing up a page and its parts.
+func varyByFragment(w http.ResponseWriter) {
+	w.Header()["Vary"] = []string{"HX-Request", "HX-History-Restore-Request"}
+}
+
+// respond renders part for htmx, or the whole page. page is only called when
+// it's needed. htmx ignores a 422, so a part is always a 200, and status is
+// for whole pages.
+func (s *server) respond(w http.ResponseWriter, r *http.Request, status int, part templ.Component, page func() templ.Component) {
+	varyByFragment(w)
+	if isFragment(r) {
+		s.render(w, r, http.StatusOK, part)
+		return
+	}
+	s.render(w, r, status, page())
+}
+
+// saved renders part for htmx, or redirects to next.
+func (s *server) saved(w http.ResponseWriter, r *http.Request, part templ.Component, next string) {
+	varyByFragment(w)
+	if isFragment(r) {
+		s.render(w, r, http.StatusOK, part)
+		return
+	}
+	http.Redirect(w, r, next, http.StatusSeeOther)
 }

@@ -3,8 +3,6 @@ package web
 import (
 	"net/http"
 
-	"github.com/a-h/templ"
-
 	"github.com/belak/magpie/internal/catalog"
 )
 
@@ -42,24 +40,9 @@ func (s *server) eachItem(r *http.Request, q catalog.SearchQuery, fn func(catalo
 	return nil
 }
 
-// respondRow sends a row that changed, or without scripts goes back to the
-// list at next.
-func (s *server) respondRow(w http.ResponseWriter, r *http.Request, row templ.Component, next string) {
-	if isFragment(r) {
-		s.render(w, r, http.StatusOK, row)
-		return
-	}
-	http.Redirect(w, r, next, http.StatusSeeOther)
-}
-
 // collectionFilter is the collection a list is filtered by, or 0. Only the
 // viewer's own are choices.
 func (s *server) collectionFilter(r *http.Request) int64 {
 	c, _ := viewerFrom(r.Context()).member(parseID(r.URL.Query().Get("collection")))
 	return c.ID
-}
-
-// isFragment reports whether htmx wants part of a page, not a full one.
-func isFragment(r *http.Request) bool {
-	return isHTMX(r) && r.Header.Get("HX-History-Restore-Request") != "true"
 }

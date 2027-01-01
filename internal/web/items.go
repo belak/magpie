@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/a-h/templ"
+
 	"github.com/belak/magpie/internal/catalog"
 )
 
@@ -25,7 +27,7 @@ type itemPageData struct {
 	Form   KindForm
 	Groups []catalog.Group
 	Lookup catalog.Lookup        // nil when the kind has no lookup
-	Refs   []catalog.ExternalRef // matches at Lookup's provider; only the full page loads them
+	Refs   []catalog.ExternalRef // matches at Lookup's provider; only itemPage loads them
 	Editor *collectionEditor     // nil when no form is open
 	Focus  bool                  // move focus to the open form, or to the tables
 }
@@ -237,18 +239,14 @@ func (s *server) itemPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	w.Header().Add("Vary", "HX-Request, HX-History-Restore-Request")
-	if isHTMX(r) && r.Header.Get("HX-History-Restore-Request") != "true" {
-		data.Focus = true
-		s.render(w, r, http.StatusOK, itemCollection(data))
-		return
-	}
 	var err error
 	if data.Refs, err = s.lookupRefs(r, data); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, s.page(r, data.View.Item.Title, itemPage(data)))
+	s.respond(w, r, http.StatusOK, focusedCollection(data), func() templ.Component {
+		return s.page(r, data.View.Item.Title, itemPage(data))
+	})
 }
 
 // lookupRefs returns the item's matches at its kind's provider.
@@ -265,8 +263,8 @@ func (s *server) lookupRefs(r *http.Request, d itemPageData) ([]catalog.External
 	}), nil
 }
 
-// renderSavedCollection reloads both tables after a successful mutation.
-func (s *server) renderSavedCollection(w http.ResponseWriter, r *http.Request, itemID int64) {
+// savedCollection shows both tables after a change to one of them.
+func (s *server) savedCollection(w http.ResponseWriter, r *http.Request, itemID int64) {
 	view, err := s.catalog(r).GetItem(r.Context(), itemID)
 	if err != nil {
 		s.fail(w, r, err)
@@ -276,12 +274,17 @@ func (s *server) renderSavedCollection(w http.ResponseWriter, r *http.Request, i
 	if !ok {
 		return
 	}
-	data.Focus = true
-	s.render(w, r, http.StatusOK, itemCollection(data))
+	s.saved(w, r, focusedCollection(data), itemPath(itemID, ""))
 }
 
-// renderEditor shows both tables with a form open in them.
-func (s *server) renderEditor(w http.ResponseWriter, r *http.Request, d itemPageData, editor collectionEditor) {
-	d.Editor, d.Focus = &editor, true
-	s.render(w, r, http.StatusOK, itemCollection(d))
+// focusedCollection is both tables, taking the focus.
+func focusedCollection(d itemPageData) templ.Component {
+	d.Focus = true
+	return itemCollection(d)
+}
+
+// openEditor is both tables with a form open in them.
+func openEditor(d itemPageData, editor collectionEditor) templ.Component {
+	d.Editor = &editor
+	return focusedCollection(d)
 }

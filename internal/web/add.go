@@ -75,7 +75,7 @@ func (s *server) chooseCollection(w http.ResponseWriter, r *http.Request) (form 
 }
 
 func (s *server) askCollection(w http.ResponseWriter, r *http.Request, mine []catalog.Collection, title string) {
-	w.Header().Set("Vary", "HX-Request, HX-History-Restore-Request")
+	varyByFragment(w)
 	if isFragment(r) {
 		// The choices need the whole page.
 		w.Header().Set("HX-Redirect", string(newItemURL(0, title)))

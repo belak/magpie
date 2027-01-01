@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/a-h/templ"
+
 	"github.com/belak/magpie/internal/catalog"
 )
 
@@ -113,7 +115,6 @@ func (s *server) upgradesPage(w http.ResponseWriter, r *http.Request) {
 // loadUpgrade finds the candidate a request names by item and season,
 // responding itself if there isn't one.
 func (s *server) loadUpgrade(w http.ResponseWriter, r *http.Request) (upgradeCandidate, bool) {
-	w.Header().Set("Vary", "HX-Request, HX-History-Restore-Request")
 	d, ok := s.loadMemberItem(w, r)
 	if !ok {
 		return upgradeCandidate{}, false
@@ -132,7 +133,7 @@ func (s *server) loadUpgrade(w http.ResponseWriter, r *http.Request) (upgradeCan
 		gone := s.newUpgradeCandidate(catalog.UpgradeSuggestion{Item: d.View.Item, Season: season})
 		row := gone.row()
 		row.Text, row.Status, row.Focus = "", "No longer suggested", true
-		s.respondRow(w, r, toolRowView(row), "/upgrades?changed=1")
+		s.saved(w, r, toolRowView(row), "/upgrades?changed=1")
 		return upgradeCandidate{}, false
 	}
 	if err != nil {
@@ -144,7 +145,7 @@ func (s *server) loadUpgrade(w http.ResponseWriter, r *http.Request) (upgradeCan
 
 // respondUpgrade shows a candidate's row after something happened to it.
 func (s *server) respondUpgrade(w http.ResponseWriter, r *http.Request, c upgradeCandidate) {
-	s.respondRow(w, r, upgradeRow(c), c.listURL())
+	s.saved(w, r, upgradeRow(c), c.listURL())
 }
 
 func (s *server) reviewUpgrade(w http.ResponseWriter, r *http.Request) {
@@ -210,13 +211,11 @@ func (s *server) dismissUpgrade(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) renderUpgradeReview(w http.ResponseWriter, r *http.Request, candidate upgradeCandidate, draft upgradeDraft) {
-	if isFragment(r) {
-		s.render(w, r, http.StatusOK, inlineUpgradeReview(candidate, draft))
-		return
-	}
 	status := http.StatusOK
 	if len(draft.Errors) > 0 {
 		status = http.StatusUnprocessableEntity
 	}
-	s.render(w, r, status, s.page(r, "Review upgrade", upgradeReview(candidate, draft)))
+	s.respond(w, r, status, inlineUpgradeReview(candidate, draft), func() templ.Component {
+		return s.page(r, "Review upgrade", upgradeReview(candidate, draft))
+	})
 }

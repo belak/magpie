@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strconv"
 
+	"github.com/a-h/templ"
+
 	"github.com/belak/magpie/internal/catalog"
 )
 
@@ -73,12 +75,9 @@ func (s *server) addCopyPage(w http.ResponseWriter, r *http.Request) {
 	}
 	data := newCopyForm(d, itemPath(d.View.Item.ID, "/copies"))
 	data.Details, _ = d.Form.ParseCopy(d.View.Item, r.URL.Query())
-	w.Header().Add("Vary", "HX-Request")
-	if isHTMX(r) {
-		s.renderEditor(w, r, d, collectionEditor{Copy: &data, At: int(parseID(r.URL.Query().Get("season")))})
-		return
-	}
-	s.render(w, r, http.StatusOK, s.page(r, data.heading(), copyPage(data)))
+	s.respond(w, r, http.StatusOK, openEditor(d, collectionEditor{Copy: &data, At: int(parseID(r.URL.Query().Get("season")))}), func() templ.Component {
+		return s.page(r, data.heading(), copyPage(data))
+	})
 }
 
 func (s *server) addCopy(w http.ResponseWriter, r *http.Request) {
@@ -95,11 +94,7 @@ func (s *server) addCopy(w http.ResponseWriter, r *http.Request) {
 		s.copyFormError(w, r, d, data, 0, err)
 		return
 	}
-	if isHTMX(r) {
-		s.renderSavedCollection(w, r, d.View.Item.ID)
-		return
-	}
-	http.Redirect(w, r, itemPath(d.View.Item.ID, ""), http.StatusSeeOther)
+	s.savedCollection(w, r, d.View.Item.ID)
 }
 
 // loadCopy reads a copy and its item, for changing it.
@@ -128,12 +123,9 @@ func (s *server) editCopyPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := editCopyForm(d, c, copyURL(c.ID, ""))
-	w.Header().Add("Vary", "HX-Request")
-	if isHTMX(r) {
-		s.renderEditor(w, r, d, collectionEditor{Copy: &data, ID: c.ID})
-		return
-	}
-	s.render(w, r, http.StatusOK, s.page(r, data.heading(), copyPage(data)))
+	s.respond(w, r, http.StatusOK, openEditor(d, collectionEditor{Copy: &data, ID: c.ID}), func() templ.Component {
+		return s.page(r, data.heading(), copyPage(data))
+	})
 }
 
 func (s *server) updateCopy(w http.ResponseWriter, r *http.Request) {
@@ -150,11 +142,7 @@ func (s *server) updateCopy(w http.ResponseWriter, r *http.Request) {
 		s.copyFormError(w, r, d, data, c.ID, err)
 		return
 	}
-	if isHTMX(r) {
-		s.renderSavedCollection(w, r, c.ItemID)
-		return
-	}
-	http.Redirect(w, r, itemPath(c.ItemID, ""), http.StatusSeeOther)
+	s.savedCollection(w, r, c.ItemID)
 }
 
 func (s *server) deleteCopy(w http.ResponseWriter, r *http.Request) {
@@ -179,9 +167,8 @@ func (s *server) deleteCopy(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, itemPath(c.ItemID, ""), http.StatusSeeOther)
 }
 
-// copyFormError returns the collection with validation feedback as a 200
-// so htmx swaps it using the same target as a successful save. copyID is 0
-// when adding.
+// copyFormError shows the form again with what's wrong. copyID is 0 when
+// adding.
 func (s *server) copyFormError(w http.ResponseWriter, r *http.Request, d itemPageData, data copyFormData, copyID int64, err error) {
 	errs, ok := formErrorsFor(err)
 	if !ok {
@@ -189,11 +176,9 @@ func (s *server) copyFormError(w http.ResponseWriter, r *http.Request, d itemPag
 		return
 	}
 	data.Errors = errs
-	if isHTMX(r) {
-		s.renderEditor(w, r, d, collectionEditor{Copy: &data, ID: copyID, At: int(parseID(r.PostFormValue("at")))})
-		return
-	}
-	s.render(w, r, http.StatusUnprocessableEntity, s.page(r, data.heading(), copyPage(data)))
+	s.respond(w, r, http.StatusUnprocessableEntity, openEditor(d, collectionEditor{Copy: &data, ID: copyID, At: int(parseID(r.PostFormValue("at")))}), func() templ.Component {
+		return s.page(r, data.heading(), copyPage(data))
+	})
 }
 
 func itemPath(id int64, suffix string) string {

@@ -12,7 +12,7 @@ Or: The Handlers Will Be Light, and the Service Will Do the Heavy Lifting
 | 2 | [Adding and undo](#task-2-adding-and-undo) | 1 | Done |
 | 3 | [Search and lookups](#task-3-search-and-lookups) | 2 | Done |
 | 4 | [Tools](#task-4-tools) | 1 | Done |
-| 5 | [One place for htmx responses](#task-5-one-place-for-htmx-responses) | 3, 4 | In progress |
+| 5 | [One place for htmx responses](#task-5-one-place-for-htmx-responses) | 3, 4 | Done |
 | - | Review of all the tasks | 5 | Not started |
 
 ## Picking up a task
@@ -435,14 +435,20 @@ func (s *server) saved(w http.ResponseWriter, r *http.Request, part templ.Compon
 - htmx ignores a 422 unless told otherwise, so `respond` sends parts as 200 and uses `status` only for whole pages, as `copyFormError` does today.
 - Going back in the browser always gets the whole page, as `isFragment` does today.
 
-- [ ] **Step 1: Write the failing test** `TestPartialResponses`: for `/`, `/items/{id}`, `/items/new`, `/copies/{id}/edit`, and `/wishlist/{id}/edit`, a plain request and one with `HX-History-Restore-Request` have `<html`, one with only `HX-Request` doesn't, and all three have `Vary: HX-Request, HX-History-Restore-Request`.
-- [ ] **Step 2: Run** `go test ./internal/web/ -run TestPartialResponses`. Expected: FAIL on the `Vary` header for `/`.
-- [ ] **Step 3: Implement** both helpers, and use them everywhere.
-- [ ] **Step 4: Check.** `just test && just lint` passes. `isFragment` is called only by the helpers, `askCollection`, and the two handlers that read `close`. `isHTMX` is gone.
-- [ ] **Step 5: Try it** with `just run`, at phone width: search, go back to a search, add and undo a movie and a season, edit a copy in place, mark one ripped, and dismiss an upgrade.
-- [ ] **Step 6: Commit** `web: choose between pages and parts in one place`
+- [x] **Step 1: Write the failing test** `TestPartialResponses`: for `/`, `/items/{id}`, `/items/new`, `/copies/{id}/edit`, and `/wishlist/{id}/edit`, a plain request and one with `HX-History-Restore-Request` have `<html`, one with only `HX-Request` doesn't, and all three have `Vary: HX-Request, HX-History-Restore-Request`.
+- [x] **Step 2: Run** `go test ./internal/web/ -run TestPartialResponses`. Expected: FAIL on the `Vary` header for `/`.
+- [x] **Step 3: Implement** both helpers, and use them everywhere.
+- [x] **Step 4: Check.** `just test && just lint` passes. `isFragment` is called only by the helpers, `askCollection`, and the two handlers that read `close`. `isHTMX` is gone.
+- [x] **Step 5: Try it** with `just run`, at phone width: search, go back to a search, add and undo a movie and a season, edit a copy in place, mark one ripped, and dismiss an upgrade.
+- [x] **Step 6: Commit** `web: choose between pages and parts in one place`
 
 **Notes:**
+
+- `Vary` is sent as two values, not one joined string. They mean the same, and `TestHistoryRestoreGetsFullPage` expects the first to be `HX-Request`.
+- Going back to an add or edit form for a copy or wish now gets the whole page, where it used to get only the part.
+- `saved` replaces `respondRow`. `savedCollection` and `openEditor` replace `renderSavedCollection` and `renderEditor`.
+- `saved` and `respond` take a finished part, so a save without scripts reloads the item before redirecting, and the item page loads its provider matches even when htmx only wants the tables.
+- Step 5 was done in headless Firefox at 390 × 844 against a scratch database. Adding was by hand, without a TMDB match.
 
 ## Not in this plan
 

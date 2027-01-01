@@ -264,13 +264,9 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The same URL returns a fragment or a page depending on HX-Request.
-	w.Header().Set("Vary", "HX-Request")
-	if isHTMX(r) && r.Header.Get("HX-History-Restore-Request") != "true" {
-		s.render(w, r, http.StatusOK, searchFragment(res))
-		return
-	}
-	s.render(w, r, http.StatusOK, s.page(r, "Magpie", searchPage(form, res, s.savedReceipt(r), r.URL.Query().Has("expired"))))
+	s.respond(w, r, http.StatusOK, searchFragment(res), func() templ.Component {
+		return s.page(r, "Magpie", searchPage(form, res, s.savedReceipt(r), r.URL.Query().Has("expired")))
+	})
 }
 
 func (s *server) search(r *http.Request, form searchForm) (searchResult, error) {
