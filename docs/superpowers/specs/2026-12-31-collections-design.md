@@ -2,7 +2,9 @@
 
 Or: One Does Not Simply Walk Into a Household
 
-Status: approved by Kaleb on 2026-12-31.
+Status: approved by Kaleb on 2026-12-31. Who can see a collection, its
+unique name, and membership levels have since changed: see
+[private collections](2026-12-31-private-collections-design.md).
 
 Magpie is a catalog of physical media: movies, TV, music, and anything else.
 This replaces its households with collections. It's done in the current
