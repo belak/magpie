@@ -13,13 +13,13 @@ Or: The Handlers Will Be Light, and the Service Will Do the Heavy Lifting
 | 3 | [Search and lookups](#task-3-search-and-lookups) | 2 | Not started |
 | 4 | [Tools](#task-4-tools) | 1 | Not started |
 | 5 | [One place for htmx responses](#task-5-one-place-for-htmx-responses) | 3, 4 | Not started |
-| - | Review of the whole branch | 5 | Not started |
+| - | Review of all the tasks | 5 | Not started |
 
 ## Picking up a task
 
 Kaleb may clear the session between tasks, so this page has to hold everything the next one needs.
 
-1. Be on `belak/catalog-workflows`. For Task 1, create it from `main`. Run `git status` and `git log --oneline main..`, and check that they agree with the table. If they don't, trust git and fix the table.
+1. Work on `main`. Run `git status` and `git log --oneline 5478f93..`, and check that they agree with the table. If they don't, trust git and fix the table.
 2. Take the task that's "In progress", or else the first one that isn't started and whose needs are done. Set it to "In progress".
 3. Read from here through [Files](#files), then that task, and the **Notes** of the tasks before it. The shelved API and single-page app documents aren't needed.
 4. Run `just test` before changing anything. It should pass.
@@ -32,7 +32,7 @@ Kaleb may clear the session between tasks, so this page has to hold everything t
 
 **Stop and ask Kaleb** if an existing page test needs a different expectation, if something a person can see would change, or if a later task's interface has to change in a way its notes can't explain.
 
-**The review**, after Task 5, is one fresh look at everything in `git diff main...`, checked against the constraints and Review Focus below. Kaleb then decides how to merge it.
+**The review**, after Task 5, is one fresh look at everything in `git diff 5478f93`, the commit before Task 1, checked against the constraints and Review Focus below.
 
 ## Goal
 
@@ -64,7 +64,7 @@ Everything magpie can do is a typed call on `catalog.Service`, so a handler only
 - Every new `Service` method goes through the existing access checks: reads through `visible`, writes through `editable` or `editableItem`.
 - No new dependencies, no schema changes, and no changes to `flake.nix`.
 - Use `just generate`, `just test`, and `just lint`.
-- Work on `belak/catalog-workflows`. Every commit builds and passes. Kaleb pushes and deploys.
+- Work on `main`. Every commit builds and passes. Kaleb pushes and deploys.
 
 ## Review Focus
 
